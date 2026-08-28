@@ -24,7 +24,7 @@ Route::middleware([
     Route::get('/products', function () {
         return response()->json([
             'tenant' => tenant('id'),
-            'products' => Product::all(),
+            'products' => Product::with(['category', 'variants.attributeValues.attribute'])->get(),
         ]);
     });
 });

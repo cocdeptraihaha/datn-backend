@@ -24,7 +24,7 @@ class TenantResolutionTest extends TestCase
         $this->artisan('tenants:migrate', ['--tenants' => [$id]]);
 
         $tenant->run(function () {
-            Product::create(['name' => 'Ao Thun Special', 'slug' => 'ao-thun', 'price' => 199000]);
+            Product::create(['name' => 'Ao Thun Special', 'slug' => 'ao-thun', 'base_price' => 199000]);
         });
 
         $response = $this->get("http://{$domain}/api/products");

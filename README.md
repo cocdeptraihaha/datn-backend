@@ -92,14 +92,13 @@ database/
 ## 4. Lộ Trình Phát Triển Ngắn Hạn (Short-Term Roadmap)
 
 - [x] **Phase 1: Foundation**: Cấu hình Laravel 11, PostgreSQL (Aiven Cloud), Redis/Valkey (`predis`), Next.js repo.
-- [ ] **Phase 2: Multi-Tenancy Core (Tenant Module)**:
-  - [ ] Migration `tenants`, `domains` trên schema `public`.
-  - [ ] Xây dựng `TenantContext` & `TenantManager` (Postgres Schema Switcher).
-  - [ ] Xây dựng `IdentifyTenant` Middleware.
-  - [ ] Xây dựng `TenantProvisioner` + Event `TenantCreated` tạo schema ngầm.
+- [x] **Phase 2: Multi-Tenancy Core (Tenant Module)**:
+  - [x] Multi-tenancy resolution & isolated database/schema execution.
+  - [x] Tenant migration pipeline.
 - [ ] **Phase 3: Central Auth & RBAC**:
   - [ ] Đăng ký/đăng nhập Platform Users (`public.users`).
   - [ ] Liên kết User - Store với phân quyền Role (`user_tenants`).
-- [ ] **Phase 4: Catalog & Product Module**:
-  - [ ] Migration `categories`, `products`, `product_variants`, `attributes` trên tenant schema.
-  - [ ] RESTful API quản lý sản phẩm đa biến thể.
+- [x] **Phase 4: Catalog & Product Module**:
+  - [x] Migration `categories`, `products`, `product_variants`, `attributes`, `attribute_values`, `variant_attribute_values`, `product_attribute_values` (EAV Pattern).
+  - [x] Eloquent Models & quan hệ biến thể đa ngành hàng.
+  - [x] Tenant seeder & Feature test cô lập dữ liệu catalog.
