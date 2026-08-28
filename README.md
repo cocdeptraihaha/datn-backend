@@ -1,58 +1,63 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# DATN - E-Commerce Multi-Tenant Backend (Laravel)
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Hệ thống Backend phục vụ nền tảng thương mại điện tử Multi-Tenant (mô hình SaaS tương tự Shopify), hỗ trợ phân tách dữ liệu độc lập giữa các cửa hàng dựa trên kiến trúc **Schema-per-Tenant**.
 
-## About Laravel
+---
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## 1. Vai Trò Trong Đồ Án (Role in Graduation Thesis)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Platform & Tenant Provisioning Engine**: Quản lý tạo mới tenant, tự động khởi tạo PostgreSQL Schema riêng biệt (`tenant_*`) và chạy migration độc lập.
+- **Dynamic Tenant Resolver**: Phân giải domain/subdomain từ HTTP Request để chuyển ngữ cảnh dữ liệu (`SET search_path TO "tenant_name", public`) theo thời gian thực.
+- **Business Logic & API Core**: Cung cấp toàn bộ RESTful API cho quản lý danh mục (Category), sản phẩm & biến thể (Product/Variants), giỏ hàng (Cart), tồn kho (Inventory) và đơn hàng (Order).
+- **Tenant-Aware Asynchronous Processing**: Xử lý cache và hàng đợi (Queue Job) tách biệt theo `tenant_id` nhằm đảm bảo an toàn và bảo mật dữ liệu tuyệt đối.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## 2. Tech Stack Sử Dụng
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- **Core Framework**: Laravel 11.x (PHP 8.3+)
+- **Primary Database**: PostgreSQL (Aiven Cloud)
+  - Mô hình cô lập: **Schema-per-Tenant** (bảng quản trị hệ thống ở `public`, bảng kinh doanh ở `tenant_*`).
+- **Cache & Memory Store**: Redis / Valkey (Aiven Cloud) qua thư viện `predis/predis` (hỗ trợ mã hóa kết nối TLS).
+- **Queue / Background Jobs**: Laravel Queue (Database / Redis driver) với cơ chế Tenant-Aware Execution.
+- **Authentication**: Laravel Sanctum / JWT (Centralized User Management ở `public.users` + Membership `user_tenants`).
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+---
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+## 3. Cấu Trúc Dự Án (Project Structure)
 
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```
+backend/
+├── app/
+│   ├── Http/
+│   │   ├── Controllers/Api/   # API Controllers cho Public & Tenant
+│   │   └── Middleware/        # IdentifyTenant Middleware (Dynamic search_path)
+│   ├── Models/
+│   │   ├── Central/           # Model: Tenant, Domain, User
+│   │   └── Tenant/            # Model: Product, Variant, Order, Category
+│   ├── Services/Tenant/       # TenantContext, TenantManager, TenantProvisioner
+│   └── Jobs/                  # TenantAwareJob base class
+├── config/                    # Cấu hình database, redis, app
+├── database/
+│   ├── migrations/            # Migration cho schema 'public'
+│   └── tenant/migrations/     # Migration riêng cho schema 'tenant_*'
+└── ROADMAP.md                 # Tài liệu lộ trình chi tiết 10 phase
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+---
 
-## Contributing
+## 4. Lộ Trình Phát Triển Ngắn Hạn (Short-Term Roadmap)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- [x] **Phase 1: Foundation**: Thiết lập Laravel 11, PostgreSQL, Redis/Valkey (Predis + TLS), Git repo.
+- [ ] **Phase 2: Multi-Tenancy Core**:
+  - [ ] Migration tạo bảng `tenants` và `domains` trên schema `public`.
+  - [ ] Xây dựng bộ ba Service: `TenantContext`, `TenantManager`, `TenantProvisioner`.
+  - [ ] Xây dựng Middleware `IdentifyTenant` (phân giải subdomain -> đổi `search_path`).
+  - [ ] Thiết lập cấu trúc migration riêng cho tenant tại `database/tenant/migrations`.
+- [ ] **Phase 3: Authentication & Authorization**:
+  - [ ] Đăng ký / đăng nhập tài khoản Platform (`public.users`).
+  - [ ] API tạo Store mới + Provisioning Schema tự động + gán quyền Owner (`user_tenants`).
+  - [ ] Phân quyền Role-based Access Control (Owner, Admin, Staff).
+- [ ] **Phase 4: Catalog & Product Engine**:
+  - [ ] Quản lý Danh mục (Categories).
+  - [ ] Quản lý Sản phẩm đa biến thể (Product, Variants, Attributes).
