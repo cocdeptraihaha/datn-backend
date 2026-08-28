@@ -1,63 +1,105 @@
-# DATN - E-Commerce Multi-Tenant Backend (Laravel)
+# DATN - E-Commerce Multi-Tenant Platform (Laravel Backend)
 
-Hệ thống Backend phục vụ nền tảng thương mại điện tử Multi-Tenant (mô hình SaaS tương tự Shopify), hỗ trợ phân tách dữ liệu độc lập giữa các cửa hàng dựa trên kiến trúc **Schema-per-Tenant**.
-
----
-
-## 1. Vai Trò Trong Đồ Án (Role in Graduation Thesis)
-
-- **Platform & Tenant Provisioning Engine**: Quản lý tạo mới tenant, tự động khởi tạo PostgreSQL Schema riêng biệt (`tenant_*`) và chạy migration độc lập.
-- **Dynamic Tenant Resolver**: Phân giải domain/subdomain từ HTTP Request để chuyển ngữ cảnh dữ liệu (`SET search_path TO "tenant_name", public`) theo thời gian thực.
-- **Business Logic & API Core**: Cung cấp toàn bộ RESTful API cho quản lý danh mục (Category), sản phẩm & biến thể (Product/Variants), giỏ hàng (Cart), tồn kho (Inventory) và đơn hàng (Order).
-- **Tenant-Aware Asynchronous Processing**: Xử lý cache và hàng đợi (Queue Job) tách biệt theo `tenant_id` nhằm đảm bảo an toàn và bảo mật dữ liệu tuyệt đối.
+Hệ thống Backend xây dựng theo kiến trúc **Multi-Tenant SaaS + Modular Monolith + Layered Service + PostgreSQL Schema-per-Tenant + Event-Driven**.
 
 ---
 
-## 2. Tech Stack Sử Dụng
-
-- **Core Framework**: Laravel 11.x (PHP 8.3+)
-- **Primary Database**: PostgreSQL (Aiven Cloud)
-  - Mô hình cô lập: **Schema-per-Tenant** (bảng quản trị hệ thống ở `public`, bảng kinh doanh ở `tenant_*`).
-- **Cache & Memory Store**: Redis / Valkey (Aiven Cloud) qua thư viện `predis/predis` (hỗ trợ mã hóa kết nối TLS).
-- **Queue / Background Jobs**: Laravel Queue (Database / Redis driver) với cơ chế Tenant-Aware Execution.
-- **Authentication**: Laravel Sanctum / JWT (Centralized User Management ở `public.users` + Membership `user_tenants`).
-
----
-
-## 3. Cấu Trúc Dự Án (Project Structure)
+## 1. Sơ Đồ Kiến Trúc Tổng Thể (System Architecture)
 
 ```
-backend/
-├── app/
-│   ├── Http/
-│   │   ├── Controllers/Api/   # API Controllers cho Public & Tenant
-│   │   └── Middleware/        # IdentifyTenant Middleware (Dynamic search_path)
-│   ├── Models/
-│   │   ├── Central/           # Model: Tenant, Domain, User
-│   │   └── Tenant/            # Model: Product, Variant, Order, Category
-│   ├── Services/Tenant/       # TenantContext, TenantManager, TenantProvisioner
-│   └── Jobs/                  # TenantAwareJob base class
-├── config/                    # Cấu hình database, redis, app
-├── database/
-│   ├── migrations/            # Migration cho schema 'public'
-│   └── tenant/migrations/     # Migration riêng cho schema 'tenant_*'
-└── ROADMAP.md                 # Tài liệu lộ trình chi tiết 10 phase
+                    ┌─────────────────────────┐
+                    │        Frontend         │
+                    │     Next.js / React     │
+                    └────────────┬────────────┘
+                                 │ REST API (với Host header)
+                                 ▼
+┌─────────────────────────────────────────────────────────────┐
+│                      Laravel Backend                        │
+│                                                             │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │              Modular Monolith Core                    │  │
+│  │                                                       │  │
+│  │  Tenant       Catalog       Order       Payment       │  │
+│  │  Module       Module        Module      Module        │  │
+│  │                                                       │  │
+│  │  Customer     Cart          Inventory   Notification  │  │
+│  │  Module       Module        Module      Module        │  │
+│  └───────────────────────────────────────────────────────┘  │
+│                         │                                   │
+│                 Tenant Resolution                           │
+│                         │                                   │
+│              ┌──────────┴──────────┐                        │
+│              ▼                     ▼                        │
+│       Tenant Context          Auth / RBAC                   │
+└──────────────┬───────────────────────┬──────────────────────┘
+               │                       │
+               ▼                       ▼
+        ┌─────────────┐         ┌─────────────┐
+        │ PostgreSQL  │         │    Redis    │
+        │             │         │             │
+        │ Schema A    │         │ Cache/Queue │
+        │ Schema B    │         │ Session     │
+        │ Schema C    │         └─────────────┘
+        └─────────────┘
+```
+
+---
+
+## 2. Các Trụ Cột Kiến Trúc (Architecture Pillars)
+
+1. **Modular Monolith**:
+   - Mã nguồn được đóng gói theo từng miền nghiệp vụ (Domain Module) trong `app/Modules/`.
+   - Các module giao tiếp qua Service Contracts hoặc Event-Driven bất đồng bộ.
+2. **Schema-per-Tenant Data Isolation**:
+   - `public` schema: Quản trị trung tâm (`tenants`, `domains`, `users`, `user_tenants`).
+   - `tenant_*` schemas: Dữ liệu kinh doanh riêng biệt của từng cửa hàng (`categories`, `products`, `orders`, `carts`,...).
+3. **Tenant Resolution & Context**:
+   - `IdentifyTenant` Middleware: Đọc hostname từ Request -> tra cứu `domains` -> thiết lập `TenantContext` -> chuyển đổi `SET search_path TO "tenant_x", public`.
+4. **Event-Driven Architecture**:
+   - Áp dụng cho các tác vụ phi đồng bộ: `TenantCreated` (tạo schema + migrate ngầm), `OrderPlaced` (gửi mail + audit log).
+5. **Tenant-Aware Cache & Queue**:
+   - Cache key luôn gắn prefix theo tenant (`tenant:{id}:key`).
+   - Queue jobs tự động mang theo và khôi phục ngữ cảnh tenant (`TenantAwareJob`).
+
+---
+
+## 3. Cấu Trúc Thư Mục (Directory Structure)
+
+```
+app/
+├── Modules/
+│   ├── Tenant/          # Tenants, Domains, UserTenants, Provisioning
+│   ├── Catalog/         # Categories, Products, Variants, Attributes
+│   ├── Inventory/       # Stock tracking, Warehouses, Reservations
+│   ├── Cart/            # Guest & Customer Carts, Cart Items
+│   ├── Order/           # Orders, Order Items, Status Transitions
+│   ├── Customer/        # Store Customers, Addresses
+│   ├── Payment/         # Payment Gateways, Transactions, Webhooks
+│   └── Notification/   # Email, SMS, In-app Notifications
+├── Core/
+│   ├── Context/         # TenantContext Singleton
+│   ├── Middleware/      # IdentifyTenant Middleware
+│   ├── Database/        # SchemaManager, TenantMigrator
+│   └── Jobs/            # TenantAwareJob base class
+config/
+database/
+├── migrations/          # Migrations cho public schema
+└── tenant/migrations/   # Migrations riêng cho từng tenant schema
 ```
 
 ---
 
 ## 4. Lộ Trình Phát Triển Ngắn Hạn (Short-Term Roadmap)
 
-- [x] **Phase 1: Foundation**: Thiết lập Laravel 11, PostgreSQL, Redis/Valkey (Predis + TLS), Git repo.
-- [ ] **Phase 2: Multi-Tenancy Core**:
-  - [ ] Migration tạo bảng `tenants` và `domains` trên schema `public`.
-  - [ ] Xây dựng bộ ba Service: `TenantContext`, `TenantManager`, `TenantProvisioner`.
-  - [ ] Xây dựng Middleware `IdentifyTenant` (phân giải subdomain -> đổi `search_path`).
-  - [ ] Thiết lập cấu trúc migration riêng cho tenant tại `database/tenant/migrations`.
-- [ ] **Phase 3: Authentication & Authorization**:
-  - [ ] Đăng ký / đăng nhập tài khoản Platform (`public.users`).
-  - [ ] API tạo Store mới + Provisioning Schema tự động + gán quyền Owner (`user_tenants`).
-  - [ ] Phân quyền Role-based Access Control (Owner, Admin, Staff).
-- [ ] **Phase 4: Catalog & Product Engine**:
-  - [ ] Quản lý Danh mục (Categories).
-  - [ ] Quản lý Sản phẩm đa biến thể (Product, Variants, Attributes).
+- [x] **Phase 1: Foundation**: Cấu hình Laravel 11, PostgreSQL (Aiven Cloud), Redis/Valkey (`predis`), Next.js repo.
+- [ ] **Phase 2: Multi-Tenancy Core (Tenant Module)**:
+  - [ ] Migration `tenants`, `domains` trên schema `public`.
+  - [ ] Xây dựng `TenantContext` & `TenantManager` (Postgres Schema Switcher).
+  - [ ] Xây dựng `IdentifyTenant` Middleware.
+  - [ ] Xây dựng `TenantProvisioner` + Event `TenantCreated` tạo schema ngầm.
+- [ ] **Phase 3: Central Auth & RBAC**:
+  - [ ] Đăng ký/đăng nhập Platform Users (`public.users`).
+  - [ ] Liên kết User - Store với phân quyền Role (`user_tenants`).
+- [ ] **Phase 4: Catalog & Product Module**:
+  - [ ] Migration `categories`, `products`, `product_variants`, `attributes` trên tenant schema.
+  - [ ] RESTful API quản lý sản phẩm đa biến thể.
