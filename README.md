@@ -95,9 +95,11 @@ database/
 - [x] **Phase 2: Multi-Tenancy Core (Tenant Module)**:
   - [x] Multi-tenancy resolution & isolated database/schema execution.
   - [x] Tenant migration pipeline.
-- [ ] **Phase 3: Central Auth & RBAC**:
-  - [ ] Đăng ký/đăng nhập Platform Users (`public.users`).
-  - [ ] Liên kết User - Store với phân quyền Role (`user_tenants`).
+- [x] **Phase 3: Central Auth & RBAC**:
+  - [x] Đăng ký/đăng nhập Platform Users (`public.users`) & Sanctum multi-tenant tokens.
+  - [x] Liên kết User - Store với phân quyền Role (`user_tenants` - owner, admin, staff).
+  - [x] Middleware `CheckTenantRole` bảo vệ API admin cửa hàng.
+  - [x] Feature test hoàn chỉnh cho Auth & RBAC isolation.
 - [x] **Phase 4: Catalog & Product Module**:
   - [x] Migration `categories`, `products`, `product_variants`, `attributes`, `attribute_values`, `variant_attribute_values`, `product_attribute_values` (EAV Pattern).
   - [x] Eloquent Models & quan hệ biến thể đa ngành hàng.

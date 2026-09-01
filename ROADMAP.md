@@ -67,23 +67,25 @@
 - [x] Laravel 11 + PostgreSQL (Aiven) + Redis/Valkey (Predis).
 - [x] Next.js 16 (App Router) frontend repo.
 
-### Phase 2: Multi-Tenancy Core & Tenant Module
-- [ ] Migration `tenants`, `domains` trên schema `public`.
-- [ ] Core Services: `TenantContext` (Singleton), `TenantManager` (Schema switcher).
-- [ ] Core Middleware: `IdentifyTenant` (Đọc domain -> SET `search_path`).
-- [ ] `TenantProvisioner` & Event `TenantCreated`: Tự động tạo schema + chạy tenant migrations.
-- [ ] Command `php artisan tenant:migrate` chạy migration cho toàn bộ hoặc từng tenant.
+### Phase 2: Multi-Tenancy Core & Tenant Module (Đã xong)
+- [x] Migration `tenants`, `domains` trên schema `public` (qua `stancl/tenancy`).
+- [x] Tenant resolution: middleware `InitializeTenancyByDomain` (đọc domain -> chuyển schema).
+- [x] Tenant migration pipeline (`php artisan tenants:migrate`).
+- [x] Feature test `TenantResolutionTest` kiểm chứng phân giải + cô lập domain.
 
-### Phase 3: Central Auth & RBAC
-- [ ] Platform User authentication (Sanctum / JWT).
-- [ ] API đăng ký Store mới -> kích hoạt provisioning -> gán role `owner`.
-- [ ] Phân quyền Role-based: Middleware kiểm tra quyền truy cập theo từng store.
+### Phase 3: Central Auth & RBAC (Đã xong)
+- [x] Platform User authentication (Sanctum tokens, model `PersonalAccessToken` dùng central connection).
+- [x] API đăng ký Store mới -> tạo tenant -> gán role `owner` (`POST /api/auth/stores`).
+- [x] Phân quyền Role-based qua bảng `user_tenants` + middleware `CheckTenantRole` (`tenant.role:owner,admin`).
+- [x] Feature test `CentralAuthAndRbacTest` kiểm chứng Auth & RBAC isolation.
 
-### Phase 4: Catalog & Inventory Module
-- [ ] Tenant migrations: `categories`, `products`, `product_variants`, `attributes`, `inventories`.
-- [ ] CRUD Category & nested category tree.
-- [ ] CRUD Product với đa biến thể (Size, Color, SKU).
-- [ ] Quản lý tồn kho cơ bản.
+### Phase 4: Catalog & Inventory Module (Đang thực hiện)
+- [x] Tenant migrations: `categories`, `products`, `product_variants`, `attributes`, `attribute_values`, `variant_attribute_values` (EAV hybrid + JSON `specs`).
+- [x] Eloquent Models, quan hệ biến thể đa ngành hàng, `TenantCatalogSeeder` mẫu.
+- [x] Feature test `TenantCatalogEavTest` kiểm chứng cô lập dữ liệu catalog.
+- [ ] CRUD Category & nested category tree (hiện mới có GET `/api/products`).
+- [ ] CRUD Product với đa biến thể (Size, Color, SKU) qua API admin.
+- [ ] Module Inventory riêng (warehouses, stock movements, reservations — hiện mới có cột `stock_quantity`).
 
 ### Phase 5: Cart, Checkout & Order Module
 - [ ] Tenant migrations: `customers`, `carts`, `cart_items`, `orders`, `order_items`.
