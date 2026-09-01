@@ -27,4 +27,15 @@ Route::middleware([
             'products' => Product::with(['category', 'variants.attributeValues.attribute'])->get(),
         ]);
     });
+
+    // Admin / Management endpoints protected by Tenant RBAC
+    Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
+        Route::get('/dashboard', function () {
+            return response()->json([
+                'message' => 'Welcome to store admin panel',
+                'tenant' => tenant('id'),
+                'user' => request()->user(),
+            ]);
+        });
+    });
 });

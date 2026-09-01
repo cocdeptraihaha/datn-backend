@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Models\UserTenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
+
+class AuthController extends Controller
+{
+    public function register(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|email|max:255|unique:users',
+            'password' => 'required|string|min:8',
+        ]);
+
+        $user = User::create([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'password' => Hash::make($validated['password']),
+        ]);
+
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        return response()->json([
+            'user' => $user,
+            'token' => $token,
+        ], 201);
+    }
+
+    public function login(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => 'required|email',
+            'password' => 'required',
+        ]);
+
+        $user = User::where('email', $request->email)->first();
+
+        if (! $user || ! Hash::check($request->password, $user->password)) {
+            throw ValidationException::withMessages([
+                'email' => ['The provided credentials are incorrect.'],
+            ]);
+        }
+
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        return response()->json([
+            'user' => $user->load('tenants'),
+            'token' => $token,
+        ]);
+    }
+
+    public function me(Request $request): JsonResponse
+    {
+        return response()->json([
+            'user' => $request->user()->load('tenants'),
+        ]);
+    }
+
+    public function createStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'store_id' => 'required|string|alpha_dash|unique:tenants,id',
+            'domain' => 'required|string|unique:domains,domain',
+        ]);
+
+        $user = $request->user();
+
+        $store = DB::transaction(function () use ($validated, $user) {
+            $tenant = Tenant::create(['id' => $validated['store_id']]);
+            $tenant->domains()->create(['domain' => $validated['domain']]);
+
+            UserTenant::create([
+                'user_id' => $user->id,
+                'tenant_id' => $tenant->id,
+                'role' => 'owner',
+            ]);
+
+            return $tenant;
+        });
+
+        return response()->json([
+            'message' => 'Store created successfully.',
+            'store' => $store->load('domains'),
+        ], 201);
+    }
+}
