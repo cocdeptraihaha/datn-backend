@@ -91,6 +91,7 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Store created successfully.',
             'store' => $store->load('domains'),
+            'store_url' => 'http://' . $validated['domain'] . '.' . config('tenancy.central_domains')[0]
         ], 201);
     }
 }
