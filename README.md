@@ -11,39 +11,7 @@ Hệ thống E-Commerce Multi-Tenant xây dựng theo mô hình kiến trúc **M
 
 ## 1. Sơ Đồ Kiến Trúc MVC Tổng Thể
 
-```
-                                  [ VIEW LAYER ]
-   ┌─────────────────────────────────────┬─────────────────────────────────────┐
-   │         Next.js Frontend            │       Laravel Blade Views           │
-   │  - Storefront: Khách mua sắm        │  - Super Admin Portal               │
-   │  - Tenant Admin: Quản lý shop       │  - Quản trị toàn bộ tenant/hệ thống │
-   └──────────────────┬──────────────────┴──────────────────┬──────────────────┘
-                      │ REST API                            │ Server-Side Render
-                      ▼                                     ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                            [ CONTROLLER LAYER ]                              │
-│                      (Laravel Controllers & Middleware)                      │
-│                                                                              │
-│  ├── Central Controllers: AuthController, SuperAdminController, AppController│
-│  ├── Tenant Controllers: Catalog, Checkout, Order, Inventory, Discount,...   │
-│  └── Middleware Pipeline: IdentifyTenant, CheckTenantRole, Auth Sanctum      │
-└──────────────────────────────────────┬───────────────────────────────────────┘
-                                       │
-                                       ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                              [ MODEL LAYER ]                                 │
-│                               (Domain Models)                                │
-│                                                                              │
-│  ├── Central Models (public schema): Tenant, Domain, User, Plan, App, Webhook│
-│  └── Tenant Models (tenant_* schema): Catalog, Orders, Inventory, Discounts  │
-└──────────────────────┬───────────────────────────────────────┬───────────────┘
-                       │                                       │
-                       ▼                                       ▼
-             ┌───────────────────┐                   ┌───────────────────┐
-             │ PostgreSQL (Aiven)│                   │Redis/Valkey(Aiven)│
-             │ Schema Isolation  │                   │Cache / Queue Jobs │
-             └───────────────────┘                   └───────────────────┘
-```
+![Kiến trúc MVC Tổng Thể](docs/architecture.svg)
 
 ---
 

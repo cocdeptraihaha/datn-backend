@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="100%" height="100%">
+  <defs>
+    <linearGradient id="grad-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f19"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="grad-view" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="grad-ctrl" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+    <linearGradient id="grad-model" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="grad-db" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ef4444"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <rect width="960" height="620" fill="url(#grad-bg)" rx="16"/>
+
+  <!-- Title -->
+  <text x="480" y="42" fill="#f3f4f6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="700" text-anchor="middle" letter-spacing="0.5">
+    KIẾN TRÚC TỔNG THỂ MVC MULTI-TENANT
+  </text>
+  <text x="480" y="65" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" text-anchor="middle">
+    Shopify-like E-Commerce SaaS Platform (Next.js 16 + Laravel 13 + PostgreSQL Schemas)
+  </text>
+
+  <!-- 1. VIEW LAYER -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="90" width="880" height="110" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
+    <rect x="40" y="90" width="880" height="28" rx="12" fill="url(#grad-view)"/>
+    <!-- fix bottom round corner of header -->
+    <rect x="40" y="106" width="880" height="12" fill="url(#grad-view)"/>
+    <text x="56" y="110" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">1. VIEW LAYER (User Interface)</text>
+
+    <!-- Card 1: Next.js Frontend -->
+    <rect x="60" y="128" width="410" height="60" rx="8" fill="#111827" stroke="#3b82f6" stroke-width="1"/>
+    <text x="76" y="148" fill="#60a5fa" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="700">Next.js 16 App Router (TypeScript)</text>
+    <text x="76" y="166" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Storefront (shop.vn): Catalog, PDP, Checkout Flow</text>
+    <text x="76" y="180" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Merchant Admin (admin.shop.vn): Quản lý kho, đơn, apps</text>
+
+    <!-- Card 2: Blade Views -->
+    <rect x="490" y="128" width="410" height="60" rx="8" fill="#111827" stroke="#06b6d4" stroke-width="1"/>
+    <text x="506" y="148" fill="#22d3ee" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="700">Laravel Blade Views (Super Admin)</text>
+    <text x="506" y="166" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Super Admin Portal (app.platform.com/admin)</text>
+    <text x="506" y="180" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Quản trị toàn bộ tenant, duyệt App Store, SaaS Plan</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M 265 200 L 265 228" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <text x="275" y="218" fill="#60a5fa" font-family="monospace" font-size="10">REST API (Host Header)</text>
+
+  <path d="M 695 200 L 695 228" stroke="#06b6d4" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="705" y="218" fill="#22d3ee" font-family="monospace" font-size="10">Server-Side Render</text>
+
+  <!-- 2. CONTROLLER LAYER -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="230" width="880" height="120" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
+    <rect x="40" y="230" width="880" height="28" rx="12" fill="url(#grad-ctrl)"/>
+    <rect x="40" y="246" width="880" height="12" fill="url(#grad-ctrl)"/>
+    <text x="56" y="250" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">2. CONTROLLER LAYER (Request Pipeline &amp; Business Logic)</text>
+
+    <!-- Sub Card: Middleware -->
+    <rect x="60" y="268" width="260" height="70" rx="8" fill="#111827" stroke="#8b5cf6" stroke-width="1"/>
+    <text x="72" y="288" fill="#c084fc" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Tenant Pipeline</text>
+    <text x="72" y="306" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Host -> Tenant Resolution</text>
+    <text x="72" y="322" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Switch Schema &amp; RBAC Guard</text>
+
+    <!-- Sub Card: API Controllers -->
+    <rect x="335" y="268" width="280" height="70" rx="8" fill="#111827" stroke="#a855f7" stroke-width="1"/>
+    <text x="347" y="288" fill="#d8b4fe" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Tenant API Controllers</text>
+    <text x="347" y="306" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Catalog, Collections, Metafields</text>
+    <text x="347" y="322" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Checkout, Orders, Multi-Location</text>
+
+    <!-- Sub Card: Central / Webhooks -->
+    <rect x="630" y="268" width="270" height="70" rx="8" fill="#111827" stroke="#ec4899" stroke-width="1"/>
+    <text x="642" y="288" fill="#f472b6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Central &amp; Integration</text>
+    <text x="642" y="306" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Auth Sanctum &amp; App OAuth Bus</text>
+    <text x="642" y="322" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Webhook IPN (VNPay, GHN, Zalo)</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M 480 350 L 480 378" stroke="#a855f7" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="490" y="368" fill="#d8b4fe" font-family="monospace" font-size="10">Eloquent Models &amp; Domain Services</text>
+
+  <!-- 3. MODEL LAYER -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="380" width="880" height="105" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
+    <rect x="40" y="380" width="880" height="28" rx="12" fill="url(#grad-model)"/>
+    <rect x="40" y="396" width="880" height="12" fill="url(#grad-model)"/>
+    <text x="56" y="400" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">3. MODEL LAYER (Database Entities &amp; Relations)</text>
+
+    <!-- Central Domain -->
+    <rect x="60" y="418" width="410" height="55" rx="8" fill="#111827" stroke="#10b981" stroke-width="1"/>
+    <text x="76" y="438" fill="#34d399" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Central Models (public schema)</text>
+    <text x="76" y="456" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Tenant, Domain, User, Plan, Subscription, App, Webhook</text>
+
+    <!-- Tenant Domain -->
+    <rect x="490" y="418" width="410" height="55" rx="8" fill="#111827" stroke="#14b8a6" stroke-width="1"/>
+    <text x="506" y="438" fill="#2dd4bf" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Tenant Models (tenant_* schemas)</text>
+    <text x="506" y="456" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Product, Collection, Metafield, Order, Location, Inventory, Invoice</text>
+  </g>
+
+  <!-- Arrow 3 -> 4 -->
+  <path d="M 265 485 L 265 512" stroke="#10b981" stroke-width="2" stroke-dasharray="4 3"/>
+  <path d="M 695 485 L 695 512" stroke="#14b8a6" stroke-width="2" stroke-dasharray="4 3"/>
+
+  <!-- 4. DATABASE & INFRASTRUCTURE -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="515" width="880" height="85" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
+    <rect x="40" y="515" width="880" height="24" rx="12" fill="url(#grad-db)"/>
+    <rect x="40" y="527" width="880" height="12" fill="url(#grad-db)"/>
+    <text x="56" y="532" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700">4. INFRASTRUCTURE &amp; DATA STORAGE</text>
+
+    <!-- PostgreSQL Schemas -->
+    <rect x="60" y="547" width="410" height="42" rx="6" fill="#111827" stroke="#f59e0b" stroke-width="1"/>
+    <text x="76" y="565" fill="#fbbf24" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">PostgreSQL (Aiven Cloud)</text>
+    <text x="76" y="579" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Schema-per-Tenant Isolation (`public`, `tenant_shop1`, `tenant_shop2`)</text>
+
+    <!-- Redis Cache / Queue -->
+    <rect x="490" y="547" width="410" height="42" rx="6" fill="#111827" stroke="#ef4444" stroke-width="1"/>
+    <text x="506" y="565" fill="#f87171" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Redis / Valkey (Aiven Cloud)</text>
+    <text x="506" y="579" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Queue Jobs (Webhook, Zalo ZNS, Mail), Redis Caching, Session</text>
+  </g>
+</svg>
