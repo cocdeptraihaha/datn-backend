@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\Tenant\TenantAdminController;
 use App\Http\Controllers\Api\Tenant\TenantInfoController;
+use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
@@ -20,5 +21,8 @@ Route::middleware([
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
         Route::get('/dashboard', [TenantAdminController::class, 'dashboard']);
+        Route::get('/media', [TenantMediaController::class, 'index']);
+        Route::post('/media', [TenantMediaController::class, 'store']);
+        Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
     });
 });

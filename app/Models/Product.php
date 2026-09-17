@@ -34,4 +34,14 @@ class Product extends Model
     {
         return $this->hasMany(ProductVariant::class);
     }
+
+    public function images(): HasMany
+    {
+        return $this->hasMany(ProductImage::class)->orderBy('sort_order');
+    }
+
+    public function thumbnail()
+    {
+        return $this->hasOne(ProductImage::class)->where('is_thumbnail', true);
+    }
 }
