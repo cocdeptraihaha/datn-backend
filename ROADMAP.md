@@ -78,13 +78,15 @@
 - [x] RBAC qua Model `UserTenant` + Middleware `CheckTenantRole` (`tenant.role:owner,admin`).
 - [x] Feature test `CentralAuthAndRbacTest` kiểm chứng Auth & RBAC isolation.
 
-### Phase 4: Tenant Catalog & EAV Models (Đang thực hiện)
-- [x] Tenant migrations & Models: `Category`, `Product`, `ProductVariant`, `Attribute`, `AttributeValue`, `VariantAttributeValue`.
+### Phase 4: Tenant Catalog & EAV Models (Đã xong)
+- [x] Tenant migrations & Models: `Category`, `Product`, `ProductVariant`, `Attribute`, `AttributeValue`, `VariantAttributeValue`, `Media`, `ProductImage`.
 - [x] `TenantCatalogSeeder` mẫu dữ liệu đa ngành hàng.
 - [x] Feature test `TenantCatalogEavTest` kiểm chứng cô lập dữ liệu catalog.
-- [ ] CRUD Category Controller & nested tree.
-- [ ] CRUD Product Controller với đa biến thể (Size, Color, SKU) cho Merchant Admin.
-- [ ] Inventory Controller & Model logic (stock tracking, reservations).
+- [x] CRUD Category Controller & nested tree (`TenantCategoryController`).
+- [x] CRUD Attribute & Values Controller (`TenantAttributeController`).
+- [x] CRUD Product Controller với đa biến thể (Size, Color, SKU) cho Merchant Admin (`TenantAdminProductController`).
+- [x] Media upload & Product image assignment (`TenantMediaController`).
+- [x] Feature tests `TenantCatalogCrudTest` & `TenantMediaTest` kiểm chứng phân quyền và CRUD.
 
 ### Phase 5: Super Admin View (Laravel Blade)
 - [ ] Controller `SuperAdminController` phục vụ giao diện quản trị trung tâm.

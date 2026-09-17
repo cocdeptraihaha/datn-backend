@@ -79,10 +79,11 @@ routes/
 - [x] **Phase 1: Foundation**: Laravel 11/13, PostgreSQL Schema-per-Tenant, Redis/Valkey (`predis`), `stancl/tenancy`.
 - [x] **Phase 2: Central Auth & RBAC Core**: Đăng ký, đăng nhập Sanctum, liên kết `users` - `tenants`.
 - [x] **Phase 3: Core Catalog Migrations**: Bảng sản phẩm, danh mục, thuộc tính EAV cơ bản.
-- [ ] **Phase 4: Advanced Catalog & Extensibility (Shopify-like)**:
-  - [ ] Migration & Model `collections`, `collection_rules`, `collection_products`.
-  - [ ] Migration & Model `metafield_definitions`, `metafields` (EAV custom fields động).
-  - [ ] Migration & Model `media`, `seo_metadata` (OpenGraph, Schema.org).
+- [x] **Phase 4: Advanced Catalog & Extensibility (Shopify-like)**:
+  - [x] Controller & Routes Category CRUD & Nested Tree (`TenantCategoryController`).
+  - [x] Controller & Routes EAV Attributes & Values CRUD (`TenantAttributeController`).
+  - [x] Controller & Routes Product & SKU Variants CRUD (`TenantAdminProductController`).
+  - [x] Migration & Model `media`, `product_images` (`TenantMediaController`).
 - [ ] **Phase 5: Multi-Location Inventory & Stock Safety**:
   - [ ] Migration & Model `locations`, `inventory_levels` (on_hand, committed, available, incoming).
   - [ ] Logic `InventoryReservation`: Khóa giữ hàng tạm thời khi checkout, auto-release khi timeout.

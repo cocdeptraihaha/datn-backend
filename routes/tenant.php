@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\Tenant\TenantAdminController;
+use App\Http\Controllers\Api\Tenant\TenantAdminProductController;
+use App\Http\Controllers\Api\Tenant\TenantAttributeController;
+use App\Http\Controllers\Api\Tenant\TenantCategoryController;
 use App\Http\Controllers\Api\Tenant\TenantInfoController;
 use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
@@ -16,11 +19,28 @@ Route::middleware([
     PreventAccessFromCentralDomains::class,
 ])->prefix('api')->group(function () {
     Route::get('/tenant-info', [TenantInfoController::class, 'show']);
+    Route::get('/categories', [TenantCategoryController::class, 'index']);
     Route::get('/products', [TenantProductController::class, 'index']);
 
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
         Route::get('/dashboard', [TenantAdminController::class, 'dashboard']);
+
+        // Categories
+        Route::apiResource('categories', TenantCategoryController::class);
+
+        // Attributes & Values
+        Route::apiResource('attributes', TenantAttributeController::class);
+        Route::post('/attributes/{id}/values', [TenantAttributeController::class, 'storeValue']);
+        Route::delete('/attributes/values/{valueId}', [TenantAttributeController::class, 'destroyValue']);
+
+        // Products & Variants
+        Route::apiResource('products', TenantAdminProductController::class);
+        Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
+        Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
+        Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
+
+        // Media
         Route::get('/media', [TenantMediaController::class, 'index']);
         Route::post('/media', [TenantMediaController::class, 'store']);
         Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
