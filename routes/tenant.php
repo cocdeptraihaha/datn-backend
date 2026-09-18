@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\Tenant\TenantAdminController;
 use App\Http\Controllers\Api\Tenant\TenantAdminProductController;
 use App\Http\Controllers\Api\Tenant\TenantAttributeController;
+use App\Http\Controllers\Api\Tenant\TenantCartController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
+use App\Http\Controllers\Api\Tenant\TenantCheckoutController;
 use App\Http\Controllers\Api\Tenant\TenantInfoController;
 use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
@@ -18,9 +20,23 @@ Route::middleware([
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
 ])->prefix('api')->group(function () {
+    // Public Storefront APIs
     Route::get('/tenant-info', [TenantInfoController::class, 'show']);
     Route::get('/categories', [TenantCategoryController::class, 'index']);
     Route::get('/products', [TenantProductController::class, 'index']);
+    Route::get('/products/{identifier}', [TenantProductController::class, 'show']);
+
+    // Cart APIs
+    Route::prefix('cart')->group(function () {
+        Route::get('/', [TenantCartController::class, 'show']);
+        Route::post('/items', [TenantCartController::class, 'addItem']);
+        Route::put('/items/{itemId}', [TenantCartController::class, 'updateItem']);
+        Route::delete('/items/{itemId}', [TenantCartController::class, 'removeItem']);
+    });
+
+    // Checkout & Order APIs
+    Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder']);
+    Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
 
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
