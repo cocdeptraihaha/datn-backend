@@ -87,6 +87,10 @@ routes/
 - [x] **Super Admin Platform APIs**:
   - [x] Middleware `EnsureIsSuperAdmin` bảo vệ route platform.
   - [x] Dashboard metrics, SaaS plans CRUD, quản lý tenants (Active/Suspended), gán subscriptions và quản lý Super Admin users.
+- [x] **Tenant Merchant Admin Order Management**:
+  - [x] Controller & Routes Order listing, filtering, order detail (`TenantAdminOrderController`).
+  - [x] Tự động hoàn trả tồn kho SKU (`stock_quantity`) khi hủy đơn hàng.
+  - [x] Dashboard thống kê doanh thu và đơn hàng theo từng tenant.
 - [ ] **Phase 5: Multi-Location Inventory & Stock Safety**:
   - [ ] Migration & Model `locations`, `inventory_levels` (on_hand, committed, available, incoming).
   - [ ] Logic `InventoryReservation`: Khóa giữ hàng tạm thời khi checkout, auto-release khi timeout.
