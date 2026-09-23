@@ -91,10 +91,14 @@ routes/
   - [x] Controller & Routes Order listing, filtering, order detail (`TenantAdminOrderController`).
   - [x] Tự động hoàn trả tồn kho SKU (`stock_quantity`) khi hủy đơn hàng.
   - [x] Dashboard thống kê doanh thu và đơn hàng theo từng tenant.
-- [ ] **Phase 5: Multi-Location Inventory & Stock Safety**:
-  - [ ] Migration & Model `locations`, `inventory_levels` (on_hand, committed, available, incoming).
+- [x] **Phase 5: Multi-Location Inventory & Stock Safety Migrations & Models**:
+  - [x] Migration & Models `locations`, `inventory_levels` (`on_hand`, `committed`, `available`, `incoming`).
+  - [x] Migration & Model `inventory_reservations` (Khóa giữ chỗ tồn kho khi checkout chống overselling).
+  - [x] Migration & Models `stock_transfers`, `stock_transfer_items`, `inventory_movements` (Sổ cái biến động kho và điều chuyển nội bộ).
+- [ ] **Phase 5.1: Inventory Services & Merchant Admin APIs**:
+  - [ ] Controller & Routes quản lý Locations CRUD (`TenantAdminLocationController`).
+  - [ ] Controller & Routes cập nhật tồn kho đa điểm, điều chuyển kho (`StockTransferService`).
   - [ ] Logic `InventoryReservation`: Khóa giữ hàng tạm thời khi checkout, auto-release khi timeout.
-  - [ ] Migration & Service `stock_transfers`, `inventory_movements` (Audit trail kho).
 - [ ] **Phase 6: Checkout Engine & Payment Ledger**:
   - [ ] Module `checkouts`: Tách biệt giỏ hàng & phiên thanh toán, tính toán discount/tax/ship trước khi tạo order.
   - [ ] Migration & Service `orders`, `order_items`, `order_transactions` (Ledger: Authorization, Capture, Refund).
