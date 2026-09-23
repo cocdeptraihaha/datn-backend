@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\Tenant\TenantAdminController;
+use App\Http\Controllers\Api\Tenant\TenantAdminOrderController;
 use App\Http\Controllers\Api\Tenant\TenantAdminProductController;
 use App\Http\Controllers\Api\Tenant\TenantAttributeController;
 use App\Http\Controllers\Api\Tenant\TenantCartController;
@@ -55,6 +56,11 @@ Route::middleware([
         Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
         Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
         Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
+
+        // Orders
+        Route::get('/orders', [TenantAdminOrderController::class, 'index']);
+        Route::get('/orders/{id}', [TenantAdminOrderController::class, 'show']);
+        Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus']);
 
         // Media
         Route::get('/media', [TenantMediaController::class, 'index']);
