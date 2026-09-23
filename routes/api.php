@@ -1,6 +1,10 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
+use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
+use App\Http\Controllers\Api\SuperAdmin\SuperAdminTenantController;
+use App\Http\Controllers\Api\SuperAdmin\SuperAdminUserController;
 use Illuminate\Support\Facades\Route;
 
 // Central / Platform API routes
@@ -12,4 +16,22 @@ Route::prefix('auth')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/stores', [AuthController::class, 'createStore']);
     });
+});
+
+// Super Admin APIs
+Route::middleware(['auth:sanctum', 'superadmin'])->prefix('superadmin')->group(function () {
+    Route::get('/dashboard', [SuperAdminDashboardController::class, 'index']);
+
+    // Tenant management
+    Route::get('/tenants', [SuperAdminTenantController::class, 'index']);
+    Route::get('/tenants/{id}', [SuperAdminTenantController::class, 'show']);
+    Route::put('/tenants/{id}/status', [SuperAdminTenantController::class, 'updateStatus']);
+    Route::post('/tenants/{id}/subscription', [SuperAdminTenantController::class, 'updateSubscription']);
+
+    // SaaS Plans
+    Route::apiResource('plans', SuperAdminPlanController::class);
+
+    // Platform Users
+    Route::get('/users', [SuperAdminUserController::class, 'index']);
+    Route::put('/users/{user}/super-admin', [SuperAdminUserController::class, 'toggleSuperAdmin']);
 });
