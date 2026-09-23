@@ -44,4 +44,19 @@ class ProductVariant extends Model
             ->withPivot('attribute_id')
             ->withTimestamps();
     }
+
+    public function inventoryLevels(): HasMany
+    {
+        return $this->hasMany(InventoryLevel::class, 'variant_id');
+    }
+
+    public function reservations(): HasMany
+    {
+        return $this->hasMany(InventoryReservation::class, 'variant_id');
+    }
+
+    public function movements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class, 'variant_id');
+    }
 }
