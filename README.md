@@ -84,9 +84,10 @@ routes/
   - [x] Controller & Routes EAV Attributes & Values CRUD (`TenantAttributeController`).
   - [x] Controller & Routes Product & SKU Variants CRUD (`TenantAdminProductController`).
   - [x] Migration & Model `media`, `product_images` (`TenantMediaController`).
-- [x] **Super Admin Platform APIs**:
-  - [x] Middleware `EnsureIsSuperAdmin` bảo vệ route platform.
+- [x] **Super Admin Platform APIs & Filament Panel**:
+  - [x] Middleware `EnsureIsSuperAdmin` và `FilamentUser` interface bảo vệ quyền truy cập Super Admin.
   - [x] Dashboard metrics, SaaS plans CRUD, quản lý tenants (Active/Suspended), gán subscriptions và quản lý Super Admin users.
+  - [x] Tích hợp **Filament v3 Admin Panel** tại `/superadmin` (Dashboard widgets, Resources: `TenantResource`, `PlanResource`, `UserResource`).
 - [x] **Tenant Merchant Admin Order Management**:
   - [x] Controller & Routes Order listing, filtering, order detail (`TenantAdminOrderController`).
   - [x] Tự động hoàn trả tồn kho SKU (`stock_quantity`) khi hủy đơn hàng.
