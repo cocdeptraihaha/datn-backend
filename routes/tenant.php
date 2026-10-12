@@ -78,5 +78,10 @@ Route::middleware([
         // Inventory
         Route::get('/inventory/levels', [InventoryController::class, 'levels']);
         Route::post('/inventory/adjust', [InventoryController::class, 'adjust']);
+
+        // Customers (CRM)
+        Route::get('/customers', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'index']);
+        Route::get('/customers/{customer}', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'show']);
+        Route::post('/customers/{customer}/loyalty-points', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'updateLoyaltyPoints']);
     });
 });
