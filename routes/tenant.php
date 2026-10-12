@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
 use App\Http\Controllers\Api\Tenant\LocationController;
 use App\Http\Controllers\Api\Tenant\InventoryController;
+use App\Http\Controllers\Api\Tenant\FulfillmentController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
 use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
@@ -78,6 +79,9 @@ Route::middleware([
         // Inventory
         Route::get('/inventory/levels', [InventoryController::class, 'levels']);
         Route::post('/inventory/adjust', [InventoryController::class, 'adjust']);
+
+        // Discounts
+        Route::apiResource('discounts', \App\Http\Controllers\Api\Tenant\DiscountController::class);
 
         // Customers (CRM)
         Route::get('/customers', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'index']);
