@@ -113,5 +113,11 @@ Route::middleware([
         Route::get('/fulfillments', [FulfillmentController::class, 'index']);
         Route::get('/fulfillments/{id}', [FulfillmentController::class, 'show']);
         Route::put('/fulfillments/{id}/status', [FulfillmentController::class, 'updateStatus']);
+
+        // Invoices
+        Route::apiResource('invoices', \App\Http\Controllers\Api\Tenant\InvoiceController::class)->only(['index', 'show', 'store']);
+
+        // Notifications
+        Route::apiResource('notifications', \App\Http\Controllers\Api\Tenant\NotificationController::class)->only(['index', 'show']);
     });
 });
