@@ -25,6 +25,7 @@
 ### 2.2 Endpoint: `GET /api/products`
 *This is a heavier endpoint querying catalog data from the tenant database on Aiven Cloud.*
 
+#### Before Optimization
 *   **Total Requests:** 50
 *   **Successful:** 50
 *   **Duration:** 98.65 seconds
@@ -32,6 +33,15 @@
 *   **Average Response Time:** 1972.69 ms
 *   **P95 Response Time:** 2071.00 ms
 *   **Max Response Time:** 4290.18 ms
+
+#### After Optimization
+*   **Total Requests:** 50
+*   **Successful:** 50
+*   **Duration:** 94.35 seconds
+*   **Requests per Second (RPS):** 0.53
+*   **Average Response Time:** 1886.66 ms
+*   **P95 Response Time:** 1900.87 ms
+*   **Max Response Time:** 4033.48 ms
 
 ## 3. Performance Analysis & DB Evaluation
 
