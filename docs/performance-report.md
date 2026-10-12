@@ -37,11 +37,11 @@
 #### After Optimization
 *   **Total Requests:** 50
 *   **Successful:** 50
-*   **Duration:** 94.35 seconds
-*   **Requests per Second (RPS):** 0.53
-*   **Average Response Time:** 1886.66 ms
-*   **P95 Response Time:** 1900.87 ms
-*   **Max Response Time:** 4033.48 ms
+*   **Duration:** 32.94 seconds
+*   **Requests per Second (RPS):** 1.52
+*   **Average Response Time:** 658.43 ms
+*   **P95 Response Time:** 611.13 ms
+*   **Max Response Time:** 5341.60 ms
 
 ## 3. Performance Analysis & DB Evaluation
 
