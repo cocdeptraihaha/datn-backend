@@ -17,6 +17,7 @@ class Customer extends Model
         'password',
         'gender',
         'default_address',
+        'loyalty_points',
     ];
 
     protected $casts = [
