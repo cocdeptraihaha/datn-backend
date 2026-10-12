@@ -112,9 +112,9 @@ routes/
   - [x] Hệ thống `discounts` linh hoạt: Percentage, Fixed Amount, Free Shipping, Buy X Get Y (BOGO).
   - [x] `customer_segments` & dynamic rules phục vụ remarketing.
   - [x] Sổ điểm thưởng (`loyalty_points`) thành viên.
-- [ ] **Phase 9: Vietnam Operations, Notifications & Analytics**:
-  - [ ] Module `invoices`: Xuất hóa đơn bán hàng & kết nối Hóa đơn điện tử VAT (Viettel/Misa).
-  - [ ] Module `notifications`: Gửi thông báo đơn hàng qua Zalo ZNS, SMS Brandname, Email Queue.
+- [x] **Phase 9: Vietnam Operations, Notifications & Analytics**:
+  - [x] Module `invoices`: Xuất hóa đơn bán hàng & kết nối Hóa đơn điện tử VAT (Viettel/Misa).
+  - [x] Module `notifications`: Gửi thông báo đơn hàng qua Zalo ZNS, SMS Brandname, Email Queue.
   - [ ] Ingest `analytics_events`: Tracking hành vi phễu chuyển đổi (Product View -> Cart -> Checkout -> Purchase).
 - [ ] **Phase 10: App Platform & Webhook Ecosystem (Commerce Platform)**:
   - [ ] Xây dựng OAuth 2.0 Provider cho bên thứ ba cài app vào shop (`apps`, `app_installations`).
