@@ -87,5 +87,10 @@ Route::middleware([
         Route::get('/customers', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'index']);
         Route::get('/customers/{customer}', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'show']);
         Route::post('/customers/{customer}/loyalty-points', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'updateLoyaltyPoints']);
+
+        // Fulfillments
+        Route::get('/fulfillments', [FulfillmentController::class, 'index']);
+        Route::get('/fulfillments/{id}', [FulfillmentController::class, 'show']);
+        Route::put('/fulfillments/{id}/status', [FulfillmentController::class, 'updateStatus']);
     });
 });
