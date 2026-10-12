@@ -45,6 +45,27 @@ Route::middleware([
     Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
     Route::get('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
 
+    // Customer Authentication APIs
+    Route::prefix('customer')->group(function () {
+        Route::post('/register', [\App\Http\Controllers\Api\Tenant\CustomerAuthController::class, 'register']);
+        Route::post('/login', [\App\Http\Controllers\Api\Tenant\CustomerAuthController::class, 'login']);
+    });
+
+    // Customer Account Portal APIs
+    Route::middleware('auth:sanctum')->prefix('customer')->group(function () {
+        Route::get('/me', [\App\Http\Controllers\Api\Tenant\CustomerAuthController::class, 'me']);
+        Route::post('/logout', [\App\Http\Controllers\Api\Tenant\CustomerAuthController::class, 'logout']);
+
+        Route::get('/orders', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'orders']);
+        Route::get('/orders/{orderNumber}', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'showOrder']);
+
+        Route::get('/addresses', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'addresses']);
+        Route::put('/addresses', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'updateAddresses']);
+
+        Route::put('/profile', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'updateProfile']);
+        Route::put('/password', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'updatePassword']);
+    });
+
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
         Route::get('/dashboard', [TenantAdminController::class, 'dashboard']);

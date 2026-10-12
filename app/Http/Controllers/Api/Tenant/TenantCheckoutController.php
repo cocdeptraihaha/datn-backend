@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\ProductVariant;
+use App\Services\VNPayService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ use Illuminate\Support\Str;
 
 class TenantCheckoutController extends Controller
 {
-    public function placeOrder(Request $request): JsonResponse
+    public function placeOrder(Request $request, VNPayService $vnPayService): JsonResponse
     {
         $validated = $request->validate([
             'session_id' => 'required|string',
@@ -28,6 +29,7 @@ class TenantCheckoutController extends Controller
             'shipping_address.district' => 'nullable|string',
             'shipping_address.ward' => 'nullable|string',
             'payment_method' => 'required|string|in:cod,vnpay,banking',
+            'bank_code' => 'nullable|string',
             'notes' => 'nullable|string',
         ]);
 
@@ -41,7 +43,7 @@ class TenantCheckoutController extends Controller
             ], 422);
         }
 
-        return DB::transaction(function () use ($validated, $cart) {
+        return DB::transaction(function () use ($validated, $cart, $vnPayService) {
             // 1. Find or create customer
             $customer = Customer::firstOrCreate(
                 ['phone' => $validated['customer_phone']],
@@ -99,7 +101,7 @@ class TenantCheckoutController extends Controller
                 'customer_phone' => $validated['customer_phone'],
                 'customer_email' => $validated['customer_email'] ?? null,
                 'status' => 'open',
-                'financial_status' => $validated['payment_method'] === 'cod' ? 'pending' : 'paid',
+                'financial_status' => 'pending',
                 'fulfillment_status' => 'unfulfilled',
                 'payment_method' => $validated['payment_method'],
                 'subtotal' => $subtotal,
@@ -120,9 +122,22 @@ class TenantCheckoutController extends Controller
 
             $order->load('items');
 
+            $paymentUrl = null;
+            if ($validated['payment_method'] === 'vnpay') {
+                $orderInfo = "Thanh toan don hang {$orderNumber}";
+                $paymentUrl = $vnPayService->createPaymentUrl(
+                    $orderNumber,
+                    $grandTotal,
+                    $orderInfo,
+                    request()->ip(),
+                    $validated['bank_code'] ?? null
+                );
+            }
+
             return response()->json([
                 'message' => 'Đặt hàng thành công!',
                 'order' => $order,
+                'payment_url' => $paymentUrl,
             ], 201);
         });
     }
@@ -137,5 +152,53 @@ class TenantCheckoutController extends Controller
             'tenant' => tenant('id'),
             'order' => $order,
         ]);
+    }
+
+    /**
+     * Xử lý xác thực phản hồi thanh toán từ VNPAY (Frontend redirect hoặc API)
+     */
+    public function handleVNPayCallback(Request $request, VNPayService $vnPayService): JsonResponse
+    {
+        $inputData = $request->all();
+
+        if (empty($inputData['vnp_TxnRef']) || ! $vnPayService->verifyResponse($inputData)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Chữ ký không hợp lệ',
+            ], 400);
+        }
+
+        $orderNumber = $inputData['vnp_TxnRef'];
+        $responseCode = $inputData['vnp_ResponseCode'] ?? null;
+        $transactionStatus = $inputData['vnp_TransactionStatus'] ?? null;
+        $amount = isset($inputData['vnp_Amount']) ? ((float) $inputData['vnp_Amount']) / 100 : 0;
+
+        $order = Order::where('order_number', $orderNumber)->first();
+
+        if (! $order) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Đơn hàng không tồn tại',
+            ], 404);
+        }
+
+        if ($responseCode === '00' && $transactionStatus === '00') {
+            $order->update([
+                'financial_status' => 'paid',
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Thanh toán VNPAY thành công',
+                'order' => $order,
+            ]);
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Giao dịch VNPAY không thành công hoặc bị hủy',
+            'order' => $order,
+            'response_code' => $responseCode,
+        ], 422);
     }
 }
