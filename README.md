@@ -108,10 +108,10 @@ routes/
   - [ ] Migration `fulfillments`, `fulfillment_items`, `shipment_tracking_events`.
   - [ ] Tích hợp API đối tác vận chuyển Việt Nam: GHN, GHTK, Viettel Post (tạo vận đơn & nhận webhook tracking).
   - [ ] Tách riêng phân hệ `refunds` (hoàn tiền) và `order_returns` (RMA nhập lại kho).
-- [ ] **Phase 8: Advanced Promotion Engine & CRM**:
+- [x] **Phase 8: Advanced Promotion Engine & CRM**:
   - [x] Hệ thống `discounts` linh hoạt: Percentage, Fixed Amount, Free Shipping, Buy X Get Y (BOGO).
-  - [ ] `customer_segments` & dynamic rules phục vụ remarketing.
-  - [ ] `loyalty_transactions`: Sổ cái tích điểm và tiêu điểm thành viên.
+  - [x] `customer_segments` & dynamic rules phục vụ remarketing.
+  - [x] Sổ điểm thưởng (`loyalty_points`) thành viên.
 - [ ] **Phase 9: Vietnam Operations, Notifications & Analytics**:
   - [ ] Module `invoices`: Xuất hóa đơn bán hàng & kết nối Hóa đơn điện tử VAT (Viettel/Misa).
   - [ ] Module `notifications`: Gửi thông báo đơn hàng qua Zalo ZNS, SMS Brandname, Email Queue.
