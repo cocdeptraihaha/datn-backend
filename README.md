@@ -100,16 +100,16 @@ routes/
   - [ ] Controller & Routes quản lý Locations CRUD (`TenantAdminLocationController`).
   - [ ] Controller & Routes cập nhật tồn kho đa điểm, điều chuyển kho (`StockTransferService`).
   - [ ] Logic `InventoryReservation`: Khóa giữ hàng tạm thời khi checkout, auto-release khi timeout.
-- [ ] **Phase 6: Checkout Engine & Payment Ledger**:
-  - [ ] Module `checkouts`: Tách biệt giỏ hàng & phiên thanh toán, tính toán discount/tax/ship trước khi tạo order.
-  - [ ] Migration & Service `orders`, `order_items`, `order_transactions` (Ledger: Authorization, Capture, Refund).
-  - [ ] Tích hợp Payment Gateway VN: VNPay IPN Webhook, MoMo, VietQR, ZaloPay, COD.
+- [ ] **Phase 6: Checkout Engine & Payment Ledger** (Đang triển khai):
+  - [x] Module `checkouts` & `carts`: Tách biệt giỏ hàng & phiên thanh toán, tính toán discount/tax/ship trước khi tạo order.
+  - [ ] Migration & Service `orders`, `order_items`, `order_transactions` (Đã xong Order/OrderItem, thiếu Ledger).
+  - [ ] Tích hợp Payment Gateway VN: VNPay IPN Webhook (Đã xong), MoMo, VietQR, ZaloPay, COD.
 - [ ] **Phase 7: Split Fulfillment & Vietnam Logistics**:
   - [ ] Migration `fulfillments`, `fulfillment_items`, `shipment_tracking_events`.
   - [ ] Tích hợp API đối tác vận chuyển Việt Nam: GHN, GHTK, Viettel Post (tạo vận đơn & nhận webhook tracking).
   - [ ] Tách riêng phân hệ `refunds` (hoàn tiền) và `order_returns` (RMA nhập lại kho).
 - [ ] **Phase 8: Advanced Promotion Engine & CRM**:
-  - [ ] Hệ thống `discounts` linh hoạt: Percentage, Fixed Amount, Free Shipping, Buy X Get Y (BOGO).
+  - [x] Hệ thống `discounts` linh hoạt: Percentage, Fixed Amount, Free Shipping, Buy X Get Y (BOGO).
   - [ ] `customer_segments` & dynamic rules phục vụ remarketing.
   - [ ] `loyalty_transactions`: Sổ cái tích điểm và tiêu điểm thành viên.
 - [ ] **Phase 9: Vietnam Operations, Notifications & Analytics**:
