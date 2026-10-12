@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Tenant\TenantCheckoutController;
 use App\Http\Controllers\Api\Tenant\TenantInfoController;
 use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
+use App\Http\Controllers\Api\Tenant\LocationController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
 use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
@@ -38,6 +39,8 @@ Route::middleware([
     // Checkout & Order APIs
     Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder']);
     Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
+    Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
+    Route::get('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
 
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
@@ -66,5 +69,8 @@ Route::middleware([
         Route::get('/media', [TenantMediaController::class, 'index']);
         Route::post('/media', [TenantMediaController::class, 'store']);
         Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
+
+        // Locations
+        Route::apiResource('locations', LocationController::class);
     });
 });
