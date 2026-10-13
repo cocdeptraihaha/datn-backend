@@ -15,7 +15,8 @@ return new class extends Migration
     {
         Schema::create('app_installations', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('tenant_id')->constrained()->cascadeOnDelete();
+            $table->string('tenant_id');
+            $table->foreign('tenant_id')->references('id')->on('tenants')->cascadeOnDelete();
             $table->foreignId('app_id')->constrained('apps')->cascadeOnDelete();
             $table->text('access_token');
             $table->timestamps();
