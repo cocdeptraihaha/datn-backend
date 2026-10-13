@@ -118,5 +118,5 @@ routes/
   - [ ] Ingest `analytics_events`: Tracking hành vi phễu chuyển đổi (Product View -> Cart -> Checkout -> Purchase).
 - [ ] **Phase 10: App Platform & Webhook Ecosystem (Commerce Platform)**:
   - [ ] Xây dựng OAuth 2.0 Provider cho bên thứ ba cài app vào shop (`apps`, `app_installations`).
-  - [ ] Webhook Event Bus (`webhooks`, `webhook_deliveries` với queue retry tự động).
+  - [x] Webhook Event Bus (`webhooks`, `webhook_deliveries` với queue retry tự động).
 - [ ] **Phase 11: Super Admin Blade Portal**: Giao diện Blade quản lý toàn bộ tenant, subscriptions, duyệt app store.
