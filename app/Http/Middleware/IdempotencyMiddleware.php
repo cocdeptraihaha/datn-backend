@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Symfony\Component\HttpFoundation\Response;
+
+class IdempotencyMiddleware
+{
+    /**
+     * Handle an incoming request.
+     *
+     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     */
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (!in_array($request->method(), ['POST', 'PUT'])) {
+            return $next($request);
+        }
+
+        $idempotencyKey = $request->header('Idempotency-Key');
+
+        if (!$idempotencyKey) {
+            return $next($request);
+        }
+
+        $cacheKey = 'idempotency:' . $idempotencyKey;
+
+        if (Cache::has($cacheKey)) {
+            $cachedResponse = Cache::get($cacheKey);
+
+            return response(
+                $cachedResponse['content'],
+                $cachedResponse['status'],
+                $cachedResponse['headers']
+            );
+        }
+
+        /** @var Response $response */
+        $response = $next($request);
+
+        // Optional: only cache successful responses (2xx) to avoid caching validation errors
+        // But some systems cache all responses so the same error is returned.
+        // I will cache if status code is < 500 so that 400 Bad Request / 422 Validation errors are also idempotent.
+        if ($response->getStatusCode() < 500) {
+            $responseData = [
+                'content' => $response->getContent(),
+                'status'  => $response->getStatusCode(),
+                'headers' => $response->headers->all(),
+            ];
+
+            // TTL 24 hours (86400 seconds)
+            Cache::put($cacheKey, $responseData, 86400);
+        }
+
+        return $response;
+    }
+}

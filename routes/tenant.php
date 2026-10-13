@@ -21,6 +21,7 @@ use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
 
 Route::middleware([
     'api',
+    'throttle:api',
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
 ])->prefix('api')->group(function () {
@@ -40,7 +41,9 @@ Route::middleware([
     });
 
     // Checkout & Order APIs
-    Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder']);
+    Route::middleware(['idempotency'])->group(function () {
+        Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder']);
+    });
     Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
     Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
     Route::get('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
