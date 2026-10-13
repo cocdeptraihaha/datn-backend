@@ -38,23 +38,33 @@ class IdempotencyMiddleware
             );
         }
 
-        /** @var Response $response */
-        $response = $next($request);
+        $lock = Cache::lock('lock_' . $cacheKey, 10);
 
-        // Optional: only cache successful responses (2xx) to avoid caching validation errors
-        // But some systems cache all responses so the same error is returned.
-        // I will cache if status code is < 500 so that 400 Bad Request / 422 Validation errors are also idempotent.
-        if ($response->getStatusCode() < 500) {
-            $responseData = [
-                'content' => $response->getContent(),
-                'status'  => $response->getStatusCode(),
-                'headers' => $response->headers->all(),
-            ];
-
-            // TTL 24 hours (86400 seconds)
-            Cache::put($cacheKey, $responseData, 86400);
+        if (!$lock->get()) {
+            return response('Request is processing', 409);
         }
 
-        return $response;
+        try {
+            /** @var Response $response */
+            $response = $next($request);
+
+            // Optional: only cache successful responses (2xx) to avoid caching validation errors
+            // But some systems cache all responses so the same error is returned.
+            // I will cache if status code is < 500 so that 400 Bad Request / 422 Validation errors are also idempotent.
+            if ($response->getStatusCode() < 500) {
+                $responseData = [
+                    'content' => $response->getContent(),
+                    'status'  => $response->getStatusCode(),
+                    'headers' => $response->headers->all(),
+                ];
+
+                // TTL 24 hours (86400 seconds)
+                Cache::put($cacheKey, $responseData, 86400);
+            }
+
+            return $response;
+        } finally {
+            $lock->release();
+        }
     }
 }
