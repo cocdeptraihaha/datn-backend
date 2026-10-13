@@ -107,7 +107,7 @@ routes/
 - [ ] **Phase 7: Split Fulfillment & Vietnam Logistics**:
   - [ ] Migration `fulfillments`, `fulfillment_items`, `shipment_tracking_events`.
   - [ ] Tích hợp API đối tác vận chuyển Việt Nam: GHN, GHTK, Viettel Post (tạo vận đơn & nhận webhook tracking).
-  - [ ] Tách riêng phân hệ `refunds` (hoàn tiền) và `order_returns` (RMA nhập lại kho).
+  - [x] Tách riêng phân hệ `refunds` (hoàn tiền) và `order_returns` (RMA nhập lại kho).
 - [x] **Phase 8: Advanced Promotion Engine & CRM**:
   - [x] Hệ thống `discounts` linh hoạt: Percentage, Fixed Amount, Free Shipping, Buy X Get Y (BOGO).
   - [x] `customer_segments` & dynamic rules phục vụ remarketing.
