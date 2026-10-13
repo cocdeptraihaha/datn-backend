@@ -31,6 +31,7 @@ Route::middleware([
     Route::get('/categories', [TenantCategoryController::class, 'index']);
     Route::get('/products', [TenantProductController::class, 'index']);
     Route::get('/products/{identifier}', [TenantProductController::class, 'show']);
+    Route::get('/products/{identifier}/reviews', [\App\Http\Controllers\Api\Tenant\TenantReviewController::class, 'index']);
 
     // Cart APIs
     Route::prefix('cart')->group(function () {
@@ -67,6 +68,8 @@ Route::middleware([
 
         Route::put('/profile', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'updateProfile']);
         Route::put('/password', [\App\Http\Controllers\Api\Tenant\CustomerAccountController::class, 'updatePassword']);
+
+        Route::post('/products/{identifier}/reviews', [\App\Http\Controllers\Api\Tenant\TenantReviewController::class, 'store']);
     });
 
     // Admin / Management endpoints protected by Tenant RBAC
@@ -86,6 +89,10 @@ Route::middleware([
         Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
         Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
         Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
+
+        // Reviews
+        Route::get('/reviews', [\App\Http\Controllers\Api\Tenant\TenantAdminReviewController::class, 'index']);
+        Route::put('/reviews/{id}/status', [\App\Http\Controllers\Api\Tenant\TenantAdminReviewController::class, 'updateStatus']);
 
         // Orders
         Route::get('/orders', [TenantAdminOrderController::class, 'index']);
@@ -122,5 +129,10 @@ Route::middleware([
 
         // Notifications
         Route::apiResource('notifications', \App\Http\Controllers\Api\Tenant\NotificationController::class)->only(['index', 'show']);
+
+        // Returns
+        Route::get('/returns', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'index']);
+        Route::post('/orders/{orderId}/returns', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'processReturn']);
+        Route::post('/returns/{returnId}/restock', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'restockReturn']);
     });
 });
