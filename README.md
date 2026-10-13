@@ -119,4 +119,4 @@ routes/
 - [ ] **Phase 10: App Platform & Webhook Ecosystem (Commerce Platform)**:
   - [x] Xây dựng OAuth 2.0 Provider cho bên thứ ba cài app vào shop (`apps`, `app_installations`).
   - [x] Webhook Event Bus (`webhooks`, `webhook_deliveries` với queue retry tự động).
-- [ ] **Phase 11: Super Admin Blade Portal**: Giao diện Blade quản lý toàn bộ tenant, subscriptions, duyệt app store.
+- [x] **Phase 11: Super Admin Blade/Filament Portal**: Giao diện quản lý toàn bộ tenant, subscriptions, duyệt app store, cấu hình SaaS (Zalo, SMTP, Invoices).
