@@ -68,7 +68,7 @@ Route::middleware([
 
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
-        Route::get('/dashboard', [TenantAdminController::class, 'dashboard']);
+        Route::get('/dashboard', [\App\Http\Controllers\Api\Tenant\DashboardController::class, 'index']);
 
         // Categories
         Route::apiResource('categories', TenantCategoryController::class);
