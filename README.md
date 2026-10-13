@@ -120,4 +120,4 @@ routes/
   - [x] Xây dựng OAuth 2.0 Provider cho bên thứ ba cài app vào shop (`apps`, `app_installations`).
   - [x] Xây dựng giao diện quản lý App (`AppResource`) cho SuperAdmin (client_id, secret, scopes, duyệt trạng thái).
   - [x] Webhook Event Bus (`webhooks`, `webhook_deliveries` với queue retry tự động).
-- [x] **Phase 11: Super Admin Blade/Filament Portal**: Giao diện quản lý toàn bộ tenant, subscriptions, duyệt app store, cấu hình SaaS (Zalo, SMTP, Invoices).
+- [x] **Phase 11: Super Admin Blade/Filament Portal**: Giao diện quản lý toàn bộ tenant, subscriptions, duyệt app store, cấu hình SaaS (Zalo, SMTP, Invoices), tích hợp Log Viewer.
