@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\SuperAdmin\SuperAdminUserController;
 use App\Http\Controllers\Api\AppInstallController;
 use Illuminate\Support\Facades\Route;
 
+Route::middleware('throttle:api')->group(function () {
+
 // Central / Platform API routes
 Route::prefix('auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
@@ -39,3 +41,5 @@ Route::middleware(['auth:sanctum', 'superadmin'])->prefix('superadmin')->group(f
 
 // App installation API
 Route::post('/apps/install', [AppInstallController::class, 'install']);
+
+});

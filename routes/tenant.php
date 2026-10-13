@@ -42,7 +42,7 @@ Route::middleware([
 
     // Checkout & Order APIs
     Route::middleware(['idempotency'])->group(function () {
-        Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder']);
+        Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware('throttle:checkout');
     });
     Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
     Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
