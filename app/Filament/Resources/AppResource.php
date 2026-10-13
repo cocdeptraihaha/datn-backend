@@ -23,15 +23,22 @@ class AppResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\TextInput::make('name')
+                    ->required()
+                    ->maxLength(255),
                 Forms\Components\TextInput::make('client_id')
                     ->required()
                     ->maxLength(255),
-                Forms\Components\TextInput::make('secret')
+                Forms\Components\TextInput::make('client_secret')
                     ->required()
                     ->maxLength(255),
                 Forms\Components\TextInput::make('scopes')
                     ->maxLength(255),
+                Forms\Components\TextInput::make('redirect_uri')
+                    ->required()
+                    ->maxLength(255),
                 Forms\Components\Toggle::make('is_active')
+                    ->default(true)
                     ->required(),
             ]);
     }
@@ -40,9 +47,9 @@ class AppResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('client_id')
+                Tables\Columns\TextColumn::make('name')
                     ->searchable(),
-                Tables\Columns\TextColumn::make('secret')
+                Tables\Columns\TextColumn::make('client_id')
                     ->searchable(),
                 Tables\Columns\TextColumn::make('scopes')
                     ->searchable(),

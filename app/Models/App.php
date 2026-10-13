@@ -14,7 +14,8 @@ class App extends Model
         'client_id',
         'client_secret',
         'scopes',
-        'redirect_uri'
+        'redirect_uri',
+        'is_active',
     ];
 
     public function installations()
