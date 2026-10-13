@@ -53,6 +53,7 @@ class SuperadminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ]);
+            ])
+            ->plugin(\Saade\FilamentLaravelLog\FilamentLaravelLogPlugin::make());
     }
 }
