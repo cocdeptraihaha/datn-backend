@@ -1,3 +1,8 @@
+## Task 36 - Completed
+- Backend: Created `Review` Model and migration. Exposed Storefront API for posting reviews & getting average rating. Admin API for managing & approving reviews.
+- Frontend: Created Star rating component and reviews section on product detail page (`frontend/src/app/products/[identifier]/page.tsx`). Created `/admin/reviews` page for Merchant to moderate reviews.
+- Committed continuously using `cocdeptraihaha` (`firefrog2804@gmail.com`).
+
 # DATN - E-Commerce Multi-Tenant Platform (Mô Hình MVC)
 
 Hệ thống E-Commerce Multi-Tenant xây dựng theo mô hình kiến trúc **MVC (Model - View - Controller)** kết hợp **Multi-Tenant Schema Isolation**:
