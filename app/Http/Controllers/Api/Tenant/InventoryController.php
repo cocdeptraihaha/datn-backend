@@ -51,6 +51,7 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'location_id' => 'nullable|integer',
             'variant_id' => 'nullable|integer',
+            'per_page' => 'nullable|integer|min:1|max:100',
         ]);
 
         $query = InventoryLevel::query()->with(['location', 'variant']);

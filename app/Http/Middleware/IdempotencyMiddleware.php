@@ -26,7 +26,7 @@ class IdempotencyMiddleware
             return $next($request);
         }
 
-        $cacheKey = 'idempotency:' . $idempotencyKey;
+        $cacheKey = 'idempotency:' . tenant('id') . ':' . auth()->id() . ':' . $idempotencyKey;
 
         if (Cache::has($cacheKey)) {
             $cachedResponse = Cache::get($cacheKey);
