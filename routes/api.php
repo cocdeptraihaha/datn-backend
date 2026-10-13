@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminTenantController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminUserController;
+use App\Http\Controllers\Api\AppInstallController;
 use Illuminate\Support\Facades\Route;
 
 // Central / Platform API routes
@@ -35,3 +36,6 @@ Route::middleware(['auth:sanctum', 'superadmin'])->prefix('superadmin')->group(f
     Route::get('/users', [SuperAdminUserController::class, 'index']);
     Route::put('/users/{user}/super-admin', [SuperAdminUserController::class, 'toggleSuperAdmin']);
 });
+
+// App installation API
+Route::post('/apps/install', [AppInstallController::class, 'install']);
