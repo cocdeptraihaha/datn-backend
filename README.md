@@ -116,7 +116,8 @@ routes/
   - [x] Module `invoices`: Xuất hóa đơn bán hàng & kết nối Hóa đơn điện tử VAT (Viettel/Misa).
   - [x] Module `notifications`: Gửi thông báo đơn hàng qua Zalo ZNS, SMS Brandname, Email Queue.
   - [ ] Ingest `analytics_events`: Tracking hành vi phễu chuyển đổi (Product View -> Cart -> Checkout -> Purchase).
-- [ ] **Phase 10: App Platform & Webhook Ecosystem (Commerce Platform)**:
+- [x] **Phase 10: App Platform & Webhook Ecosystem (Commerce Platform)**:
   - [x] Xây dựng OAuth 2.0 Provider cho bên thứ ba cài app vào shop (`apps`, `app_installations`).
+  - [x] Xây dựng giao diện quản lý App (`AppResource`) cho SuperAdmin (client_id, secret, scopes, duyệt trạng thái).
   - [x] Webhook Event Bus (`webhooks`, `webhook_deliveries` với queue retry tự động).
 - [x] **Phase 11: Super Admin Blade/Filament Portal**: Giao diện quản lý toàn bộ tenant, subscriptions, duyệt app store, cấu hình SaaS (Zalo, SMTP, Invoices).
