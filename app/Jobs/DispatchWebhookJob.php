@@ -7,6 +7,7 @@ use App\Models\WebhookDelivery;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class DispatchWebhookJob implements ShouldQueue
 {
@@ -32,14 +33,20 @@ class DispatchWebhookJob implements ShouldQueue
         $webhooks = Webhook::where('topic', $this->topic)->get();
 
         foreach ($webhooks as $webhook) {
+            $idempotencyKey = (string) Str::uuid();
             $delivery = WebhookDelivery::create([
+                'idempotency_key' => $idempotencyKey,
                 'webhook_id' => $webhook->id,
                 'status' => 'pending',
                 'payload' => $this->payload,
             ]);
 
             try {
-                $response = Http::timeout(5)->post($webhook->target_url, $this->payload);
+                $response = Http::timeout(5)
+                    ->withHeaders([
+                        'Idempotency-Key' => $idempotencyKey,
+                    ])
+                    ->post($webhook->target_url, $this->payload);
 
                 $delivery->update([
                     'status' => $response->successful() ? 'success' : 'failed',

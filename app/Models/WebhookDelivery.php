@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class WebhookDelivery extends Model
 {
     protected $fillable = [
+        'idempotency_key',
         'webhook_id',
         'status',
         'response_code',

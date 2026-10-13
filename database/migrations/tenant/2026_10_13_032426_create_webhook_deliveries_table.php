@@ -13,6 +13,7 @@ return new class extends Migration
     {
         Schema::create('webhook_deliveries', function (Blueprint $table) {
             $table->id();
+            $table->uuid('idempotency_key')->unique();
             $table->foreignId('webhook_id')->constrained()->cascadeOnDelete();
             $table->string('status');
             $table->integer('response_code')->nullable();
