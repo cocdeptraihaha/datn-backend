@@ -92,6 +92,7 @@ class DashboardController extends Controller
         }
 
         return response()->json([
+            'tenant' => tenant('id'),
             'kpis' => [
                 'total_revenue' => [
                     'value' => (float) $currentRevenue,

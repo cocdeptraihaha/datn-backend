@@ -44,4 +44,9 @@ class Product extends Model
     {
         return $this->hasOne(ProductImage::class)->where('is_thumbnail', true);
     }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
+    }
 }
