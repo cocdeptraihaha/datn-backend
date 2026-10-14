@@ -27,11 +27,6 @@ class User extends Authenticatable implements FilamentUser
         return (bool) $this->is_super_admin;
     }
 
-    public function getConnectionName()
-    {
-        return config('tenancy.database.central_connection', config('database.default'));
-    }
-
     /**
      * Get the attributes that should be cast.
      *
