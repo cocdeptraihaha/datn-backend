@@ -55,7 +55,9 @@ class TenantProductController extends Controller
                 $query->latest();
             }
 
-            return $query->paginate($request->input('per_page', 12));
+            // Cache a plain array: the app's Redis cache does not unserialize
+            // PHP objects (config('cache.serializable_classes') === false).
+            return $query->paginate($request->input('per_page', 12))->toArray();
         });
 
         return response()->json([
@@ -86,7 +88,8 @@ class TenantProductController extends Controller
                         $q->where('is_active', true)->with('attributeValues.attribute');
                     },
                 ])
-                ->firstOrFail();
+                ->firstOrFail()
+                ->toArray();
         });
 
         return response()->json([
