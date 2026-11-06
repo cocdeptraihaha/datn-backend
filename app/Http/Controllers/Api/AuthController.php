@@ -53,7 +53,7 @@ class AuthController extends Controller
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
-            'user' => $user->load('tenants'),
+            'user' => $user->load('tenants.domains'),
             'token' => $token,
         ]);
     }
@@ -61,7 +61,7 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         return response()->json([
-            'user' => $request->user()->load('tenants'),
+            'user' => $request->user()->load('tenants.domains'),
         ]);
     }
 
