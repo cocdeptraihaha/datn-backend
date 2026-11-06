@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Models\UserTenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -75,23 +74,28 @@ class AuthController extends Controller
 
         $user = $request->user();
 
-        $store = DB::transaction(function () use ($validated, $user) {
-            $tenant = Tenant::create(['id' => $validated['store_id']]);
-            $tenant->domains()->create(['domain' => $validated['domain']]);
+        // Tenancy resolves tenants by the full request host, so the domain
+        // must include the central domain (e.g. "demo.localhost").
+        $centralDomain = config('tenancy.central_domains')[0];
+        $fullDomain = $validated['domain'] . '.' . $centralDomain;
 
-            UserTenant::create([
-                'user_id' => $user->id,
-                'tenant_id' => $tenant->id,
-                'role' => 'owner',
-            ]);
+        // Tenant creation dispatches the CreateDatabase/MigrateDatabase jobs
+        // synchronously. Those jobs connect to the tenant database, so the
+        // tenant schema must be committed before they run — wrapping this in
+        // a DB transaction makes the new schema invisible (PostgreSQL).
+        $store = Tenant::create(['id' => $validated['store_id']]);
+        $store->domains()->create(['domain' => $fullDomain]);
 
-            return $tenant;
-        });
+        UserTenant::create([
+            'user_id' => $user->id,
+            'tenant_id' => $store->id,
+            'role' => 'owner',
+        ]);
 
         return response()->json([
             'message' => 'Store created successfully.',
             'store' => $store->load('domains'),
-            'store_url' => 'http://' . $validated['domain'] . '.' . config('tenancy.central_domains')[0]
+            'store_url' => 'http://' . $fullDomain
         ], 201);
     }
 }
