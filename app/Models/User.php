@@ -22,6 +22,11 @@ class User extends Authenticatable implements FilamentUser
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
+    public function getConnectionName(): ?string
+    {
+        return config('tenancy.database.central_connection', config('database.default'));
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         return (bool) $this->is_super_admin;
