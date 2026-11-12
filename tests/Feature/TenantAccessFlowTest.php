@@ -96,6 +96,55 @@ class TenantAccessFlowTest extends TestCase
             ->assertUnprocessable();
     }
 
+    public function test_invalid_login_credentials_are_rejected(): void
+    {
+        $this->postJson('/api/auth/login', [
+            'email' => 'unknown@example.test',
+            'password' => 'wrong-password',
+        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+    }
+
+    public function test_staff_creation_rejects_weak_password_and_duplicate_email(): void
+    {
+        [$tenant, $owner] = $this->createTenantWithMember('owner');
+        Sanctum::actingAs($owner);
+        $url = 'http://'.$tenant->domains()->first()->domain.'/api/admin/staff';
+
+        $this->postJson($url, [
+            'name' => 'New Staff',
+            'email' => 'new-staff@example.test',
+            'password' => 'short',
+        ])->assertUnprocessable()->assertJsonValidationErrors('password');
+
+        $this->postJson($url, [
+            'name' => 'First Staff',
+            'email' => 'new-staff@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertCreated();
+
+        $this->postJson($url, [
+            'name' => 'Duplicate Staff',
+            'email' => 'new-staff@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+    }
+
+    public function test_member_from_another_tenant_cannot_be_removed(): void
+    {
+        [$tenantA, $ownerA] = $this->createTenantWithMember('owner', 'store-a.localhost');
+        [$tenantB, $staffB] = $this->createTenantWithMember('staff', 'store-b.localhost');
+        Sanctum::actingAs($ownerA);
+        $membershipB = UserTenant::where('user_id', $staffB->id)->firstOrFail();
+
+        $this->deleteJson('http://'.$tenantA->domains()->first()->domain.'/api/admin/staff/'.$membershipB->id)
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('user_tenants', [
+            'id' => $membershipB->id,
+            'tenant_id' => $tenantB->id,
+        ], config('tenancy.database.central_connection'));
+    }
+
     private function createTenantWithMember(string $role, string $domain = 'store-a.localhost'): array
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create());
