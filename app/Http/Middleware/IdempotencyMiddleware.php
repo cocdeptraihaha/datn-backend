@@ -26,7 +26,12 @@ class IdempotencyMiddleware
             return $next($request);
         }
 
-        $cacheKey = 'idempotency:' . tenant('id') . ':' . auth()->id() . ':' . $idempotencyKey;
+        $actorId = auth()->id() ?? 'guest';
+        $sessionId = $request->input('session_id') ?? $request->header('X-Cart-Session');
+        $sessionScope = $sessionId === null
+            ? 'no-session'
+            : hash('sha256', (string) $sessionId);
+        $cacheKey = 'idempotency:' . tenant('id') . ':' . $actorId . ':' . $sessionScope . ':' . $idempotencyKey;
 
         if (Cache::has($cacheKey)) {
             $cachedResponse = Cache::get($cacheKey);
