@@ -68,12 +68,12 @@ class OperationsApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-RET-001');
 
-        $this->postJson($this->tenantUrl($domain, 'orders/'.$order->id.'/returns'), [
+        $this->postJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Damaged item',
             'status' => 'invalid',
         ])->assertUnprocessable()->assertJsonValidationErrors('status');
 
-        $this->postJson($this->tenantUrl($domain, 'orders/'.$order->id.'/returns'), [
+        $this->postJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Damaged item',
             'status' => 'pending',
         ])->assertCreated();
