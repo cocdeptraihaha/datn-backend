@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Tenant\TenantCheckoutController;
 use App\Http\Controllers\Api\Tenant\TenantInfoController;
 use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
+use App\Http\Controllers\Api\Tenant\TenantStaffController;
 use App\Http\Controllers\Api\Tenant\LocationController;
 use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\FulfillmentController;
@@ -74,6 +75,12 @@ Route::middleware([
 
     // Admin / Management endpoints protected by Tenant RBAC
     Route::middleware(['auth:sanctum', 'tenant.role:owner,admin,staff'])->prefix('admin')->group(function () {
+        Route::middleware('tenant.permission:staff.manage')->group(function () {
+            Route::get('/staff', [TenantStaffController::class, 'index']);
+            Route::post('/staff', [TenantStaffController::class, 'store']);
+            Route::delete('/staff/{staff}', [TenantStaffController::class, 'destroy']);
+        });
+
         Route::get('/dashboard', [\App\Http\Controllers\Api\Tenant\DashboardController::class, 'index'])->middleware('tenant.permission:dashboard.view');
 
         Route::middleware('tenant.permission:categories.view')->group(function () {
