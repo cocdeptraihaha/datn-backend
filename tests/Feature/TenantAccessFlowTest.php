@@ -44,13 +44,11 @@ class TenantAccessFlowTest extends TestCase
         [$tenant, $owner] = $this->createTenantWithMember('owner');
         Sanctum::actingAs($owner);
 
-        $this->withServerVariables(['HTTP_HOST' => $tenant->domains()->first()->domain])
-            ->getJson('/api/admin/staff')
+        $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff')
             ->assertOk()
             ->assertJsonPath('staff.0.role', 'owner');
 
-        $this->withServerVariables(['HTTP_HOST' => $tenant->domains()->first()->domain])
-            ->postJson('/api/admin/staff', [
+        $this->postJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff', [
                 'name' => 'Store Staff',
                 'email' => 'staff@example.test',
                 'password' => 'secure-pass-123',
@@ -70,12 +68,10 @@ class TenantAccessFlowTest extends TestCase
         [$tenant, $staff] = $this->createTenantWithMember('staff');
         Sanctum::actingAs($staff);
 
-        $this->withServerVariables(['HTTP_HOST' => $tenant->domains()->first()->domain])
-            ->getJson('/api/admin/staff')
+        $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff')
             ->assertForbidden();
 
-        $this->withServerVariables(['HTTP_HOST' => $tenant->domains()->first()->domain])
-            ->getJson('/api/admin/dashboard')
+        $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/dashboard')
             ->assertForbidden();
     }
 
@@ -85,9 +81,8 @@ class TenantAccessFlowTest extends TestCase
         [$tenantB] = $this->createTenantWithMember('owner', 'store-b.localhost');
         Sanctum::actingAs($owner);
 
-        $this->withServerVariables(['HTTP_HOST' => $tenantB->domains()->first()->domain])
-            ->withHeader('X-Tenant', 'store-a')
-            ->getJson('/api/admin/staff')
+        $this->withHeader('X-Tenant', 'store-a')
+            ->getJson('http://'.$tenantB->domains()->first()->domain.'/api/admin/staff')
             ->assertForbidden();
     }
 
@@ -97,8 +92,7 @@ class TenantAccessFlowTest extends TestCase
         Sanctum::actingAs($owner);
         $membership = UserTenant::where('tenant_id', $tenant->id)->firstOrFail();
 
-        $this->withServerVariables(['HTTP_HOST' => $tenant->domains()->first()->domain])
-            ->deleteJson('/api/admin/staff/'.$membership->id)
+        $this->deleteJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff/'.$membership->id)
             ->assertUnprocessable();
     }
 
