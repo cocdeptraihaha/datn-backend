@@ -73,66 +73,97 @@ Route::middleware([
     });
 
     // Admin / Management endpoints protected by Tenant RBAC
-    Route::middleware(['auth:sanctum', 'tenant.role:owner,admin'])->prefix('admin')->group(function () {
-        Route::get('/dashboard', [\App\Http\Controllers\Api\Tenant\DashboardController::class, 'index']);
+    Route::middleware(['auth:sanctum', 'tenant.role:owner,admin,staff'])->prefix('admin')->group(function () {
+        Route::get('/dashboard', [\App\Http\Controllers\Api\Tenant\DashboardController::class, 'index'])->middleware('tenant.permission:dashboard.view');
 
-        // Categories
-        Route::apiResource('categories', TenantCategoryController::class);
+        Route::middleware('tenant.permission:categories.view')->group(function () {
+            Route::get('/categories', [TenantCategoryController::class, 'index']);
+            Route::get('/categories/{category}', [TenantCategoryController::class, 'show']);
+        });
+        Route::middleware('tenant.permission:categories.manage')->group(function () {
+            Route::post('/categories', [TenantCategoryController::class, 'store']);
+            Route::put('/categories/{category}', [TenantCategoryController::class, 'update']);
+            Route::patch('/categories/{category}', [TenantCategoryController::class, 'update']);
+            Route::delete('/categories/{category}', [TenantCategoryController::class, 'destroy']);
+        });
 
-        // Attributes & Values
-        Route::apiResource('attributes', TenantAttributeController::class);
-        Route::post('/attributes/{id}/values', [TenantAttributeController::class, 'storeValue']);
-        Route::delete('/attributes/values/{valueId}', [TenantAttributeController::class, 'destroyValue']);
+        Route::middleware('tenant.permission:attributes.view')->group(function () {
+            Route::get('/attributes', [TenantAttributeController::class, 'index']);
+            Route::get('/attributes/{attribute}', [TenantAttributeController::class, 'show']);
+        });
+        Route::middleware('tenant.permission:attributes.manage')->group(function () {
+            Route::post('/attributes', [TenantAttributeController::class, 'store']);
+            Route::put('/attributes/{attribute}', [TenantAttributeController::class, 'update']);
+            Route::patch('/attributes/{attribute}', [TenantAttributeController::class, 'update']);
+            Route::delete('/attributes/{attribute}', [TenantAttributeController::class, 'destroy']);
+            Route::post('/attributes/{id}/values', [TenantAttributeController::class, 'storeValue']);
+            Route::delete('/attributes/values/{valueId}', [TenantAttributeController::class, 'destroyValue']);
+        });
 
-        // Products & Variants
-        Route::apiResource('products', TenantAdminProductController::class);
-        Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
-        Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
-        Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
+        Route::middleware('tenant.permission:products.view')->group(function () {
+            Route::get('/products', [TenantAdminProductController::class, 'index']);
+            Route::get('/products/{product}', [TenantAdminProductController::class, 'show']);
+        });
+        Route::middleware('tenant.permission:products.create')->post('/products', [TenantAdminProductController::class, 'store']);
+        Route::middleware('tenant.permission:products.update')->group(function () {
+            Route::put('/products/{product}', [TenantAdminProductController::class, 'update']);
+            Route::patch('/products/{product}', [TenantAdminProductController::class, 'update']);
+            Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
+            Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
+            Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
+        });
+        Route::middleware('tenant.permission:products.delete')->group(function () {
+            Route::delete('/products/{product}', [TenantAdminProductController::class, 'destroy']);
+            Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
+        });
 
-        // Reviews
-        Route::get('/reviews', [\App\Http\Controllers\Api\Tenant\TenantAdminReviewController::class, 'index']);
-        Route::put('/reviews/{id}/status', [\App\Http\Controllers\Api\Tenant\TenantAdminReviewController::class, 'updateStatus']);
+        Route::get('/reviews', [\App\Http\Controllers\Api\Tenant\TenantAdminReviewController::class, 'index'])->middleware('tenant.permission:reviews.view');
+        Route::put('/reviews/{id}/status', [\App\Http\Controllers\Api\Tenant\TenantAdminReviewController::class, 'updateStatus'])->middleware('tenant.permission:reviews.moderate');
 
-        // Orders
-        Route::get('/orders', [TenantAdminOrderController::class, 'index']);
-        Route::get('/orders/{id}', [TenantAdminOrderController::class, 'show']);
-        Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus']);
+        Route::middleware('tenant.permission:orders.view')->group(function () {
+            Route::get('/orders', [TenantAdminOrderController::class, 'index']);
+            Route::get('/orders/{id}', [TenantAdminOrderController::class, 'show']);
+        });
+        Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
 
-        // Media
-        Route::get('/media', [TenantMediaController::class, 'index']);
-        Route::post('/media', [TenantMediaController::class, 'store']);
-        Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
+        Route::get('/media', [TenantMediaController::class, 'index'])->middleware('tenant.permission:media.view');
+        Route::post('/media', [TenantMediaController::class, 'store'])->middleware('tenant.permission:media.upload');
 
-        // Locations
-        Route::apiResource('locations', LocationController::class);
+        Route::middleware('tenant.permission:locations.view')->group(function () {
+            Route::get('/locations', [LocationController::class, 'index']);
+            Route::get('/locations/{location}', [LocationController::class, 'show']);
+        });
+        Route::middleware('tenant.permission:locations.manage')->group(function () {
+            Route::post('/locations', [LocationController::class, 'store']);
+            Route::put('/locations/{location}', [LocationController::class, 'update']);
+            Route::patch('/locations/{location}', [LocationController::class, 'update']);
+            Route::delete('/locations/{location}', [LocationController::class, 'destroy']);
+        });
 
-        // Inventory
-        Route::get('/inventory/levels', [InventoryController::class, 'levels']);
-        Route::post('/inventory/adjust', [InventoryController::class, 'adjust']);
+        Route::middleware('tenant.permission:inventory.view')->group(function () {
+            Route::get('/inventory/levels', [InventoryController::class, 'levels']);
+        });
+        Route::post('/inventory/adjust', [InventoryController::class, 'adjust'])->middleware('tenant.permission:inventory.adjust');
 
-        // Discounts
-        Route::apiResource('discounts', \App\Http\Controllers\Api\Tenant\DiscountController::class);
+        Route::apiResource('discounts', \App\Http\Controllers\Api\Tenant\DiscountController::class)->middleware('tenant.permission:discounts.manage');
 
-        // Customers (CRM)
-        Route::get('/customers', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'index']);
-        Route::get('/customers/{customer}', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'show']);
-        Route::post('/customers/{customer}/loyalty-points', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'updateLoyaltyPoints']);
+        Route::middleware('tenant.permission:customers.view')->group(function () {
+            Route::get('/customers', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'index']);
+            Route::get('/customers/{customer}', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'show']);
+        });
+        Route::post('/customers/{customer}/loyalty-points', [\App\Http\Controllers\Api\Tenant\CustomerController::class, 'updateLoyaltyPoints'])->middleware('tenant.permission:customers.manage');
 
-        // Fulfillments
-        Route::get('/fulfillments', [FulfillmentController::class, 'index']);
-        Route::get('/fulfillments/{id}', [FulfillmentController::class, 'show']);
-        Route::put('/fulfillments/{id}/status', [FulfillmentController::class, 'updateStatus']);
+        Route::middleware('tenant.permission:fulfillments.view')->group(function () {
+            Route::get('/fulfillments', [FulfillmentController::class, 'index']);
+            Route::get('/fulfillments/{id}', [FulfillmentController::class, 'show']);
+        });
+        Route::put('/fulfillments/{id}/status', [FulfillmentController::class, 'updateStatus'])->middleware('tenant.permission:fulfillments.update_status');
 
-        // Invoices
-        Route::apiResource('invoices', \App\Http\Controllers\Api\Tenant\InvoiceController::class)->only(['index', 'show', 'store']);
+        Route::apiResource('invoices', \App\Http\Controllers\Api\Tenant\InvoiceController::class)->only(['index', 'show', 'store'])->middleware('tenant.permission:invoices.view');
+        Route::apiResource('notifications', \App\Http\Controllers\Api\Tenant\NotificationController::class)->only(['index', 'show'])->middleware('tenant.permission:notifications.view');
 
-        // Notifications
-        Route::apiResource('notifications', \App\Http\Controllers\Api\Tenant\NotificationController::class)->only(['index', 'show']);
-
-        // Returns
-        Route::get('/returns', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'index']);
-        Route::post('/orders/{orderId}/returns', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'processReturn']);
-        Route::post('/returns/{returnId}/restock', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'restockReturn']);
+        Route::get('/returns', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'index'])->middleware('tenant.permission:returns.view');
+        Route::post('/orders/{orderId}/returns', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'processReturn'])->middleware('tenant.permission:returns.process');
+        Route::post('/returns/{returnId}/restock', [\App\Http\Controllers\Api\Tenant\ReturnController::class, 'restockReturn'])->middleware('tenant.permission:returns.restock');
     });
 });
