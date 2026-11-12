@@ -21,7 +21,9 @@ class CheckTenantPermission
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $tenantId = tenant('id') ?? $request->header('X-Tenant') ?? $request->route('tenant');
+        // The tenant comes only from the tenancy middleware initialized from the request host.
+        // Never trust caller-controlled headers or route parameters to choose an authorization scope.
+        $tenantId = tenant('id');
 
         if (! $tenantId) {
             return response()->json(['message' => 'Tenant context missing.'], 400);
