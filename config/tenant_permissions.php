@@ -4,7 +4,6 @@ return [
     'owner' => ['*'],
     'admin' => ['*'],
     'staff' => [
-        'dashboard.view',
         'categories.view',
         'attributes.view',
         'products.view',
