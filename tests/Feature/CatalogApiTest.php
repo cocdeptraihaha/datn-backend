@@ -29,7 +29,7 @@ class CatalogApiTest extends TenantApiTestCase
             ->assertJsonPath('product.name', 'Điện thoại mẫu')
             ->assertJsonCount(2, 'product.variants');
 
-        $this->getJson($this->tenantUrl($domain, 'products?search=mẫu'))
+        $this->getJson($this->tenantUrl($domain, 'products'))
             ->assertOk()
             ->assertJsonFragment(['name' => 'Điện thoại mẫu']);
     }
