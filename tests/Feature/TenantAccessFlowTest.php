@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
+use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
@@ -103,7 +104,7 @@ class TenantAccessFlowTest extends TestCase
 
     private function createTenantWithMember(string $role, string $domain = 'store-a.localhost'): array
     {
-        $tenant = Event::fakeFor(fn () => Tenant::factory()->create());
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create());
         $tenant->domains()->create(['domain' => $domain]);
 
         $user = User::factory()->create();
