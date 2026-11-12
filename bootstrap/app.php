@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'tenant.role' => \App\Http\Middleware\CheckTenantRole::class,
+            'tenant.permission' => \App\Http\Middleware\CheckTenantPermission::class,
             'superadmin' => \App\Http\Middleware\EnsureIsSuperAdmin::class,
             'idempotency' => \App\Http\Middleware\IdempotencyMiddleware::class,
         ]);
