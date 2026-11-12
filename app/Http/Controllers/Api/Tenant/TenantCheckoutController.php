@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use App\Services\VNPayService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,11 +65,19 @@ class TenantCheckoutController extends Controller
                 $variant = ProductVariant::where('id', $item->variant_id)->lockForUpdate()->first();
 
                 if (! $variant || ! $variant->is_active) {
-                    throw new \Exception("Sản phẩm {$item->variant->product->name} không còn kinh doanh.");
+                    $message = "Sản phẩm {$item->variant->product->name} không còn kinh doanh.";
+                    throw new HttpResponseException(response()->json([
+                        'message' => $message,
+                        'errors' => ['cart' => [$message]],
+                    ], 422));
                 }
 
                 if ($variant->stock_quantity < $item->quantity) {
-                    throw new \Exception("Sản phẩm {$item->variant->product->name} ({$variant->sku}) không đủ tồn kho (còn {$variant->stock_quantity}).");
+                    $message = "Sản phẩm {$item->variant->product->name} ({$variant->sku}) không đủ tồn kho (còn {$variant->stock_quantity}).";
+                    throw new HttpResponseException(response()->json([
+                        'message' => $message,
+                        'errors' => ['cart' => [$message]],
+                    ], 422));
                 }
 
                 $variant->decrement('stock_quantity', $item->quantity);
