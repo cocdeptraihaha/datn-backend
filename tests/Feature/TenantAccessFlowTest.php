@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
 use Database\Factories\TenantFactory;
@@ -73,6 +72,102 @@ class TenantAccessFlowTest extends TestCase
 
         $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/dashboard')
             ->assertForbidden();
+    }
+
+    public function test_unauthenticated_and_invalid_token_requests_cannot_manage_tenant_staff(): void
+    {
+        [$tenant] = $this->createTenantWithMember('owner');
+        $existingStaff = User::factory()->create();
+        $membership = UserTenant::create([
+            'user_id' => $existingStaff->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'staff',
+        ]);
+        $url = 'http://'.$tenant->domains()->first()->domain.'/api/admin/staff';
+        $userCount = User::count();
+        $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
+
+        $this->getJson($url)->assertUnauthorized();
+        $this->postJson($url, [
+            'name' => 'Unauthorized Staff',
+            'email' => 'unauthorized-staff@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertUnauthorized();
+        $this->deleteJson($url.'/'.$membership->id)->assertUnauthorized();
+
+        $this->withToken('invalid-sanctum-token')
+            ->getJson($url)
+            ->assertUnauthorized();
+        $this->postJson($url, [
+            'name' => 'Invalid Token Staff',
+            'email' => 'invalid-token-staff@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertUnauthorized();
+        $this->deleteJson($url.'/'.$membership->id)->assertUnauthorized();
+
+        $this->assertSame($userCount, User::count());
+        $this->assertSame($membershipCount, UserTenant::where('tenant_id', $tenant->id)->count());
+        $this->assertDatabaseMissing('users', ['email' => 'unauthorized-staff@example.test']);
+        $this->assertDatabaseMissing('users', ['email' => 'invalid-token-staff@example.test']);
+        $this->assertDatabaseHas('user_tenants', [
+            'id' => $membership->id,
+            'tenant_id' => $tenant->id,
+            'user_id' => $existingStaff->id,
+        ], config('tenancy.database.central_connection'));
+    }
+
+    public function test_staff_cannot_create_or_remove_members_and_denied_requests_have_no_side_effects(): void
+    {
+        [$tenant, $staff] = $this->createTenantWithMember('staff');
+        $targetStaff = User::factory()->create();
+        $targetMembership = UserTenant::create([
+            'user_id' => $targetStaff->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'staff',
+        ]);
+        $userCount = User::count();
+        $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
+        Sanctum::actingAs($staff);
+        $url = 'http://'.$tenant->domains()->first()->domain.'/api/admin/staff';
+
+        $this->postJson($url, [
+            'name' => 'Forbidden Staff',
+            'email' => 'forbidden-staff@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertForbidden();
+
+        $this->deleteJson($url.'/'.$targetMembership->id)->assertForbidden();
+
+        $this->assertSame($userCount, User::count());
+        $this->assertSame($membershipCount, UserTenant::where('tenant_id', $tenant->id)->count());
+        $this->assertDatabaseMissing('users', ['email' => 'forbidden-staff@example.test']);
+        $this->assertDatabaseHas('user_tenants', [
+            'id' => $targetMembership->id,
+            'tenant_id' => $tenant->id,
+            'user_id' => $targetStaff->id,
+        ], config('tenancy.database.central_connection'));
+    }
+
+    public function test_admin_cannot_remove_another_admin(): void
+    {
+        [$tenant, $admin] = $this->createTenantWithMember('admin');
+        $anotherAdmin = User::factory()->create();
+        $targetMembership = UserTenant::create([
+            'user_id' => $anotherAdmin->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+        Sanctum::actingAs($admin);
+
+        $this->deleteJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff/'.$targetMembership->id)
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('user_tenants', [
+            'id' => $targetMembership->id,
+            'tenant_id' => $tenant->id,
+            'user_id' => $anotherAdmin->id,
+            'role' => 'admin',
+        ], config('tenancy.database.central_connection'));
     }
 
     public function test_membership_from_another_tenant_does_not_grant_access_even_with_tenant_header(): void
