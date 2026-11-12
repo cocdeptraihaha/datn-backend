@@ -37,7 +37,7 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
 
     public function test_review_moderation_exposes_approved_reviews_to_storefront(): void
     {
-        [, , $domain] = $this->actingAsTenantRole('owner');
+        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
         $product = Product::create(['name' => 'Review target', 'slug' => 'review-target']);
         $customer = Customer::create([
             'name' => 'Reviewer',
