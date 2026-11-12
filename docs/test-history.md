@@ -55,13 +55,26 @@ Kết quả cuối:
 
 Test cách ly tạo dữ liệu chỉ có ở tenant B, xác nhận tenant A truy cập được record của A nhưng nhận 404 với ID của B; cập nhật đơn B từ tenant A không thành công và trạng thái đơn không đổi. File SQLite được tạo trong thư mục tạm ngoài repository và thư mục được dọn sau khi chạy.
 
+### Giai đoạn 6: cart và checkout backend thật
+
+- `7fbe379` — test API cho vòng đời cart, giới hạn tồn kho, giá lấy từ database, tạo đơn, xóa cart, rollback khi thiếu hàng và idempotency.
+- `09eb3c7` — sửa phạm vi cache idempotency để phân biệt các cart session; cùng key của hai guest session không còn trả lại response đơn của khách kia.
+- `b99e0a3` — checkout thiếu hàng hoặc variant ngừng kinh doanh trả lỗi nghiệp vụ `422` thay vì `500`; transaction rollback giữ nguyên cart và tồn kho.
+- `php artisan test tests/Feature/CheckoutCartFlowTest.php`: **5 test, 48 assertions đạt**.
+- `composer test` toàn backend sau giai đoạn 6: **39 test, 211 assertions đạt**.
+
+Test checkout gọi API backend trực tiếp và dùng COD; không gọi cổng thanh toán. Test idempotency kiểm tra cả retry cùng session và hai guest session khác nhau dùng cùng key.
+
 ## Điểm còn cần hoàn thiện hoặc xác nhận
 
 1. **PostgreSQL chưa được kiểm chứng runtime.** Test tenancy hiện xác nhận việc chuyển đổi giữa các SQLite database file. Nó không chứng minh cách ly PostgreSQL schema hoặc `search_path`; cần môi trường PostgreSQL test cô lập nếu muốn kết luận cho cấu hình production.
 2. **Chính sách quyền staff chưa đồng nhất rõ giữa backend và frontend.** `backend/config/tenant_permissions.php` cấp staff một số quyền ghi như `products.create`, `products.update`, `orders.update_status`, `media.upload`; `frontend/src/components/admin/AdminAccessProvider.tsx` hiện chỉ gán mặc định các quyền xem. Cần chốt quyền nghiệp vụ mong muốn rồi đồng bộ API, UI và test.
 3. **Chưa có E2E chạy UI với backend thật.** Playwright hiện mock API. Backend có feature tests riêng, nhưng chưa có luồng browser đăng nhập thật, tạo staff thật và xác nhận request trái quyền bị API từ chối.
 4. **Ma trận phân quyền chưa bao phủ mọi endpoint/tài nguyên.** Test mới tập trung staff management, một số API super admin, và product/order isolation qua SQLite; chưa kiểm tra mọi tổ hợp role × endpoint hoặc mọi IDOR có thể có.
-5. **Cảnh báo môi trường frontend trong Playwright không làm test thất bại:** Next.js báo convention `middleware` đã deprecated và nhận diện `package-lock.json` ngoài frontend repo. Nên xử lý riêng khi nâng cấp/cấu hình frontend.
+5. **Tra cứu đơn công khai cần đánh giá bảo mật.** `GET /orders/{orderNumber}` hiện là route công khai và trả object đơn có thông tin liên hệ/địa chỉ. Mã đơn hiện có entropy ngắn; nên cân nhắc token tra cứu đủ ngẫu nhiên hoặc response công khai tối thiểu trước khi triển khai rộng.
+6. **Concurrency chưa được kiểm chứng.** Test idempotency gửi request tuần tự; chưa mô phỏng hai checkout đồng thời hoặc kiểm tra khóa tồn kho với PostgreSQL. SQLite không chứng minh hành vi row lock production.
+7. **Các nhánh checkout chưa bao phủ hết:** cart rỗng/không tồn tại, nhiều dòng hàng, giá lẻ và làm tròn, product bị ẩn nhưng variant còn active, thao tác cart khác session, callback thanh toán và tra cứu đơn. Payment gateway không được gọi trong test.
+8. **Cảnh báo môi trường frontend trong Playwright không làm test thất bại:** Next.js báo convention `middleware` đã deprecated và nhận diện `package-lock.json` ngoài frontend repo. Nên xử lý riêng khi nâng cấp/cấu hình frontend.
 
 ## Trạng thái commit
 
