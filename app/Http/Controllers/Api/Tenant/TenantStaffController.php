@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class TenantStaffController extends Controller
 {
@@ -25,15 +26,16 @@ class TenantStaffController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $centralConnection = config('tenancy.database.central_connection', config('database.default'));
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:255', Rule::unique($centralConnection.'.users', 'email')],
             'password' => ['required', 'string', 'min:8'],
         ]);
 
-        $membership = DB::connection(config('tenancy.database.central_connection'))
+        $membership = DB::connection($centralConnection)
             ->transaction(function () use ($validated) {
-                $user = User::create([
+                $user = User::on(config('tenancy.database.central_connection', config('database.default')))->create([
                     'name' => $validated['name'],
                     'email' => $validated['email'],
                     'password' => Hash::make($validated['password']),
