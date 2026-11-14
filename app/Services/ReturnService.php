@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\OrderReturn;
+use App\Models\Location;
 use Exception;
 use Illuminate\Support\Facades\DB;
 use App\Services\InventoryService;
@@ -66,13 +67,20 @@ class ReturnService
 
     protected function restockOrderItems(Order $order)
     {
-        // Typically default location or logic to find location
-        $defaultLocationId = 1;
+        $defaultLocation = Location::query()->where('is_default', true)->first();
+
+        if (! $defaultLocation) {
+            throw new Exception('A default inventory location must be configured before restocking a return.');
+        }
 
         foreach ($order->items as $item) {
+            if (! $item->variant_id) {
+                continue;
+            }
+
             $this->inventoryService->adjustInventory(
-                $defaultLocationId,
-                $item->product_variant_id,
+                $defaultLocation->id,
+                $item->variant_id,
                 $item->quantity,
                 'on_hand',
                 "Order #{$order->order_number} returned"
