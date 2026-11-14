@@ -59,6 +59,8 @@ class DashboardController extends Controller
             ->keyBy('date');
 
             // Top Products
+            // Cache a plain array: the app's Redis cache does not unserialize
+            // PHP objects (config('cache.serializable_classes') === false).
             $topProducts = OrderItem::select('product_name', DB::raw('SUM(quantity) as total_sold'), DB::raw('SUM(total) as revenue'))
                 ->join('orders', 'orders.id', '=', 'order_items.order_id')
                 ->where('orders.status', '!=', 'cancelled')
@@ -66,7 +68,8 @@ class DashboardController extends Controller
                 ->groupBy('product_name')
                 ->orderByDesc('total_sold')
                 ->limit(5)
-                ->get();
+                ->get()
+                ->toArray();
 
             // Fill gaps in the 30-day trend. When the store has no orders at all,
             // return an empty trend so the UI can show "no data" instead of a chart.

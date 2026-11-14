@@ -58,6 +58,17 @@ class AuthController extends Controller
         ]);
     }
 
+    public function logout(Request $request): JsonResponse
+    {
+        $token = $request->user()->currentAccessToken();
+
+        if ($token) {
+            $token->delete();
+        }
+
+        return response()->json(['message' => 'Logged out successfully.']);
+    }
+
     public function me(Request $request): JsonResponse
     {
         return response()->json([
