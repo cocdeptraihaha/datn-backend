@@ -99,6 +99,9 @@ class TenancyServiceProvider extends ServiceProvider
 
     public function boot()
     {
+        // Cache domain→tenant lookup; stancl invalidates it on tenant/domain save.
+        \Stancl\Tenancy\Resolvers\DomainTenantResolver::$shouldCache = true;
+
         $this->bootEvents();
         $this->mapRoutes();
 
