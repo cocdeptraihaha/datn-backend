@@ -131,6 +131,11 @@ return [
     |
     */
 
-    'serializable_classes' => false,
+    // Tenant resolver caches Eloquent models; anything else from cache stays plain data.
+    'serializable_classes' => [
+        \App\Models\Tenant::class,
+        \Stancl\Tenancy\Database\Models\Domain::class,
+        \Illuminate\Database\Eloquent\Collection::class,
+    ],
 
 ];
