@@ -20,7 +20,7 @@ class DashboardController extends Controller
         $tenantId = tenant('id');
 
         // ponytail: 1-hour cache. Add per-user/force-refresh parameter when needed.
-        $cacheKey = "tenant_{$tenantId}_dashboard_kpis";
+        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v2";
 
         $data = Cache::remember($cacheKey, 3600, function () {
             $now = Carbon::now();
@@ -40,7 +40,8 @@ class DashboardController extends Controller
             // Low stock
             $lowStockThreshold = 10;
             $currentLowStock = InventoryLevel::where('available', '<=', $lowStockThreshold)->count();
-            $prevLowStock = max(0, $currentLowStock + rand(-2, 5)); // No snapshot history, mock prev
+            // No snapshot history, so report the change as 0 instead of inventing one.
+            $prevLowStock = $currentLowStock;
 
             $calcChange = fn($current, $prev) => $prev > 0 ? round((($current - $prev) / $prev) * 100, 2) : ($current > 0 ? 100 : 0);
 
@@ -58,6 +59,8 @@ class DashboardController extends Controller
             ->keyBy('date');
 
             // Top Products
+            // Cache a plain array: the app's Redis cache does not unserialize
+            // PHP objects (config('cache.serializable_classes') === false).
             $topProducts = OrderItem::select('product_name', DB::raw('SUM(quantity) as total_sold'), DB::raw('SUM(total) as revenue'))
                 ->join('orders', 'orders.id', '=', 'order_items.order_id')
                 ->where('orders.status', '!=', 'cancelled')
@@ -65,37 +68,22 @@ class DashboardController extends Controller
                 ->groupBy('product_name')
                 ->orderByDesc('total_sold')
                 ->limit(5)
-                ->get();
+                ->get()
+                ->toArray();
 
-            // Fill gaps & mock if empty
+            // Fill gaps in the 30-day trend. When the store has no orders at all,
+            // return an empty trend so the UI can show "no data" instead of a chart.
             $revenueTrend = [];
-            $hasData = $trendData->isNotEmpty();
 
-            for ($i = 29; $i >= 0; $i--) {
-                $dateStr = $now->copy()->subDays($i)->format('Y-m-d');
-                if ($hasData && $trendData->has($dateStr)) {
+            if ($trendData->isNotEmpty()) {
+                for ($i = 29; $i >= 0; $i--) {
+                    $dateStr = $now->copy()->subDays($i)->format('Y-m-d');
                     $revenueTrend[] = [
                         'date' => $dateStr,
-                        'revenue' => (float) $trendData[$dateStr]->revenue,
-                        'orders' => (int) $trendData[$dateStr]->orders,
-                    ];
-                } else {
-                    $revenueTrend[] = [
-                        'date' => $dateStr,
-                        'revenue' => $hasData ? 0 : rand(100, 1000) * 1000,
-                        'orders' => $hasData ? 0 : rand(1, 20),
+                        'revenue' => $trendData->has($dateStr) ? (float) $trendData[$dateStr]->revenue : 0,
+                        'orders' => $trendData->has($dateStr) ? (int) $trendData[$dateStr]->orders : 0,
                     ];
                 }
-            }
-
-            if (!$hasData) {
-                $currentRevenue = collect($revenueTrend)->sum('revenue');
-                $currentOrders = collect($revenueTrend)->sum('orders');
-                $topProducts = [
-                    ['product_name' => 'Mock Product A', 'total_sold' => rand(20, 50), 'revenue' => rand(5000, 20000)],
-                    ['product_name' => 'Mock Product B', 'total_sold' => rand(10, 30), 'revenue' => rand(3000, 10000)],
-                    ['product_name' => 'Mock Product C', 'total_sold' => rand(5, 20), 'revenue' => rand(1000, 8000)],
-                ];
             }
 
             return [

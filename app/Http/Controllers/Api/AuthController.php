@@ -53,15 +53,26 @@ class AuthController extends Controller
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
-            'user' => $user->load('tenants'),
+            'user' => $user->load('tenants.domains'),
             'token' => $token,
         ]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        $token = $request->user()->currentAccessToken();
+
+        if ($token) {
+            $token->delete();
+        }
+
+        return response()->json(['message' => 'Logged out successfully.']);
     }
 
     public function me(Request $request): JsonResponse
     {
         return response()->json([
-            'user' => $request->user()->load('tenants'),
+            'user' => $request->user()->load('tenants.domains'),
         ]);
     }
 

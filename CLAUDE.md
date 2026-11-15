@@ -45,3 +45,9 @@ php artisan boost:install
 
 Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
 </laravel-boost-guidelines>
+
+## Commit rules
+
+- Commits and pushes in this repository are authored only by `DinhLoi2104 <dinhloinguyen2010@gmail.com>`.
+- Never add a `Co-Authored-By: Claude` trailer or any Claude/AI attribution to commit messages or PR descriptions.
+- Do not change git `user.name` / `user.email`, and only commit or push when the user asks.
