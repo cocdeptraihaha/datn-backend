@@ -97,6 +97,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => env('DB_SCHEMA', 'public'),
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_PERSISTENT => env('DB_PERSISTENT', false)],
         ],
 
         'central' => [
@@ -112,6 +113,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_PERSISTENT => env('DB_PERSISTENT', false)],
         ],
 
         'tenant' => [
@@ -125,8 +127,10 @@ return [
             'charset' => env('DB_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
+            // shortcut: persistent PDO reuses search_path state across requests; safe only while tenant bootstrapper resets it
             'search_path' => 'public', // tenancy overrides this at runtime
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_PERSISTENT => env('DB_PERSISTENT', false)],
         ],
 
         'sqlsrv' => [
