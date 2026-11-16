@@ -1,0 +1,194 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Media;
+use App\Models\SitePage;
+use Database\Seeders\TenantSitePageSeeder;
+use Tests\TenantApiTestCase;
+
+class SitePageApiTest extends TenantApiTestCase
+{
+    public function test_autosave_increments_draft_version_and_rejects_stale_writes(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('staff');
+        $this->page('about');
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => $this->payload('Bản nháp mới'),
+        ])
+            ->assertOk()
+            ->assertJsonPath('page.draft_version', 2)
+            ->assertJsonPath('page.draft_data.content.0.props.title', 'Bản nháp mới');
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => $this->payload('Ghi đè cũ'),
+        ])
+            ->assertStatus(409)
+            ->assertJsonPath('current_version', 2);
+
+        $this->assertSame('Bản nháp mới', SitePage::where('slug', 'about')->firstOrFail()->draft_data['content'][0]['props']['title']);
+    }
+
+    public function test_only_publish_changes_the_public_payload(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->page('about', [
+            'draft_version' => 2,
+            'draft_data' => $this->payload('Bản nháp mới'),
+            'published_version' => 1,
+            'published_data' => $this->payload('Bản công khai cũ'),
+        ]);
+
+        $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
+            ->assertOk()
+            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản công khai cũ')
+            ->assertJsonMissingPath('page.draft_data');
+
+        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+            'expected_version' => 2,
+        ])
+            ->assertOk()
+            ->assertJsonPath('page.published_version', 2);
+
+        $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
+            ->assertOk()
+            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 2,
+            'data' => $this->payload('Bản nháp tiếp theo'),
+        ])->assertOk();
+
+        $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
+            ->assertOk()
+            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
+    }
+
+    public function test_publish_rejects_a_stale_expected_version(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->page('about', ['draft_version' => 3]);
+
+        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+            'expected_version' => 2,
+        ])
+            ->assertStatus(409)
+            ->assertJsonPath('current_version', 3);
+    }
+
+    public function test_payload_component_media_and_link_rules_are_enforced(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->page('about');
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [['type' => 'ScriptBlock', 'props' => []]],
+                'root' => ['props' => []],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.content.0.type');
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [[
+                    'type' => 'ImageSection',
+                    'props' => ['image' => ['mediaId' => 999999]],
+                ]],
+                'root' => ['props' => []],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('data');
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [[
+                    'type' => 'HeroSection',
+                    'props' => ['buttonHref' => 'javascript:alert(1)'],
+                ]],
+                'root' => ['props' => []],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('data');
+    }
+
+    public function test_media_is_resolved_from_the_tenant_media_table(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $media = Media::create([
+            'disk' => 'public',
+            'path' => 'media/hero.jpg',
+            'url' => 'http://cdn.test/media/hero.jpg',
+            'mime_type' => 'image/jpeg',
+            'size_bytes' => 12,
+            'alt_text' => 'Ảnh hero',
+        ]);
+        $this->page('about', [
+            'draft_data' => [
+                'content' => [[
+                    'type' => 'ImageSection',
+                    'props' => ['image' => ['mediaId' => $media->id, 'alt' => 'Ảnh']],
+                ]],
+                'root' => ['props' => ['title' => 'Giới thiệu']],
+            ],
+        ]);
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [[
+                    'type' => 'ImageSection',
+                    'props' => ['image' => ['mediaId' => $media->id, 'alt' => 'Ảnh']],
+                ]],
+                'root' => ['props' => ['title' => 'Giới thiệu']],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('page.draft_data.content.0.props.image.media.url', 'http://cdn.test/media/hero.jpg')
+            ->assertJsonPath('page.draft_data.content.0.props.image.media.alt_text', 'Ảnh hero');
+    }
+
+    public function test_tenant_seeder_is_idempotent_and_does_not_overwrite_edits(): void
+    {
+        app(TenantSitePageSeeder::class)->run();
+        $this->assertSame(6, SitePage::count());
+
+        $page = SitePage::where('slug', 'about')->firstOrFail();
+        $page->update(['title' => 'Tiêu đề merchant đã sửa']);
+
+        app(TenantSitePageSeeder::class)->run();
+
+        $this->assertSame(6, SitePage::count());
+        $this->assertSame('Tiêu đề merchant đã sửa', $page->fresh()->title);
+    }
+
+    private function page(string $slug, array $overrides = []): SitePage
+    {
+        return SitePage::create(array_merge([
+            'slug' => $slug,
+            'title' => 'Giới thiệu',
+            'page_type' => 'content',
+            'draft_data' => $this->payload('Bản nháp'),
+            'published_data' => $this->payload('Bản công khai'),
+            'draft_version' => 1,
+            'published_version' => 1,
+            'published_at' => now(),
+        ], $overrides));
+    }
+
+    private function payload(string $title): array
+    {
+        return [
+            'content' => [
+                [
+                    'type' => 'RichTextSection',
+                    'props' => ['id' => 'block-1', 'title' => $title, 'content' => 'Nội dung'],
+                ],
+            ],
+            'root' => ['props' => ['title' => $title]],
+        ];
+    }
+}

@@ -14,6 +14,7 @@ class TenantPermissionsConfigTest extends TestCase
         $this->assertSame(['*'], $permissions['admin']);
         $this->assertContains('products.view', $permissions['staff']);
         $this->assertContains('orders.view', $permissions['staff']);
+        $this->assertContains('site_pages.manage', $permissions['staff']);
         $this->assertNotContains('*', $permissions['staff']);
         $this->assertNotContains('staff.manage', $permissions['staff']);
         $this->assertNotContains('dashboard.view', $permissions['staff']);
