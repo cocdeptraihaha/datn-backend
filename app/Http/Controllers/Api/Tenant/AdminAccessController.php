@@ -16,8 +16,13 @@ class AdminAccessController extends Controller
             ->where('tenant_id', tenant('id'))
             ->firstOrFail();
 
+        $storeName = tenant('store_name') ?? tenant('id');
+        $domain = tenant()->domains()->orderBy('id')->value('domain');
+
         return response()->json([
             'tenant' => tenant('id'),
+            'name' => $storeName,
+            'domain' => $domain,
             'role' => $membership->role,
             'permissions' => config('tenant_permissions.'.$membership->role, []),
         ]);
