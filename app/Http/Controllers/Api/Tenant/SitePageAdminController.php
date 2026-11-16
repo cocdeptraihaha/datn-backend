@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Http\Controllers\Api\Tenant;
+
+use App\Exceptions\SitePageVersionConflict;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\PublishSitePageRequest;
+use App\Http\Requests\Tenant\SaveSitePageDraftRequest;
+use App\Models\SitePage;
+use App\Services\Tenant\SitePageService;
+use Illuminate\Http\JsonResponse;
+
+class SitePageAdminController extends Controller
+{
+    public function index(SitePageService $service): JsonResponse
+    {
+        return response()->json([
+            'pages' => $service->listPages()->map(fn (SitePage $page) => $this->metadata($page))->values(),
+        ]);
+    }
+
+    public function show(string $slug, SitePageService $service): JsonResponse
+    {
+        $page = $service->find($slug);
+
+        return response()->json(['page' => $this->detail($page, $service)]);
+    }
+
+    public function updateDraft(
+        SaveSitePageDraftRequest $request,
+        string $slug,
+        SitePageService $service,
+    ): JsonResponse {
+        $page = $service->find($slug);
+
+        try {
+            $page = $service->saveDraft(
+                $page,
+                $request->validated('data'),
+                $request->validated('expected_version'),
+                $request->validated('title'),
+            );
+        } catch (SitePageVersionConflict $exception) {
+            return $this->conflict($exception);
+        }
+
+        return response()->json(['page' => $this->detail($page, $service)]);
+    }
+
+    public function publish(
+        PublishSitePageRequest $request,
+        string $slug,
+        SitePageService $service,
+    ): JsonResponse {
+        $page = $service->find($slug);
+
+        try {
+            $page = $service->publish($page, $request->validated('expected_version'));
+        } catch (SitePageVersionConflict $exception) {
+            return $this->conflict($exception);
+        }
+
+        return response()->json(['page' => $this->metadata($page)]);
+    }
+
+    private function metadata(SitePage $page): array
+    {
+        return [
+            'slug' => $page->slug,
+            'title' => $page->title,
+            'page_type' => $page->page_type,
+            'draft_version' => $page->draft_version,
+            'published_version' => $page->published_version,
+            'published_at' => $page->published_at?->toIso8601String(),
+            'updated_at' => $page->updated_at?->toIso8601String(),
+        ];
+    }
+
+    private function detail(SitePage $page, SitePageService $service): array
+    {
+        return $this->metadata($page) + [
+            'draft_data' => $service->hydrateMedia($page->draft_data ?? []),
+            'published_at' => $page->published_at?->toIso8601String(),
+        ];
+    }
+
+    private function conflict(SitePageVersionConflict $exception): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Bản nháp đã thay đổi ở phiên khác. Hãy tải lại trước khi lưu.',
+            'current_version' => $exception->currentVersion,
+        ], 409);
+    }
+}

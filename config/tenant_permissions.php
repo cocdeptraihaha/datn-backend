@@ -14,6 +14,7 @@ return [
         'orders.update_status',
         'media.view',
         'media.upload',
+        'site_pages.manage',
         'locations.view',
         'inventory.view',
         'inventory.adjust',
