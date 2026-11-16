@@ -75,6 +75,7 @@ class SitePageService
             $this->validatePayload($draft);
 
             $previousVersion = $locked->published_version;
+            $locked->published_title = $locked->title;
             $locked->published_data = $draft;
             $locked->published_version = $locked->draft_version;
             $locked->published_at = now();
@@ -105,7 +106,7 @@ class SitePageService
 
         return [
             'slug' => $page->slug,
-            'title' => $page->title,
+            'title' => $page->published_title ?? $page->title,
             'published_data' => $payload,
         ];
     }
