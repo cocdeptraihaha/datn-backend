@@ -39,6 +39,7 @@ abstract class TenantApiTestCase extends TestCase
             'role' => $role,
         ]);
         Sanctum::actingAs($user);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
 
         return [$tenant, $user, $domain];
     }
@@ -46,5 +47,10 @@ abstract class TenantApiTestCase extends TestCase
     protected function tenantUrl(string $domain, string $path): string
     {
         return 'http://'.$domain.'/api/'.$path;
+    }
+
+    protected function adminUrl(string $path): string
+    {
+        return 'http://'.config('tenancy.root_domain', 'localhost').'/api/'.$path;
     }
 }
