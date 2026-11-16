@@ -19,12 +19,35 @@ class AdminAccessController extends Controller
         $storeName = tenant('store_name') ?? tenant('id');
         $domain = tenant()->domains()->orderBy('id')->value('domain');
 
+        $stores = UserTenant::query()
+            ->with(['tenant.domains'])
+            ->where('user_id', $request->user()->id)
+            ->orderBy('created_at')
+            ->get()
+            ->map(function (UserTenant $membership) {
+                $tenant = $membership->tenant;
+
+                if (! $tenant) {
+                    return null;
+                }
+
+                return [
+                    'id' => $tenant->id,
+                    'name' => $tenant->store_name ?? $tenant->id,
+                    'domain' => $tenant->domains->sortBy('id')->first()?->domain,
+                    'role' => $membership->role,
+                ];
+            })
+            ->filter()
+            ->values();
+
         return response()->json([
             'tenant' => tenant('id'),
             'name' => $storeName,
             'domain' => $domain,
             'role' => $membership->role,
             'permissions' => config('tenant_permissions.'.$membership->role, []),
+            'stores' => $stores,
         ]);
     }
 }
