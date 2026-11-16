@@ -1,160 +1,219 @@
-## Host Separation - Completed (2026-11-16)
+# DATN Backend - Nền tảng thương mại điện tử đa tenant
 
-- `<root-domain>` (`localhost` in dev): marketing, tenant auth, store creation, and merchant admin (`/api/admin/*`).
-- `platform.<root-domain>` (`platform.localhost` in dev): superadmin auth, `/api/superadmin/*`, and the Filament panel.
-- `<shop>.<root-domain>` (`lshop.localhost`): storefront, cart, checkout, and customer account APIs only. `/api/admin/*` returns 404 on tenant hosts.
-- Merchant admin resolves the tenant from the authenticated user membership plus optional `X-Tenant-Id`; it no longer uses the tenant hostname. `GET /api/admin/access-context` also returns the user store list (`stores`) for the selector UI.
-- Config: `TENANCY_ROOT_DOMAIN` (default `localhost`) and `TENANCY_PLATFORM_DOMAIN` (default `platform.localhost`). `tenancy.central_domains` is derived from them.
-- Filament panel is bound to the platform domain with `->domain(config('tenancy.platform_domain'))`.
+Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện tử nhiều tenant. Mỗi cửa hàng có schema PostgreSQL riêng; dữ liệu nền tảng (tenant, domain, user, gói cước, app, webhook) nằm ở schema `public`.
 
-## Tenant Pool - Store Provisioning (2026-11-16)
+![Kiến trúc MVC](docs/architecture.svg)
 
-- New stores claim a pre-provisioned tenant schema instead of creating one inside the request. Pool tenants are seeded before claim with one sample product and the six default Puck pages.
-- Tenant statuses: `provisioning` (schema being built), `pool` (available), `active` (claimed).
-- `POST /api/auth/stores` claims the oldest `pool` tenant, assigns the requested domain and owner membership. If the pool is empty it falls back to synchronous tenant creation.
-- `tenant-pool:replenish` is scheduled every minute: during peak hours it refills below 3 available tenants; between 01:00–05:00 Asia/Ho_Chi_Minh it fills up to 10. A unique queued `FillTenantPool` job performs the provisioning.
-- Configuration: `TENANT_POOL_MAX` (10), `TENANT_POOL_MIN` (3), `TENANT_POOL_OFFPEAK_START` (1), `TENANT_POOL_OFFPEAK_END` (5), `TENANT_POOL_TIMEZONE` (`Asia/Ho_Chi_Minh`), `TENANT_POOL_STALE_MINUTES` (60).
-- Runtime requires a queue worker and the scheduler. `composer dev` now runs `queue:listen` and `schedule:work`; production needs both processes (or cron `php artisan schedule:run`).
-- Existing tenants do not get sample data automatically: `php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>`.
-- Tenant IDs are internal (`pool` + random) and are not renamed on claim; the requested slug is used only for the domain.
+## Kiến trúc
 
-## Puck Site Pages - Completed (2026-11-16)
+- **Central database (`public`)**: `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `App`, `AppInstallation`, `PlatformInvoice`, `Webhook`.
+- **Tenant database (schema `tenant<id>`)**: catalog, media, cart, checkout, order, inventory, customer, review, discount, fulfillment, invoice, notification, return, site pages.
+- **Tenancy**: `stancl/tenancy`, PostgreSQL schema-per-tenant. Tenant được resolve theo domain; admin API resolve theo membership của user.
+- **API**: Laravel Sanctum bearer token, middleware RBAC theo role/permission, idempotency cho checkout, rate limit.
 
-- Added tenant migration/model `site_pages` with draft and published Puck JSON, draft/published versions and publish timestamp.
-- Added merchant admin APIs under `routes/admin.php` (served on the root host): `GET /api/admin/access-context`, `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish`.
-- Added public `GET /api/site-pages/{slug}` that only returns published data and server-resolved media URLs.
-- Added `site_pages.manage` for staff; owner/admin keep `*`.
-- Added idempotent `TenantSitePageSeeder` and `SeedTenantSitePages` job after tenant migration. Existing tenants can be seeded with `php artisan tenants:seed --class=TenantSitePageSeeder --tenants=<tenant-id>`.
-- Tests: `SitePageApiTest`, `SitePageAccessTest`; full backend suite 49 tests / 270 assertions passed on SQLite. PostgreSQL schema isolation still requires a separate run.
-- Phase 5 smoke on the `lshop` PostgreSQL tenant: migration + seeder applied, 6 pages created, public/admin APIs returned 200, draft save incremented to v2, stale save returned 409, publish returned published_version 2.
-- PostgreSQL two-tenant isolation check: `php artisan site-pages:verify-isolation` creates two temporary schemas, migrates them, asserts `site_pages` does not leak, then drops both schemas. Result: PASS.
+## Mô hình host
 
-## Task 36 - Completed
-- Backend: Created `Review` Model and migration. Exposed Storefront API for posting reviews & getting average rating. Admin API for managing & approving reviews.
-- Frontend: Created Star rating component and reviews section on product detail page (`frontend/src/app/products/[identifier]/page.tsx`). Created `/admin/reviews` page for Merchant to moderate reviews.
-- Committed continuously using `cocdeptraihaha` (`firefrog2804@gmail.com`).
+| Host | Vai trò |
+|---|---|
+| `<root-domain>` (`localhost`) | Marketing, auth merchant, tạo cửa hàng, `/api/admin/*` |
+| `platform.<root-domain>` (`platform.localhost`) | `/api/superadmin/*`, Filament `/superadmin` |
+| `<shop>.<root-domain>` (`lshop.localhost`) | Storefront, giỏ hàng, checkout, customer account; không có admin API |
 
-# DATN - E-Commerce Multi-Tenant Platform (Mô Hình MVC)
+- Admin merchant chỉ chạy trên root host. Tenant được chọn bằng header `X-Tenant-Id` nếu có; nếu không, backend dùng membership đầu tiên của user.
+- `GET /api/admin/access-context` trả role, permissions, store hiện tại và danh sách `stores` cho UI chọn cửa hàng.
+- Sai host trả `404`; thiếu quyền trả `403`; chưa đăng nhập trả `401`.
 
-Hệ thống E-Commerce Multi-Tenant xây dựng theo mô hình kiến trúc **MVC (Model - View - Controller)** kết hợp **Multi-Tenant Schema Isolation**:
-- **View**:
-  - Giao diện **Next.js**: View dành cho Tenant Storefront (khách mua hàng) và Tenant Merchant Admin (chủ shop).
-  - Giao diện **Laravel Blade**: View trực tiếp trên Laravel dành cho Super Admin (quản trị toàn sàn/nền tảng).
-- **Controller**: Laravel Controller điều phối routing, middleware tenant resolution, RBAC, Webhooks và REST API endpoints.
-- **Model**: Eloquent Models kết hợp cô lập dữ liệu theo PostgreSQL Schema-per-Tenant (`public` và `tenant_*`).
+## Yêu cầu
 
----
+- PHP 8.3+
+- Composer 2
+- PostgreSQL 14+ (dev/production)
+- Node.js 20+ (build asset Vite/Filament)
+- Redis khuyến nghị cho cache/queue ở production; dev có thể dùng file cache/queue
 
-## 1. Sơ Đồ Kiến Trúc MVC Tổng Thể
+## Cài đặt
 
-![Kiến trúc MVC Tổng Thể](docs/architecture.svg)
-
----
-
-## 2. Các Thành Phần Trong Mô Hình MVC
-
-### 2.1 Tầng Model (Data & Business Logic)
-- **Central Domain (`public` schema)**:
-  - `Tenant`, `Domain`: Quản lý danh sách store, mapping domain/subdomain.
-  - `User`, `UserTenant`: Lưu tài khoản nền tảng và phân quyền vai trò (`owner`, `admin`, `staff`).
-  - `Plan`, `Subscription`: Quản lý gói cước dịch vụ SaaS và hạn dùng.
-  - `App`, `AppInstallation`, `Webhook`, `WebhookDelivery`: Hệ sinh thái 3rd party apps & sự kiện mở rộng.
-- **Tenant Domain (`tenant_*` schemas)**:
-  - `Catalog & Metafields`: `Product`, `ProductVariant`, `Category`, `Collection`, `CollectionRule`, `Media`, `Metafield`, `SeoMetadata`.
-  - `CRM & Khách hàng`: `Customer`, `CustomerAddress`, `CustomerSegment`, `LoyaltyTransaction`, `Review`.
-  - `Cart & Checkout`: `Cart`, `CartItem`, `Checkout` (giữ phiên và snapshot tiền trước khi tạo order).
-  - `Order & Ledger`: `Order`, `OrderItem`, `OrderTransaction` (Ledger), `Fulfillment`, `ShipmentTrackingEvent`, `Refund`, `OrderReturn`.
-  - `Inventory Multi-Location`: `Location`, `InventoryLevel` (on_hand, committed, available, incoming), `InventoryReservation`, `StockTransfer`.
-  - `Promotion & Marketing`: `Discount`, `DiscountCode`, `DiscountTarget`.
-  - `Vietnam Operations & Analytics`: `Invoice` (VAT/E-invoice), `NotificationTemplate`, `NotificationLog` (Zalo/SMS), `AnalyticsEvent`, `AuditLog`.
-
-### 2.2 Tầng Controller (Request Handling & Flow Control)
-- **Tenant Resolution & Middleware**:
-  - `InitializeTenancyByDomain`: Bắt host header -> tra cứu tenant -> nạp context -> switch schema.
-  - `CheckTenantRole`: Kiểm tra vai trò & permission người dùng trên tenant hiện tại.
-- **API Controllers (phục vụ View Next.js)**:
-  - `AuthController`: Đăng ký, đăng nhập Sanctum, khởi tạo store mới.
-  - `CatalogController`: Xử lý sản phẩm, biến thể, collections, metafields.
-  - `CheckoutController`: Tính toán thuế, shipping, áp coupon, giữ tồn kho an toàn (`InventoryReservation`).
-  - `OrderController` & `PaymentController`: Xử lý đơn, webhook IPN (VNPay, MoMo, VietQR, ZaloPay), hoàn tiền `Refund`.
-  - `InventoryController`: Quản lý tồn kho đa điểm, điều chuyển hàng giữa các kho `StockTransfer`.
-- **Super Admin Controllers (phục vụ View Blade)**:
-  - Điều phối và render view quản trị sàn, quản lý gói dịch vụ SaaS, duyệt ứng dụng bên thứ 3.
-
----
-
-## 3. Cấu Trúc Thư Mục Backend
-
+```bash
+cd backend
+composer install
+cp .env.example .env
+php artisan key:generate
 ```
+
+Cấu hình `.env` theo môi trường PostgreSQL:
+
+```dotenv
+APP_URL=http://localhost:8000
+
+DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_DATABASE=datn
+DB_USERNAME=postgres
+DB_PASSWORD=
+
+TENANCY_ROOT_DOMAIN=localhost
+TENANCY_PLATFORM_DOMAIN=platform.localhost
+
+CACHE_STORE=redis
+QUEUE_CONNECTION=redis
+```
+
+Chạy migration và build asset:
+
+```bash
+php artisan migrate
+php artisan tenants:migrate
+npm install
+npm run build
+composer dev
+```
+
+`composer dev` chạy `php artisan serve`, queue worker và scheduler. Có thể chạy riêng từng process:
+
+```bash
+php artisan serve --host=127.0.0.1 --port=8000
+php artisan queue:work
+php artisan schedule:work
+```
+
+Các tenant đã tồn tại có thể seed dữ liệu mẫu:
+
+```bash
+php artisan tenants:seed --class=TenantSitePageSeeder --tenants=<tenant-id>
+php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
+```
+
+## Cấu hình chính
+
+| Biến | Ý nghĩa | Mặc định |
+|---|---|---|
+| `TENANCY_ROOT_DOMAIN` | Domain gốc cho merchant admin/auth | `localhost` |
+| `TENANCY_PLATFORM_DOMAIN` | Domain superadmin + Filament | `platform.localhost` |
+| `TENANT_POOL_MAX` | Số tenant mẫu tối đa | `10` |
+| `TENANT_POOL_MIN` | Ngưỡng bù pool giờ cao điểm | `3` |
+| `TENANT_POOL_OFFPEAK_START` / `_END` | Khung giờ thấp điểm (giờ Việt Nam) | `1` / `5` |
+| `TENANT_POOL_TIMEZONE` | Timezone tính giờ thấp điểm | `Asia/Ho_Chi_Minh` |
+| `TENANT_POOL_STALE_MINUTES` | Tuổi tối đa của tenant `provisioning` | `60` |
+| `CACHE_STORE` | Cache store; dev có thể dùng `file` | `redis` |
+| `QUEUE_CONNECTION` | Queue driver; dev có thể dùng `file` | `database` |
+
+## Tạo cửa hàng và tenant pool
+
+- Pool tenant được tạo trước với trạng thái `provisioning` → `pool`; khi user tạo cửa hàng, backend claim tenant `pool` cũ nhất trong transaction, gán domain + owner.
+- Pool tenant được seed sẵn 1 sản phẩm mẫu (kèm 2 variant, media, thumbnail) và 6 trang Puck mặc định.
+- `php artisan tenant-pool:replenish` chạy mỗi phút:
+  - Giờ cao điểm: bù khi còn dưới `TENANT_POOL_MIN`.
+  - 01:00–05:00 `Asia/Ho_Chi_Minh`: bù tới `TENANT_POOL_MAX`.
+- `FillTenantPool` là queue job unique, không chạy chồng lấn.
+- Pool rỗng: `POST /api/auth/stores` fallback tạo tenant đồng bộ.
+- Tenant ID pool giữ nguyên sau khi claim; slug user nhập chỉ dùng làm domain.
+
+## Xác thực và phân quyền
+
+- Đăng ký/đăng nhập merchant: `POST /api/auth/register`, `POST /api/auth/login` (root host).
+- Superadmin đăng nhập tại platform host.
+- Sanctum bearer token; token lưu ở client, gửi bằng `Authorization: Bearer <token>`.
+- Role tenant: `owner`, `admin`, `staff`. Quyền chi tiết trong `config/tenant_permissions.php`; owner/admin có `*`.
+- Customer auth/account là API riêng trên tenant host.
+
+## Nhóm API
+
+| Prefix | Host | Mô tả |
+|---|---|---|
+| `/api/auth/*` | root (+ platform cho login/me/logout) | Đăng ký, đăng nhập, tạo cửa hàng |
+| `/api/admin/*` | root | Merchant admin: dashboard, catalog, order, inventory, customer, review, discount, fulfillment, invoice, notification, return, site pages, staff |
+| `/api/superadmin/*` | platform | Tenant, plan, subscription, user, dashboard |
+| `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
+| `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
+| `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/VNPay, tra cứu đơn |
+| `/api/customer/*` | tenant | Đăng ký/đăng nhập/account khách |
+
+Route definitions:
+
+- `routes/api.php`: central auth, admin, superadmin, app install.
+- `routes/admin.php`: merchant admin routes (được load từ `routes/api.php`).
+- `routes/tenant.php`: storefront và customer routes.
+
+## Puck site pages
+
+- Tenant migration/model `site_pages`: draft/published JSON, version, `published_title`, thời điểm publish.
+- Admin API: `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish`.
+- Public API chỉ trả bản đã publish; media URL được resolve từ bảng `media` của tenant, không nhận URL tùy ý từ client.
+- Autosave dùng `expected_version`; version cũ trả `409` kèm `current_version`.
+- Seeder mặc định: home, about, contact, shipping-policy, return-policy, privacy-policy.
+
+## Background jobs và scheduler
+
+- `SeedTenantSitePages`: seed 6 trang mặc định sau khi migrate tenant.
+- `SeedTenantSampleStore`: seed sản phẩm mẫu.
+- `FillTenantPool`: bù pool tenant.
+- `DispatchWebhookJob`: gửi webhook tenant.
+- `SendZaloZnsJob`: gửi thông báo Zalo ZNS.
+- `tenant-pool:replenish` được schedule mỗi phút.
+
+Production cần chạy queue worker thường trực và cron:
+
+```cron
+* * * * * cd /path/to/backend && php artisan schedule:run >> /dev/null 2>&1
+```
+
+## Kiểm thử
+
+```bash
+cd backend
+vendor/bin/pint --test
+php artisan test
+composer test
+```
+
+- Test dùng SQLite trên máy local; không chứng minh đầy đủ PostgreSQL schema/search_path.
+- Kiểm tra cách ly `site_pages` trên PostgreSQL thật:
+  ```bash
+  php artisan site-pages:verify-isolation
+  ```
+- Không gọi payment gateway thật trong test; checkout test dùng COD.
+- Test tạo dữ liệu cô lập, không dùng database thật.
+
+## Cấu trúc thư mục
+
+```text
 app/
+├── Console/Commands/           # tenant-pool:replenish, site-pages:verify-isolation
+├── Filament/                   # Superadmin panel (platform host)
 ├── Http/
-│   ├── Controllers/
-│   │   ├── Api/
-│   │   │   ├── Central/        # Auth, Store Provisioning, Webhook Dispatcher
-│   │   │   └── Tenant/         # Catalog, Collections, Checkout, Order, Inventory, Discount, Invoicing
-│   │   └── Admin/              # Controllers phục vụ View Blade cho Super Admin
-│   └── Middleware/             # Middleware Tenant Resolution & RBAC
-├── Models/
-│   ├── Central/                # Tenant, Domain, User, Plan, App, Webhook
-│   └── Tenant/                 # Product, Collection, Metafield, Order, Fulfillment, InventoryLevel,...
-├── Services/                   # Business Services (Pricing, InventoryReservation, VNPay, GHN, ZaloZNS)
-resources/
-└── views/
-    ├── admin/                  # Blade Views dành cho Super Admin
-    └── welcome.blade.php
+│   ├── Controllers/Api/        # Auth, SuperAdmin, Tenant controllers
+│   ├── Middleware/             # host scope, tenancy admin, RBAC, idempotency
+│   └── Requests/               # Form requests
+├── Jobs/                       # Seed, webhook, Zalo, tenant pool
+├── Models/                     # Central + tenant models
+├── Providers/                  # App, Tenancy, Filament
+└── Services/                   # Inventory, Return, VNPay, SitePage, TenantPool
+
+config/
+├── tenancy.php                 # Host model + tenancy
+├── tenant_permissions.php      # Role permissions
+└── tenant_pool.php             # Pool thresholds/window
+
+database/
+├── migrations/                 # Central migrations
+├── migrations/tenant/          # Tenant schema migrations
+└── seeders/                    # Site pages, sample store
+
 routes/
-├── api.php                     # Central API Routes (Auth, Store Provisioning, App OAuth)
-├── tenant.php                  # Tenant API Routes (Storefront & Customer)
-├── admin.php                   # Merchant Admin Routes (root host)
-└── web.php                     # Web Routes phục vụ Super Admin Blade Views
+├── api.php                     # Central/admin/superadmin API
+├── admin.php                   # Merchant admin routes
+├── tenant.php                  # Storefront/customer routes
+└── console.php                 # Scheduler
+
+tests/
+├── Feature/                    # API, tenancy, host separation
+└── Unit/
 ```
 
----
+## Ghi chú vận hành
 
-## 4. Lộ Trình Phát Triển Backend (Roadmap)
-
-- [x] **Phase 1: Foundation**: Laravel 11/13, PostgreSQL Schema-per-Tenant, Redis/Valkey (`predis`), `stancl/tenancy`.
-- [x] **Phase 2: Central Auth & RBAC Core**: Đăng ký, đăng nhập Sanctum, liên kết `users` - `tenants`.
-- [x] **Phase 3: Core Catalog Migrations**: Bảng sản phẩm, danh mục, thuộc tính EAV cơ bản.
-- [x] **Phase 4: Advanced Catalog & Extensibility (Shopify-like)**:
-  - [x] Controller & Routes Category CRUD & Nested Tree (`TenantCategoryController`).
-  - [x] Controller & Routes EAV Attributes & Values CRUD (`TenantAttributeController`).
-  - [x] Controller & Routes Product & SKU Variants CRUD (`TenantAdminProductController`).
-  - [x] Migration & Model `media`, `product_images` (`TenantMediaController`).
-- [x] **Super Admin Platform APIs & Filament Panel**:
-  - [x] Middleware `EnsureIsSuperAdmin` và `FilamentUser` interface bảo vệ quyền truy cập Super Admin.
-  - [x] Dashboard metrics, SaaS plans CRUD, quản lý tenants (Active/Suspended), gán subscriptions và quản lý Super Admin users.
-  - [x] Tích hợp **Filament v3 Admin Panel** tại `/superadmin` (Dashboard widgets, Resources: `TenantResource`, `PlanResource`, `UserResource`).
-- [x] **Tenant Merchant Admin Order Management**:
-  - [x] Controller & Routes Order listing, filtering, order detail (`TenantAdminOrderController`).
-  - [x] Tự động hoàn trả tồn kho SKU (`stock_quantity`) khi hủy đơn hàng.
-  - [x] Dashboard thống kê doanh thu, đơn hàng, KPI trend, và top products theo từng tenant.
-- [x] **Phase 5: Multi-Location Inventory & Stock Safety Migrations & Models**:
-  - [x] Migration & Models `locations`, `inventory_levels` (`on_hand`, `committed`, `available`, `incoming`).
-  - [x] Migration & Model `inventory_reservations` (Khóa giữ chỗ tồn kho khi checkout chống overselling).
-  - [x] Migration & Models `stock_transfers`, `stock_transfer_items`, `inventory_movements` (Sổ cái biến động kho và điều chuyển nội bộ).
-- [ ] **Phase 5.1: Inventory Services & Merchant Admin APIs**:
-  - [ ] Controller & Routes quản lý Locations CRUD (`TenantAdminLocationController`).
-  - [ ] Controller & Routes cập nhật tồn kho đa điểm, điều chuyển kho (`StockTransferService`).
-  - [ ] Logic `InventoryReservation`: Khóa giữ hàng tạm thời khi checkout, auto-release khi timeout.
-- [ ] **Phase 6: Checkout Engine & Payment Ledger** (Đang triển khai):
-  - [x] Module `checkouts` & `carts`: Tách biệt giỏ hàng & phiên thanh toán, tính toán discount/tax/ship trước khi tạo order.
-  - [ ] Migration & Service `orders`, `order_items`, `order_transactions` (Đã xong Order/OrderItem, thiếu Ledger).
-  - [ ] Tích hợp Payment Gateway VN: VNPay IPN Webhook (Đã xong), MoMo, VietQR, ZaloPay, COD.
-- [ ] **Phase 7: Split Fulfillment & Vietnam Logistics**:
-  - [ ] Migration `fulfillments`, `fulfillment_items`, `shipment_tracking_events`.
-  - [ ] Tích hợp API đối tác vận chuyển Việt Nam: GHN, GHTK, Viettel Post (tạo vận đơn & nhận webhook tracking).
-  - [x] Tách riêng phân hệ `refunds` (hoàn tiền) và `order_returns` (RMA nhập lại kho).
-- [x] **Phase 8: Advanced Promotion Engine & CRM**:
-  - [x] Hệ thống `discounts` linh hoạt: Percentage, Fixed Amount, Free Shipping, Buy X Get Y (BOGO).
-  - [x] `customer_segments` & dynamic rules phục vụ remarketing.
-  - [x] Sổ điểm thưởng (`loyalty_points`) thành viên.
-- [x] **Phase 9: Vietnam Operations, Notifications & Analytics**:
-  - [x] Module `invoices`: Xuất hóa đơn bán hàng & kết nối Hóa đơn điện tử VAT (Viettel/Misa).
-  - [x] Module `notifications`: Gửi thông báo đơn hàng qua Zalo ZNS, SMS Brandname, Email Queue.
-  - [ ] Ingest `analytics_events`: Tracking hành vi phễu chuyển đổi (Product View -> Cart -> Checkout -> Purchase).
-- [x] **Phase 10: App Platform & Webhook Ecosystem (Commerce Platform)**:
-  - [x] Xây dựng OAuth 2.0 Provider cho bên thứ ba cài app vào shop (`apps`, `app_installations`).
-  - [x] Xây dựng giao diện quản lý App (`AppResource`) cho SuperAdmin (client_id, secret, scopes, duyệt trạng thái).
-  - [x] Webhook Event Bus (`webhooks`, `webhook_deliveries` với queue retry tự động).
-- [x] **Phase 11: Super Admin Blade/Filament Portal**: Giao diện quản lý toàn bộ tenant, subscriptions, duyệt app store, cấu hình SaaS (Zalo, SMTP, Invoices), tích hợp Log Viewer.
+- `CacheTenancyBootstrapper` đang tắt; cache key chứa dữ liệu tenant phải có prefix `tenant_<id>_`.
+- Production nên dùng Redis/cache dùng chung cho `ShouldBeUnique` và queue.
+- Domain production cần TLS và DNS wildcard cho `<shop>.<root-domain>` cùng `platform.<root-domain>`.
+- Filament panel chỉ bind platform host; session cookie tách theo domain.
