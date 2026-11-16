@@ -11,11 +11,11 @@ class CatalogApiTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
 
-        $category = $this->postJson($this->tenantUrl($domain, 'admin/categories'), [
+        $category = $this->postJson($this->adminUrl('admin/categories'), [
             'name' => 'Điện thoại',
         ])->assertCreated()->json('category');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/products'), [
+        $this->postJson($this->adminUrl('admin/products'), [
             'category_id' => $category['id'],
             'name' => 'Điện thoại mẫu',
             'brand' => 'Example',
@@ -38,7 +38,7 @@ class CatalogApiTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/products'), [
+        $this->postJson($this->adminUrl('admin/products'), [
             'base_price' => -1,
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['name', 'base_price']);
@@ -49,8 +49,8 @@ class CatalogApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('staff');
         $category = Category::create(['name' => 'Đồ gia dụng', 'slug' => 'do-gia-dung']);
 
-        $this->getJson($this->tenantUrl($domain, 'admin/categories'))->assertOk();
-        $this->deleteJson($this->tenantUrl($domain, 'admin/categories/'.$category->id))->assertForbidden();
+        $this->getJson($this->adminUrl('admin/categories'))->assertOk();
+        $this->deleteJson($this->adminUrl('admin/categories/'.$category->id))->assertForbidden();
 
         $this->assertDatabaseHas('categories', ['id' => $category->id, 'slug' => 'do-gia-dung']);
     }
