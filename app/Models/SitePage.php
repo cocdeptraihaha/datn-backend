@@ -9,6 +9,7 @@ class SitePage extends Model
     protected $fillable = [
         'slug',
         'title',
+        'published_title',
         'page_type',
         'draft_data',
         'published_data',
