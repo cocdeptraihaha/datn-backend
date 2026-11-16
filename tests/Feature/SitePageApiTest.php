@@ -165,6 +165,44 @@ class SitePageApiTest extends TenantApiTestCase
         $this->assertSame('Tiêu đề merchant đã sửa', $page->fresh()->title);
     }
 
+    public function test_public_title_stays_on_the_published_version_until_a_new_publish(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->page('about', [
+            'title' => 'Tiêu đề cũ',
+            'draft_data' => $this->payload('Bản công khai cũ'),
+            'published_data' => null,
+            'published_version' => null,
+            'published_at' => null,
+        ]);
+
+        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+            'expected_version' => 1,
+        ])->assertOk();
+
+        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'title' => 'Tiêu đề nháp mới',
+            'data' => $this->payload('Bản nháp mới'),
+        ])
+            ->assertOk()
+            ->assertJsonPath('page.title', 'Tiêu đề nháp mới');
+
+        $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
+            ->assertOk()
+            ->assertJsonPath('page.title', 'Tiêu đề cũ')
+            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản công khai cũ');
+
+        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+            'expected_version' => 2,
+        ])->assertOk();
+
+        $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
+            ->assertOk()
+            ->assertJsonPath('page.title', 'Tiêu đề nháp mới')
+            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
+    }
+
     private function page(string $slug, array $overrides = []): SitePage
     {
         return SitePage::create(array_merge([
