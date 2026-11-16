@@ -16,7 +16,7 @@ class InventoryAndOrderApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('staff');
         [$location, $variant] = $this->createLocationAndVariant();
 
-        $this->postJson($this->tenantUrl($domain, 'admin/inventory/adjust'), [
+        $this->postJson($this->adminUrl('admin/inventory/adjust'), [
             'location_id' => $location->id,
             'variant_id' => $variant->id,
             'qty' => 8,
@@ -38,7 +38,7 @@ class InventoryAndOrderApiTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/inventory/adjust'), [
+        $this->postJson($this->adminUrl('admin/inventory/adjust'), [
             'location_id' => 999,
             'variant_id' => 999,
             'qty' => 1,
@@ -73,7 +73,7 @@ class InventoryAndOrderApiTest extends TenantApiTestCase
             'total' => 200,
         ]);
 
-        $url = $this->tenantUrl($domain, 'admin/orders/'.$order->id.'/status');
+        $url = $this->adminUrl('admin/orders/'.$order->id.'/status');
         $this->putJson($url, ['status' => 'cancelled'])->assertOk();
         $this->putJson($url, ['status' => 'cancelled'])->assertOk();
 
@@ -91,7 +91,7 @@ class InventoryAndOrderApiTest extends TenantApiTestCase
             'shipping_address' => ['city' => 'HCMC'],
         ]);
 
-        $this->putJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/status'), [
+        $this->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), [
             'status' => 'unknown',
         ])->assertUnprocessable()->assertJsonValidationErrors('status');
     }
