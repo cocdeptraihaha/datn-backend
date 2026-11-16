@@ -1,3 +1,12 @@
+## Puck Site Pages - Completed (2026-11-16)
+
+- Added tenant migration/model `site_pages` with draft and published Puck JSON, draft/published versions and publish timestamp.
+- Added admin APIs under `tenant.php`: `GET /api/admin/access-context`, `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish`.
+- Added public `GET /api/site-pages/{slug}` that only returns published data and server-resolved media URLs.
+- Added `site_pages.manage` for staff; owner/admin keep `*`.
+- Added idempotent `TenantSitePageSeeder` and `SeedTenantSitePages` job after tenant migration. Existing tenants can be seeded with `php artisan tenants:seed --class=TenantSitePageSeeder --tenants=<tenant-id>`.
+- Tests: `SitePageApiTest`, `SitePageAccessTest`; full backend suite 49 tests / 270 assertions passed on SQLite. PostgreSQL schema isolation still requires a separate run.
+
 ## Task 36 - Completed
 - Backend: Created `Review` Model and migration. Exposed Storefront API for posting reviews & getting average rating. Admin API for managing & approving reviews.
 - Frontend: Created Star rating component and reviews section on product detail page (`frontend/src/app/products/[identifier]/page.tsx`). Created `/admin/reviews` page for Merchant to moderate reviews.
