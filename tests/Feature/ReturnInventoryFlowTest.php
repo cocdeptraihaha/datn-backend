@@ -42,11 +42,11 @@ class ReturnInventoryFlowTest extends TenantApiTestCase
             'quantity' => 1,
             'total' => 100,
         ]);
-        $return = $this->postJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/returns'), [
+        $return = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Pending inspection',
         ])->assertCreated()->json('data');
 
-        $url = $this->tenantUrl($domain, 'admin/returns/'.$return['id'].'/restock');
+        $url = $this->adminUrl('admin/returns/'.$return['id'].'/restock');
         $this->postJson($url)->assertOk()->assertJsonPath('data.status', 'restocked');
         $this->postJson($url)->assertBadRequest();
 
@@ -89,7 +89,7 @@ class ReturnInventoryFlowTest extends TenantApiTestCase
             'total' => 200,
         ]);
 
-        $response = $this->postJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/returns'), [
+        $response = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Customer returned item',
             'status' => 'restocked',
         ])->assertCreated();
