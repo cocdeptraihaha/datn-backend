@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Jobs\SeedTenantSampleStore;
 use App\Jobs\SeedTenantSitePages;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Event;
@@ -31,6 +32,7 @@ class TenancyServiceProvider extends ServiceProvider
                     Jobs\CreateDatabase::class,
                     Jobs\MigrateDatabase::class,
                     SeedTenantSitePages::class,
+                    SeedTenantSampleStore::class,
                     // Jobs\SeedDatabase::class,
 
                     // Your own jobs to prepare the tenant.
