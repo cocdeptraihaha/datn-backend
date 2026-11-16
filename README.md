@@ -6,6 +6,7 @@
 - Added `site_pages.manage` for staff; owner/admin keep `*`.
 - Added idempotent `TenantSitePageSeeder` and `SeedTenantSitePages` job after tenant migration. Existing tenants can be seeded with `php artisan tenants:seed --class=TenantSitePageSeeder --tenants=<tenant-id>`.
 - Tests: `SitePageApiTest`, `SitePageAccessTest`; full backend suite 49 tests / 270 assertions passed on SQLite. PostgreSQL schema isolation still requires a separate run.
+- Phase 5 smoke on the `lshop` PostgreSQL tenant: migration + seeder applied, 6 pages created, public/admin APIs returned 200, draft save incremented to v2, stale save returned 409, publish returned published_version 2. Two-tenant PostgreSQL isolation is still not covered by an automated test.
 
 ## Task 36 - Completed
 - Backend: Created `Review` Model and migration. Exposed Storefront API for posting reviews & getting average rating. Admin API for managing & approving reviews.
