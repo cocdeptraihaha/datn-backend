@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.permission' => \App\Http\Middleware\CheckTenantPermission::class,
             'superadmin' => \App\Http\Middleware\EnsureIsSuperAdmin::class,
             'idempotency' => \App\Http\Middleware\IdempotencyMiddleware::class,
+            'host.scope' => \App\Http\Middleware\EnsureHostScope::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
