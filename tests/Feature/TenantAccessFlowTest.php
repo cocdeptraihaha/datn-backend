@@ -43,15 +43,15 @@ class TenantAccessFlowTest extends TestCase
         [$tenant, $owner] = $this->createTenantWithMember('owner');
         Sanctum::actingAs($owner);
 
-        $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff')
+        $this->getJson('/api/admin/staff')
             ->assertOk()
             ->assertJsonPath('staff.0.role', 'owner');
 
-        $this->postJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff', [
-                'name' => 'Store Staff',
-                'email' => 'staff@example.test',
-                'password' => 'secure-pass-123',
-            ])
+        $this->postJson('/api/admin/staff', [
+            'name' => 'Store Staff',
+            'email' => 'staff@example.test',
+            'password' => 'secure-pass-123',
+        ])
             ->assertCreated()
             ->assertJsonPath('staff.role', 'staff')
             ->assertJsonPath('staff.user.email', 'staff@example.test');
@@ -67,10 +67,10 @@ class TenantAccessFlowTest extends TestCase
         [$tenant, $staff] = $this->createTenantWithMember('staff');
         Sanctum::actingAs($staff);
 
-        $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff')
+        $this->getJson('/api/admin/staff')
             ->assertForbidden();
 
-        $this->getJson('http://'.$tenant->domains()->first()->domain.'/api/admin/dashboard')
+        $this->getJson('/api/admin/dashboard')
             ->assertForbidden();
     }
 
@@ -83,7 +83,7 @@ class TenantAccessFlowTest extends TestCase
             'tenant_id' => $tenant->id,
             'role' => 'staff',
         ]);
-        $url = 'http://'.$tenant->domains()->first()->domain.'/api/admin/staff';
+        $url = '/api/admin/staff';
         $userCount = User::count();
         $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
 
@@ -128,7 +128,7 @@ class TenantAccessFlowTest extends TestCase
         $userCount = User::count();
         $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
         Sanctum::actingAs($staff);
-        $url = 'http://'.$tenant->domains()->first()->domain.'/api/admin/staff';
+        $url = '/api/admin/staff';
 
         $this->postJson($url, [
             'name' => 'Forbidden Staff',
@@ -159,7 +159,7 @@ class TenantAccessFlowTest extends TestCase
         ]);
         Sanctum::actingAs($admin);
 
-        $this->deleteJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff/'.$targetMembership->id)
+        $this->deleteJson('/api/admin/staff/'.$targetMembership->id)
             ->assertForbidden();
 
         $this->assertDatabaseHas('user_tenants', [
@@ -176,8 +176,8 @@ class TenantAccessFlowTest extends TestCase
         [$tenantB] = $this->createTenantWithMember('owner', 'store-b.localhost');
         Sanctum::actingAs($owner);
 
-        $this->withHeader('X-Tenant', 'store-a')
-            ->getJson('http://'.$tenantB->domains()->first()->domain.'/api/admin/staff')
+        $this->withHeader('X-Tenant-Id', $tenantB->id)
+            ->getJson('/api/admin/staff')
             ->assertForbidden();
     }
 
@@ -187,7 +187,7 @@ class TenantAccessFlowTest extends TestCase
         Sanctum::actingAs($owner);
         $membership = UserTenant::where('tenant_id', $tenant->id)->firstOrFail();
 
-        $this->deleteJson('http://'.$tenant->domains()->first()->domain.'/api/admin/staff/'.$membership->id)
+        $this->deleteJson('/api/admin/staff/'.$membership->id)
             ->assertUnprocessable();
     }
 
@@ -203,7 +203,7 @@ class TenantAccessFlowTest extends TestCase
     {
         [$tenant, $owner] = $this->createTenantWithMember('owner');
         Sanctum::actingAs($owner);
-        $url = 'http://'.$tenant->domains()->first()->domain.'/api/admin/staff';
+        $url = '/api/admin/staff';
 
         $this->postJson($url, [
             'name' => 'New Staff',
@@ -231,7 +231,7 @@ class TenantAccessFlowTest extends TestCase
         Sanctum::actingAs($ownerA);
         $membershipB = UserTenant::where('user_id', $staffB->id)->firstOrFail();
 
-        $this->deleteJson('http://'.$tenantA->domains()->first()->domain.'/api/admin/staff/'.$membershipB->id)
+        $this->deleteJson('/api/admin/staff/'.$membershipB->id)
             ->assertNotFound();
 
         $this->assertDatabaseHas('user_tenants', [
