@@ -1,0 +1,126 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Models\UserTenant;
+use Database\Factories\TenantFactory;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class HostSeparationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['tenancy.bootstrappers' => []]);
+    }
+
+    public function test_tenant_host_rejects_merchant_admin_api(): void
+    {
+        [$tenant, $user, $domain] = $this->tenantWithMember('owner');
+        Sanctum::actingAs($user);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
+
+        $this->getJson('http://'.$domain.'/api/admin/access-context')->assertNotFound();
+    }
+
+    public function test_platform_host_rejects_merchant_admin_api(): void
+    {
+        [$tenant, $user] = $this->tenantWithMember('owner');
+        Sanctum::actingAs($user);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
+
+        $this->getJson('http://platform.localhost/api/admin/access-context')->assertNotFound();
+    }
+
+    public function test_merchant_admin_api_rejects_missing_or_foreign_membership(): void
+    {
+        [$tenantA, $userA] = $this->tenantWithMember('owner', 'store-a.localhost');
+        [$tenantB] = $this->tenantWithMember('owner', 'store-b.localhost');
+
+        $this->getJson('http://localhost/api/admin/access-context')->assertUnauthorized();
+
+        Sanctum::actingAs(User::factory()->create());
+        $this->getJson('http://localhost/api/admin/access-context')->assertForbidden();
+
+        Sanctum::actingAs($userA);
+        $this->withHeader('X-Tenant-Id', $tenantB->id)
+            ->getJson('http://localhost/api/admin/access-context')
+            ->assertForbidden();
+
+        $this->withHeader('X-Tenant-Id', $tenantA->id)
+            ->getJson('http://localhost/api/admin/access-context')
+            ->assertOk()
+            ->assertJsonPath('tenant', $tenantA->id);
+    }
+
+    public function test_merchant_auth_is_rejected_on_tenant_and_platform_registration_hosts(): void
+    {
+        [$tenant, $user, $domain] = $this->tenantWithMember('owner');
+
+        $this->postJson('http://'.$domain.'/api/auth/login', [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertNotFound();
+
+        $this->postJson('http://platform.localhost/api/auth/register', [
+            'name' => 'Platform User',
+            'email' => 'platform-user@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertNotFound();
+
+        $this->postJson('http://localhost/api/auth/register', [
+            'name' => 'Root User',
+            'email' => 'root-user@example.test',
+            'password' => 'secure-pass-123',
+        ])->assertCreated();
+    }
+
+    public function test_superadmin_login_is_allowed_on_the_platform_host(): void
+    {
+        $superadmin = User::factory()->create([
+            'is_super_admin' => true,
+            'password' => 'password',
+        ]);
+
+        $this->postJson('http://platform.localhost/api/auth/login', [
+            'email' => $superadmin->email,
+            'password' => 'password',
+        ])->assertOk()->assertJsonStructure(['token', 'user']);
+
+        $this->postJson('http://localhost/api/auth/login', [
+            'email' => $superadmin->email,
+            'password' => 'password',
+        ])->assertOk();
+    }
+
+    public function test_tenant_storefront_api_is_not_available_on_central_hosts(): void
+    {
+        [, , $domain] = $this->tenantWithMember('owner', 'storefront.localhost');
+
+        $this->getJson('http://'.$domain.'/api/tenant-info')->assertOk();
+        $this->getJson('http://localhost/api/tenant-info')->assertNotFound();
+        $this->getJson('http://platform.localhost/api/tenant-info')->assertNotFound();
+    }
+
+    private function tenantWithMember(string $role, string $domain = 'host-scope.localhost'): array
+    {
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));
+        $tenant->domains()->create(['domain' => $domain]);
+
+        $user = User::factory()->create();
+        UserTenant::create([
+            'user_id' => $user->id,
+            'tenant_id' => $tenant->id,
+            'role' => $role,
+        ]);
+
+        return [$tenant, $user, $domain];
+    }
+}
