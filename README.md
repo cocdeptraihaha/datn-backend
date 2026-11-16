@@ -1,3 +1,12 @@
+## Host Separation - Completed (2026-11-16)
+
+- `<root-domain>` (`localhost` in dev): marketing, tenant auth, store creation, and merchant admin (`/api/admin/*`).
+- `platform.<root-domain>` (`platform.localhost` in dev): superadmin auth, `/api/superadmin/*`, and the Filament panel.
+- `<shop>.<root-domain>` (`lshop.localhost`): storefront, cart, checkout, and customer account APIs only. `/api/admin/*` returns 404 on tenant hosts.
+- Merchant admin resolves the tenant from the authenticated user's membership plus optional `X-Tenant-Id`; it no longer uses the tenant hostname.
+- Config: `TENANCY_ROOT_DOMAIN` (default `localhost`) and `TENANCY_PLATFORM_DOMAIN` (default `platform.localhost`). `tenancy.central_domains` is derived from them.
+- Filament panel is bound to the platform domain with `->domain(config('tenancy.platform_domain'))`.
+
 ## Tenant Pool - Store Provisioning (2026-11-16)
 
 - New stores claim a pre-provisioned tenant schema instead of creating one inside the request. Pool tenants are seeded before claim with one sample product and the six default Puck pages.
@@ -12,7 +21,7 @@
 ## Puck Site Pages - Completed (2026-11-16)
 
 - Added tenant migration/model `site_pages` with draft and published Puck JSON, draft/published versions and publish timestamp.
-- Added admin APIs under `tenant.php`: `GET /api/admin/access-context`, `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish`.
+- Added merchant admin APIs under `routes/admin.php` (served on the root host): `GET /api/admin/access-context`, `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish`.
 - Added public `GET /api/site-pages/{slug}` that only returns published data and server-resolved media URLs.
 - Added `site_pages.manage` for staff; owner/admin keep `*`.
 - Added idempotent `TenantSitePageSeeder` and `SeedTenantSitePages` job after tenant migration. Existing tenants can be seeded with `php artisan tenants:seed --class=TenantSitePageSeeder --tenants=<tenant-id>`.
@@ -95,7 +104,8 @@ resources/
     └── welcome.blade.php
 routes/
 ├── api.php                     # Central API Routes (Auth, Store Provisioning, App OAuth)
-├── tenant.php                  # Tenant API Routes (Storefront & Merchant Admin)
+├── tenant.php                  # Tenant API Routes (Storefront & Customer)
+├── admin.php                   # Merchant Admin Routes (root host)
 └── web.php                     # Web Routes phục vụ Super Admin Blade Views
 ```
 
