@@ -1,3 +1,14 @@
+## Tenant Pool - Store Provisioning (2026-11-16)
+
+- New stores claim a pre-provisioned tenant schema instead of creating one inside the request. Pool tenants are seeded before claim with one sample product and the six default Puck pages.
+- Tenant statuses: `provisioning` (schema being built), `pool` (available), `active` (claimed).
+- `POST /api/auth/stores` claims the oldest `pool` tenant, assigns the requested domain and owner membership. If the pool is empty it falls back to synchronous tenant creation.
+- `tenant-pool:replenish` is scheduled every minute: during peak hours it refills below 3 available tenants; between 01:00–05:00 Asia/Ho_Chi_Minh it fills up to 10. A unique queued `FillTenantPool` job performs the provisioning.
+- Configuration: `TENANT_POOL_MAX` (10), `TENANT_POOL_MIN` (3), `TENANT_POOL_OFFPEAK_START` (1), `TENANT_POOL_OFFPEAK_END` (5), `TENANT_POOL_TIMEZONE` (`Asia/Ho_Chi_Minh`), `TENANT_POOL_STALE_MINUTES` (60).
+- Runtime requires a queue worker and the scheduler. `composer dev` now runs `queue:listen` and `schedule:work`; production needs both processes (or cron `php artisan schedule:run`).
+- Existing tenants do not get sample data automatically: `php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>`.
+- Tenant IDs are internal (`pool` + random) and are not renamed on claim; the requested slug is used only for the domain.
+
 ## Puck Site Pages - Completed (2026-11-16)
 
 - Added tenant migration/model `site_pages` with draft and published Puck JSON, draft/published versions and publish timestamp.
