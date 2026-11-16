@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserTenant;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
 use Tests\TestCase;
 
 class TenantDatabaseIsolationTest extends TestCase
@@ -97,12 +98,12 @@ class TenantDatabaseIsolationTest extends TestCase
         $this->assertSame('open', $order->status);
         tenancy()->end();
 
-        $tenantAHost = 'http://'.$tenantA->domains()->firstOrFail()->domain;
-        $this->getJson($tenantAHost.'/api/admin/products/'.$productA->getKey())->assertOk();
-        $this->getJson($tenantAHost.'/api/admin/orders/'.$orderA->getKey())->assertOk();
-        $this->getJson($tenantAHost.'/api/admin/products/'.$productId)->assertNotFound();
-        $this->getJson($tenantAHost.'/api/admin/orders/'.$orderId)->assertNotFound();
-        $this->putJson($tenantAHost.'/api/admin/orders/'.$orderId.'/status', [
+        $this->withHeader('X-Tenant-Id', $tenantA->id);
+        $this->getJson('/api/admin/products/'.$productA->getKey())->assertOk();
+        $this->getJson('/api/admin/orders/'.$orderA->getKey())->assertOk();
+        $this->getJson('/api/admin/products/'.$productId)->assertNotFound();
+        $this->getJson('/api/admin/orders/'.$orderId)->assertNotFound();
+        $this->putJson('/api/admin/orders/'.$orderId.'/status', [
             'status' => 'cancelled',
         ])->assertNotFound();
 
@@ -153,7 +154,7 @@ class TenantDatabaseIsolationTest extends TestCase
                 'tenancy.database.prefix' => 'isolated_',
                 'tenancy.database.suffix' => '.sqlite',
                 'tenancy.bootstrappers' => [
-                    \Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper::class,
+                    DatabaseTenancyBootstrapper::class,
                 ],
             ]);
 
