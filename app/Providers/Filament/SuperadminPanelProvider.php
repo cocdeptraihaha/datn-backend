@@ -17,6 +17,7 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use Saade\FilamentLaravelLog\FilamentLaravelLogPlugin;
 
 class SuperadminPanelProvider extends PanelProvider
 {
@@ -26,6 +27,7 @@ class SuperadminPanelProvider extends PanelProvider
             ->default()
             ->id('superadmin')
             ->path('superadmin')
+            ->domain(config('tenancy.platform_domain'))
             ->login()
             ->colors([
                 'primary' => Color::Amber,
@@ -54,6 +56,6 @@ class SuperadminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
-            ->plugin(\Saade\FilamentLaravelLog\FilamentLaravelLogPlugin::make());
+            ->plugin(FilamentLaravelLogPlugin::make());
     }
 }
