@@ -21,6 +21,35 @@ class HostSeparationTest extends TestCase
         config(['tenancy.bootstrappers' => []]);
     }
 
+    public function test_access_context_lists_all_stores_for_the_user(): void
+    {
+        [$tenantA, $user] = $this->tenantWithMember('owner', 'store-a.localhost');
+        $tenantB = Event::fakeFor(fn () => TenantFactory::new()->create([
+            'status' => 'active',
+            'store_name' => 'Cửa hàng B',
+        ]));
+        $tenantB->domains()->create(['domain' => 'store-b.localhost']);
+        UserTenant::create([
+            'user_id' => $user->id,
+            'tenant_id' => $tenantB->id,
+            'role' => 'staff',
+        ]);
+
+        Sanctum::actingAs($user);
+        $this->withHeader('X-Tenant-Id', $tenantA->id);
+
+        $this->getJson('http://localhost/api/admin/access-context')
+            ->assertOk()
+            ->assertJsonCount(2, 'stores')
+            ->assertJsonPath('stores.0.id', $tenantA->id)
+            ->assertJsonPath('stores.0.domain', 'store-a.localhost')
+            ->assertJsonPath('stores.0.role', 'owner')
+            ->assertJsonPath('stores.1.id', $tenantB->id)
+            ->assertJsonPath('stores.1.name', 'Cửa hàng B')
+            ->assertJsonPath('stores.1.domain', 'store-b.localhost')
+            ->assertJsonPath('stores.1.role', 'staff');
+    }
+
     public function test_tenant_host_rejects_merchant_admin_api(): void
     {
         [$tenant, $user, $domain] = $this->tenantWithMember('owner');
