@@ -3,7 +3,7 @@
 - `<root-domain>` (`localhost` in dev): marketing, tenant auth, store creation, and merchant admin (`/api/admin/*`).
 - `platform.<root-domain>` (`platform.localhost` in dev): superadmin auth, `/api/superadmin/*`, and the Filament panel.
 - `<shop>.<root-domain>` (`lshop.localhost`): storefront, cart, checkout, and customer account APIs only. `/api/admin/*` returns 404 on tenant hosts.
-- Merchant admin resolves the tenant from the authenticated user's membership plus optional `X-Tenant-Id`; it no longer uses the tenant hostname.
+- Merchant admin resolves the tenant from the authenticated user membership plus optional `X-Tenant-Id`; it no longer uses the tenant hostname. `GET /api/admin/access-context` also returns the user store list (`stores`) for the selector UI.
 - Config: `TENANCY_ROOT_DOMAIN` (default `localhost`) and `TENANCY_PLATFORM_DOMAIN` (default `platform.localhost`). `tenancy.central_domains` is derived from them.
 - Filament panel is bound to the platform domain with `->domain(config('tenancy.platform_domain'))`.
 
