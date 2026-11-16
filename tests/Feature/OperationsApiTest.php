@@ -12,7 +12,7 @@ class OperationsApiTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/discounts'), [
+        $this->postJson($this->adminUrl('admin/discounts'), [
             'code' => 'SAVE10',
             'type' => 'percentage',
             'value' => 10,
@@ -20,7 +20,7 @@ class OperationsApiTest extends TenantApiTestCase
             'end_date' => '2026-11-19',
         ])->assertUnprocessable()->assertJsonValidationErrors('end_date');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/discounts'), [
+        $this->postJson($this->adminUrl('admin/discounts'), [
             'code' => 'SAVE10',
             'type' => 'percentage',
             'value' => 10,
@@ -32,9 +32,9 @@ class OperationsApiTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('staff');
 
-        $this->getJson($this->tenantUrl($domain, 'admin/discounts'))->assertForbidden();
-        $this->getJson($this->tenantUrl($domain, 'admin/invoices'))->assertForbidden();
-        $this->postJson($this->tenantUrl($domain, 'admin/discounts'), [
+        $this->getJson($this->adminUrl('admin/discounts'))->assertForbidden();
+        $this->getJson($this->adminUrl('admin/invoices'))->assertForbidden();
+        $this->postJson($this->adminUrl('admin/discounts'), [
             'code' => 'STAFF10',
             'type' => 'percentage',
             'value' => 10,
@@ -46,7 +46,7 @@ class OperationsApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-INV-001');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/invoices'), [
+        $this->postJson($this->adminUrl('admin/invoices'), [
             'order_id' => $order->id,
             'invoice_number' => 'INV-001',
             'total_amount' => 100,
@@ -59,7 +59,7 @@ class OperationsApiTest extends TenantApiTestCase
             'status' => 'sent',
             'payload' => ['event' => 'order.created'],
         ]);
-        $this->getJson($this->tenantUrl($domain, 'admin/notifications'))
+        $this->getJson($this->adminUrl('admin/notifications'))
             ->assertOk()->assertJsonFragment(['recipient' => 'customer@example.test']);
     }
 
@@ -68,12 +68,12 @@ class OperationsApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-RET-001');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/returns'), [
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Damaged item',
             'status' => 'invalid',
         ])->assertUnprocessable()->assertJsonValidationErrors('status');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/orders/'.$order->id.'/returns'), [
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Damaged item',
             'status' => 'pending',
         ])->assertCreated();
