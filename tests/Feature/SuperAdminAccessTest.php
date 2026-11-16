@@ -18,11 +18,11 @@ class SuperAdminAccessTest extends TestCase
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));
         $user = User::factory()->create(['is_super_admin' => false]);
 
-        $this->getJson('/api/superadmin/dashboard')->assertUnauthorized();
-        $this->putJson("/api/superadmin/tenants/{$tenant->id}/status", [
+        $this->getJson('http://platform.localhost/api/superadmin/dashboard')->assertUnauthorized();
+        $this->putJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/status", [
             'status' => 'suspended',
         ])->assertUnauthorized();
-        $this->putJson("/api/superadmin/users/{$user->id}/super-admin", [
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$user->id}/super-admin", [
             'is_super_admin' => true,
         ])->assertUnauthorized();
 
@@ -36,18 +36,18 @@ class SuperAdminAccessTest extends TestCase
         $user = User::factory()->create(['is_super_admin' => false]);
 
         $this->withToken('invalid-token')
-            ->getJson('/api/superadmin/dashboard')
+            ->getJson('http://platform.localhost/api/superadmin/dashboard')
             ->assertUnauthorized();
 
         $this->withToken('invalid-token')
-            ->putJson("/api/superadmin/tenants/{$tenant->id}/status", [
+            ->putJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/status", [
                 'status' => 'suspended',
             ])
             ->assertUnauthorized();
 
-        $this->putJson("/api/superadmin/users/{$user->id}/super-admin", [
-                'is_super_admin' => true,
-            ])
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$user->id}/super-admin", [
+            'is_super_admin' => true,
+        ])
             ->assertUnauthorized();
 
         $this->assertSame('active', $tenant->fresh()->status);
@@ -61,13 +61,13 @@ class SuperAdminAccessTest extends TestCase
 
         Sanctum::actingAs($user);
 
-        $this->getJson('/api/superadmin/dashboard')->assertForbidden();
+        $this->getJson('http://platform.localhost/api/superadmin/dashboard')->assertForbidden();
 
-        $this->putJson("/api/superadmin/tenants/{$tenant->id}/status", [
+        $this->putJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/status", [
             'status' => 'suspended',
         ])->assertForbidden();
 
-        $this->putJson("/api/superadmin/users/{$user->id}/super-admin", [
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$user->id}/super-admin", [
             'is_super_admin' => true,
         ])->assertForbidden();
 
@@ -79,6 +79,17 @@ class SuperAdminAccessTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->create(['is_super_admin' => true]));
 
-        $this->getJson('/api/superadmin/dashboard')->assertOk();
+        $this->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
+    }
+
+    public function test_superadmin_api_is_only_available_on_the_platform_host(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_super_admin' => true]));
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));
+        $domain = 'platform-scope.localhost';
+        $tenant->domains()->create(['domain' => $domain]);
+
+        $this->getJson('http://localhost/api/superadmin/dashboard')->assertNotFound();
+        $this->getJson('http://'.$domain.'/api/superadmin/dashboard')->assertNotFound();
     }
 }
