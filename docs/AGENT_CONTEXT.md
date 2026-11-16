@@ -2,6 +2,52 @@
 
 Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án nằm ở `../context.md`; hướng dẫn vận hành nằm ở `../README.md`.
 
+## 0. Tóm tắt dự án & trạng thái tổng thể
+
+> `../context.md` nằm ở root workspace, **không thuộc Git repo nào** và không được publish. Mục này là bản tóm tắt đầy đủ để agent remote đọc được từ repo.
+
+### Workspace
+
+- `backend/` và `frontend/` là **hai Git repo độc lập**; root `DATN/` không phải repo.
+- Backend: Laravel 13, PostgreSQL schema-per-tenant (`stancl/tenancy`), Sanctum, Filament 3.
+- Frontend: Next.js 16 App Router, React 19, TypeScript, Tailwind, Puck 0.24.
+- Mô hình: SaaS thương mại điện tử đa tenant; mỗi store một schema PostgreSQL riêng.
+
+### Host model hiện tại
+
+- Root `localhost` / `<root-domain>`: marketing, merchant auth, tạo cửa hàng, `/admin`.
+- `platform.localhost` / `platform.<root-domain>`: superadmin auth, `/superadmin`, Filament.
+- `<shop>.localhost` / `<shop>.<root-domain>`: storefront và customer only.
+
+### Tính năng đã hoàn thành
+
+- Central auth Sanctum, tenant RBAC (`owner/admin/staff`), permission matrix.
+- Catalog: sản phẩm, biến thể SKU, danh mục cây, thuộc tính EAV, media.
+- Bán hàng: cart guest, checkout COD/VNPay, order, hủy/hoàn tồn.
+- Kho: location, inventory level/reservation/movement, stock transfer; hoàn trả.
+- Merchant ops: customer/CRM, review, discount, fulfillment, invoice, notification.
+- Platform: tenant/domain, plan/subscription, superadmin API + Filament, app/webhook.
+- Puck site pages: draft/publish/version/media hydration/6 trang mặc định.
+- Tenant pool: pre-provision schema, claim khi tạo cửa hàng, worker bù pool.
+- Store selector: `/admin/select-store` card UI, `X-Tenant-Id`, danh sách `stores` trong access-context.
+- Public title fix: `published_title` không lộ draft title trước publish.
+
+### Trạng thái kiểm thử gần nhất
+
+- Backend: **70 tests / 364 assertions** pass (`php artisan test`, SQLite).
+- Frontend: Vitest **19 tests**, `tsc --noEmit` pass, `next build` pass.
+- Playwright mock: **5 pass / 2 skip**; real-backend E2E pass.
+- PostgreSQL thật: `site-pages:verify-isolation` PASS; tenant `lshop` có 6 site page; pool có **3 tenant available**.
+- Admin API root 200; admin API tenant/platform 404; superadmin API platform 200/root 404; public storefront API chỉ tenant host 200.
+
+### Việc còn mở (tóm tắt)
+
+- Autosave Puck draft có lúc 422 (nghi request rule `array:type,props,id` chặt hơn payload Puck).
+- Frontend ProductGrid/CategoryGrid vẫn gọi public API trên root → 404; media picker gọi `/media` thay vì `/admin/media`.
+- Chưa có UI đủ để test store selector thật vì `lshop` chỉ có 1 store.
+- Off-peak pool đủ 10 chưa chạy thật; mới test unit/threshold.
+- Production còn cần DNS/TLS wildcard, cấu hình API URL, Redis/cache dùng chung cho worker.
+
 ## 1. Git
 
 - Branch: `main`
