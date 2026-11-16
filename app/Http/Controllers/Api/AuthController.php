@@ -3,9 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Tenant;
 use App\Models\User;
-use App\Models\UserTenant;
+use App\Services\Tenant\TenantPoolService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -76,37 +75,29 @@ class AuthController extends Controller
         ]);
     }
 
-    public function createStore(Request $request): JsonResponse
+    public function createStore(Request $request, TenantPoolService $poolService): JsonResponse
     {
         $validated = $request->validate([
-            'store_id' => 'required|string|alpha_dash|unique:tenants,id',
-            'domain' => 'required|string|unique:domains,domain',
+            'store_id' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
+            'domain' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
+            'store_name' => ['nullable', 'string', 'max:180'],
         ]);
 
         $user = $request->user();
+        $slug = $validated['domain'];
+        $storeName = $validated['store_name'] ?? $validated['store_id'];
 
-        // Tenancy resolves tenants by the full request host, so the domain
-        // must include the central domain (e.g. "demo.localhost").
-        $centralDomain = config('tenancy.central_domains')[0];
-        $fullDomain = $validated['domain'] . '.' . $centralDomain;
+        // Claim a pre-provisioned tenant; only create a schema synchronously
+        // when the pool is empty.
+        $store = $poolService->claim($user, $slug, $storeName)
+            ?? $poolService->createFresh($user, $slug, $storeName);
 
-        // Tenant creation dispatches the CreateDatabase/MigrateDatabase jobs
-        // synchronously. Those jobs connect to the tenant database, so the
-        // tenant schema must be committed before they run — wrapping this in
-        // a DB transaction makes the new schema invisible (PostgreSQL).
-        $store = Tenant::create(['id' => $validated['store_id']]);
-        $store->domains()->create(['domain' => $fullDomain]);
-
-        UserTenant::create([
-            'user_id' => $user->id,
-            'tenant_id' => $store->id,
-            'role' => 'owner',
-        ]);
+        $fullDomain = $poolService->fullDomain($slug);
 
         return response()->json([
             'message' => 'Store created successfully.',
             'store' => $store->load('domains'),
-            'store_url' => 'http://' . $fullDomain
+            'store_url' => 'http://'.$fullDomain,
         ], 201);
     }
 }
