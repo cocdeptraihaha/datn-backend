@@ -3,15 +3,12 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\TenantResource\Pages;
-use App\Filament\Resources\TenantResource\RelationManagers;
 use App\Models\Tenant;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 class TenantResource extends Resource
 {
@@ -33,6 +30,8 @@ class TenantResource extends Resource
                         'active' => 'Active',
                         'suspended' => 'Suspended',
                         'pending' => 'Pending',
+                        'pool' => 'Pool (available)',
+                        'provisioning' => 'Provisioning',
                     ])
                     ->required()
                     ->default('active'),
@@ -55,7 +54,8 @@ class TenantResource extends Resource
                     ->colors([
                         'success' => 'active',
                         'danger' => 'suspended',
-                        'warning' => 'pending',
+                        'warning' => ['pending', 'provisioning'],
+                        'info' => 'pool',
                     ]),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
