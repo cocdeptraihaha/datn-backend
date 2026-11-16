@@ -21,15 +21,15 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
             'loyalty_points' => 5,
         ]);
 
-        $this->getJson($this->tenantUrl($domain, 'admin/customers'))
+        $this->getJson($this->adminUrl('admin/customers'))
             ->assertOk()->assertJsonFragment(['name' => 'Loyal Customer']);
 
-        $this->postJson($this->tenantUrl($domain, 'admin/customers/'.$customer->id.'/loyalty-points'), [
+        $this->postJson($this->adminUrl('admin/customers/'.$customer->id.'/loyalty-points'), [
             'points' => 3,
             'type' => 'add',
         ])->assertOk()->assertJsonPath('data.loyalty_points', 8);
 
-        $this->postJson($this->tenantUrl($domain, 'admin/customers/'.$customer->id.'/loyalty-points'), [
+        $this->postJson($this->adminUrl('admin/customers/'.$customer->id.'/loyalty-points'), [
             'points' => 20,
             'type' => 'subtract',
         ])->assertOk()->assertJsonPath('data.loyalty_points', 0);
@@ -53,9 +53,9 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
             'status' => 'pending',
         ]);
 
-        $this->getJson($this->tenantUrl($domain, 'admin/reviews'))
+        $this->getJson($this->adminUrl('admin/reviews'))
             ->assertOk()->assertJsonFragment(['comment' => 'Good product']);
-        $this->putJson($this->tenantUrl($domain, 'admin/reviews/'.$review->id.'/status'), [
+        $this->putJson($this->adminUrl('admin/reviews/'.$review->id.'/status'), [
             'status' => 'approved',
         ])->assertOk();
 
@@ -77,7 +77,7 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
         ]);
         $fulfillment = Fulfillment::create(['order_id' => $order->id, 'status' => 'pending']);
 
-        $this->putJson($this->tenantUrl($domain, 'admin/fulfillments/'.$fulfillment->id.'/status'), [
+        $this->putJson($this->adminUrl('admin/fulfillments/'.$fulfillment->id.'/status'), [
             'status' => 'shipped',
             'tracking_number' => 'TRACK-123',
             'shipping_provider' => 'GHN',
