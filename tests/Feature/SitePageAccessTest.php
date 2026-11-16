@@ -24,15 +24,15 @@ class SitePageAccessTest extends TenantApiTestCase
                 'published_at' => now(),
             ]);
 
-            $this->getJson($this->tenantUrl($domain, 'admin/access-context'))
+            $this->getJson($this->adminUrl('admin/access-context'))
                 ->assertOk()
                 ->assertJsonPath('role', $role);
 
-            $this->getJson($this->tenantUrl($domain, 'admin/site-pages'))
+            $this->getJson($this->adminUrl('admin/site-pages'))
                 ->assertOk()
                 ->assertJsonFragment(['slug' => 'page-'.$role]);
 
-            $this->getJson($this->tenantUrl($domain, 'admin/site-pages/page-'.$role))
+            $this->getJson($this->adminUrl('admin/site-pages/page-'.$role))
                 ->assertOk()
                 ->assertJsonPath('page.draft_data.content.0.type', 'RichTextSection');
         }
@@ -42,12 +42,12 @@ class SitePageAccessTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('staff');
 
-        $this->getJson($this->tenantUrl($domain, 'admin/access-context'))
+        $this->getJson($this->adminUrl('admin/access-context'))
             ->assertOk()
             ->assertJsonFragment(['site_pages.manage'])
             ->assertJsonMissing(['staff.manage']);
 
-        $this->getJson($this->tenantUrl($domain, 'admin/staff'))->assertForbidden();
+        $this->getJson($this->adminUrl('admin/staff'))->assertForbidden();
     }
 
     public function test_user_outside_the_tenant_is_forbidden(): void
@@ -55,8 +55,8 @@ class SitePageAccessTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         Sanctum::actingAs(User::factory()->create());
 
-        $this->getJson($this->tenantUrl($domain, 'admin/access-context'))->assertForbidden();
-        $this->getJson($this->tenantUrl($domain, 'admin/site-pages'))->assertForbidden();
+        $this->getJson($this->adminUrl('admin/access-context'))->assertForbidden();
+        $this->getJson($this->adminUrl('admin/site-pages'))->assertForbidden();
     }
 
     public function test_unauthenticated_requests_are_rejected_but_public_pages_are_open(): void
