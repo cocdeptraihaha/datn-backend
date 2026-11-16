@@ -14,7 +14,7 @@ class SitePageApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('staff');
         $this->page('about');
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'data' => $this->payload('Bản nháp mới'),
         ])
@@ -22,7 +22,7 @@ class SitePageApiTest extends TenantApiTestCase
             ->assertJsonPath('page.draft_version', 2)
             ->assertJsonPath('page.draft_data.content.0.props.title', 'Bản nháp mới');
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'data' => $this->payload('Ghi đè cũ'),
         ])
@@ -47,7 +47,7 @@ class SitePageApiTest extends TenantApiTestCase
             ->assertJsonPath('page.published_data.content.0.props.title', 'Bản công khai cũ')
             ->assertJsonMissingPath('page.draft_data');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+        $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
             'expected_version' => 2,
         ])
             ->assertOk()
@@ -57,7 +57,7 @@ class SitePageApiTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 2,
             'data' => $this->payload('Bản nháp tiếp theo'),
         ])->assertOk();
@@ -72,7 +72,7 @@ class SitePageApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $this->page('about', ['draft_version' => 3]);
 
-        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+        $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
             'expected_version' => 2,
         ])
             ->assertStatus(409)
@@ -84,7 +84,7 @@ class SitePageApiTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $this->page('about');
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'data' => [
                 'content' => [['type' => 'ScriptBlock', 'props' => []]],
@@ -92,7 +92,7 @@ class SitePageApiTest extends TenantApiTestCase
             ],
         ])->assertUnprocessable()->assertJsonValidationErrors('data.content.0.type');
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'data' => [
                 'content' => [[
@@ -103,7 +103,7 @@ class SitePageApiTest extends TenantApiTestCase
             ],
         ])->assertUnprocessable()->assertJsonValidationErrors('data');
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'data' => [
                 'content' => [[
@@ -136,7 +136,7 @@ class SitePageApiTest extends TenantApiTestCase
             ],
         ]);
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'data' => [
                 'content' => [[
@@ -176,11 +176,11 @@ class SitePageApiTest extends TenantApiTestCase
             'published_at' => null,
         ]);
 
-        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+        $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
             'expected_version' => 1,
         ])->assertOk();
 
-        $this->putJson($this->tenantUrl($domain, 'admin/site-pages/about/draft'), [
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
             'title' => 'Tiêu đề nháp mới',
             'data' => $this->payload('Bản nháp mới'),
@@ -193,7 +193,7 @@ class SitePageApiTest extends TenantApiTestCase
             ->assertJsonPath('page.title', 'Tiêu đề cũ')
             ->assertJsonPath('page.published_data.content.0.props.title', 'Bản công khai cũ');
 
-        $this->postJson($this->tenantUrl($domain, 'admin/site-pages/about/publish'), [
+        $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
             'expected_version' => 2,
         ])->assertOk();
 
