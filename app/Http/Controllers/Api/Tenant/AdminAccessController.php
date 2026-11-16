@@ -23,6 +23,7 @@ class AdminAccessController extends Controller
             ->with(['tenant.domains'])
             ->where('user_id', $request->user()->id)
             ->orderBy('created_at')
+            ->orderBy('id')
             ->get()
             ->map(function (UserTenant $membership) {
                 $tenant = $membership->tenant;
