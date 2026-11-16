@@ -166,6 +166,7 @@ class TenantSitePageSeeder extends Seeder
                 ['slug' => $page['slug']],
                 [
                     'title' => $page['title'],
+                    'published_title' => $page['title'],
                     'page_type' => $page['page_type'],
                     'draft_data' => $page['data'],
                     'published_data' => $page['data'],
