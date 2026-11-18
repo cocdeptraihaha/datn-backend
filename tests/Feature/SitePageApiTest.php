@@ -115,6 +115,74 @@ class SitePageApiTest extends TenantApiTestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('data');
     }
 
+    public function test_autosave_accepts_the_full_puck_payload_shape(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->page('about');
+
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [
+                    [
+                        'type' => 'HeroSection',
+                        'props' => ['id' => 'hero-1', 'title' => 'Tiêu đề mới'],
+                        'readOnly' => ['title' => true],
+                    ],
+                ],
+                'root' => [
+                    'props' => ['title' => 'Trang giới thiệu'],
+                    'readOnly' => true,
+                ],
+                'zones' => [
+                    'hero-slot' => [
+                        [
+                            'type' => 'RichTextSection',
+                            'props' => ['id' => 'rich-1', 'content' => 'Nội dung trong slot'],
+                            'readOnly' => ['content' => true],
+                        ],
+                    ],
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('page.draft_version', 2)
+            ->assertJsonPath('page.draft_data.zones.hero-slot.0.type', 'RichTextSection');
+    }
+
+    public function test_autosave_accepts_an_empty_draft_page(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->page('about');
+
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => ['content' => [], 'root' => ['props' => []]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('page.draft_version', 2)
+            ->assertJsonCount(0, 'page.draft_data.content');
+    }
+
+    public function test_zone_blocks_are_allowlisted(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->page('about');
+
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [],
+                'root' => ['props' => []],
+                'zones' => [
+                    'hero-slot' => [
+                        ['type' => 'ScriptBlock', 'props' => []],
+                    ],
+                ],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.zones.hero-slot.0.type');
+    }
+
     public function test_media_is_resolved_from_the_tenant_media_table(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');

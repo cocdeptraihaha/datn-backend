@@ -150,17 +150,19 @@ class SitePageService
             throw ValidationException::withMessages(['data' => ['Nội dung trang lồng quá sâu.']]);
         }
 
-        foreach ($data['content'] as $block) {
-            if (! is_array($block) || ! is_string($block['type'] ?? null)) {
-                throw ValidationException::withMessages(['data' => ['Block không hợp lệ.']]);
+        $this->assertBlocks($data['content']);
+
+        if (isset($data['zones'])) {
+            if (! is_array($data['zones'])) {
+                throw ValidationException::withMessages(['data' => ['Zones phải là một object.']]);
             }
 
-            if (! in_array($block['type'], self::COMPONENT_TYPES, true)) {
-                throw ValidationException::withMessages(['data' => ['Block không được phép: '.$block['type']]]);
-            }
+            foreach ($data['zones'] as $blocks) {
+                if (! is_array($blocks)) {
+                    throw ValidationException::withMessages(['data' => ['Zone không hợp lệ.']]);
+                }
 
-            if (! isset($block['props']) || ! is_array($block['props'])) {
-                throw ValidationException::withMessages(['data' => ['Block thiếu props hợp lệ.']]);
+                $this->assertBlocks($blocks);
             }
         }
 
@@ -182,6 +184,26 @@ class SitePageService
         }
 
         $this->validateLinks($data);
+    }
+
+    /**
+     * @param  array<int, mixed>  $blocks
+     */
+    private function assertBlocks(array $blocks): void
+    {
+        foreach ($blocks as $block) {
+            if (! is_array($block) || ! is_string($block['type'] ?? null)) {
+                throw ValidationException::withMessages(['data' => ['Block không hợp lệ.']]);
+            }
+
+            if (! in_array($block['type'], self::COMPONENT_TYPES, true)) {
+                throw ValidationException::withMessages(['data' => ['Block không được phép: '.$block['type']]]);
+            }
+
+            if (! isset($block['props']) || ! is_array($block['props'])) {
+                throw ValidationException::withMessages(['data' => ['Block thiếu props hợp lệ.']]);
+            }
+        }
     }
 
     private function sanitizePayload(array $payload): array

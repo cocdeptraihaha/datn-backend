@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Models\AttributeValue;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\VariantAttributeValue;
@@ -21,6 +22,14 @@ class TenantAdminProductController extends Controller
 
         if ($request->filled('category_id')) {
             $query->where('category_id', $request->category_id);
+        }
+
+        if ($request->filled('category_slug')) {
+            $category = Category::where('slug', $request->input('category_slug'))->first();
+
+            if ($category) {
+                $query->where('category_id', $category->id);
+            }
         }
 
         if ($request->filled('search')) {

@@ -2,6 +2,47 @@
 
 Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án nằm ở `../context.md`; hướng dẫn vận hành nằm ở `../README.md`.
 
+## NHẬT KÝ PHIÊN 2026-11-18
+
+> Đọc mục này trước. Đây là trạng thái mới nhất; các mục 1–8 bên dưới là bản giao cũ và có chỗ đã lỗi thời.
+
+### Đang ở bước nào
+
+- Nhóm A (bug chặn): **A1, A2, A3 xong**. A4 (queue) mới đổi config, **chưa verify được vì DB remote**.
+- Việc tiếp theo ngay khi có DB: verify A4 (`queue:work` + `tenant-pool:replenish`) → B1 (store selector ≥2 store) → B2 (pool đủ 10).
+- Sau đó: C1 (dọn `storage/query-probe.php`), C2 (cập nhật handoff), D2 (bỏ hardcode API URL).
+
+### Đã làm trong phiên
+
+1. **A3 — autosave Puck 422: ĐÃ SỬA.**
+   - `app/Http/Requests/Tenant/SaveSitePageDraftRequest.php`: allowlist `data` cho `content,root,zones`; block/root chấp nhận `readOnly` (array|boolean); `data.content` và `props` dùng `present` thay `required` (mảng rỗng hợp lệ); thêm rule cho block trong `zones`.
+   - `app/Services/Tenant/SitePageService.php`: thêm `assertBlocks()` áp cho `content` và từng zone → allowlist `type` vẫn giữ.
+   - Test +3 trong `tests/Feature/SitePageApiTest.php`: payload Puck đầy đủ (`readOnly` + `zones`), trang rỗng, block lạ trong zone.
+2. **A2 (hỗ trợ backend)**: `TenantAdminProductController@index` thêm filter `category_slug` (mirror public) + test trong `CatalogApiTest`.
+3. **A4 — queue: đã đổi config, chưa verify.**
+   - `.env`: `QUEUE_CONNECTION=file` → `database`; `config:clear` xong, `config('queue.default') = database`.
+   - **Blocker**: PostgreSQL `<db-host>:5432` từ chối IP hiện tại (`pg_hba.conf` no entry, host `<client-ip>`/`.212`). Local `127.0.0.1:5432` có Postgres nhưng không có user `datn_app`.
+4. Ghi chú môi trường: frontend từng thiếu `@puckeditor/core`, đã `npm install` (66 package); `package.json`/lock không đổi.
+
+### Kết quả test phiên này
+
+- Backend: **74 tests / 379 assertions pass**, Pint pass cho các file sửa.
+- Frontend: **26 tests pass** (thêm 7 test), `tsc --noEmit` pass, `next build` pass.
+
+### Trạng thái git (chưa commit)
+
+- HEAD `a781d4a` = `origin/main`.
+- Modified: `app/Http/Controllers/Api/Tenant/TenantAdminProductController.php`, `app/Http/Requests/Tenant/SaveSitePageDraftRequest.php`, `app/Services/Tenant/SitePageService.php`, `tests/Feature/CatalogApiTest.php`, `tests/Feature/SitePageApiTest.php`.
+- Untracked: `storage/query-probe.php` (script debug cũ, nên xóa/ignore).
+
+### Lệnh cần chạy ngay khi DB truy cập lại
+
+```bash
+cd backend
+php artisan queue:work --stop-when-empty     # phải connect DB được
+php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
+```
+
 ## 0. Tóm tắt dự án & trạng thái tổng thể
 
 > `../context.md` nằm ở root workspace, **không thuộc Git repo nào** và không được publish. Mục này là bản tóm tắt đầy đủ để agent remote đọc được từ repo.
@@ -34,7 +75,7 @@ Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án n
 
 ### Trạng thái kiểm thử gần nhất
 
-- Backend: **70 tests / 364 assertions** pass (`php artisan test`, SQLite).
+- Backend: **74 tests / 379 assertions** pass (`php artisan test`, SQLite) — cập nhật 2026-11-18.
 - Frontend: Vitest **19 tests**, `tsc --noEmit` pass, `next build` pass.
 - Playwright mock: **5 pass / 2 skip**; real-backend E2E pass.
 - PostgreSQL thật: `site-pages:verify-isolation` PASS; tenant `lshop` có 6 site page; pool có **3 tenant available**.
@@ -42,8 +83,8 @@ Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án n
 
 ### Việc còn mở (tóm tắt)
 
-- Autosave Puck draft có lúc 422 (nghi request rule `array:type,props,id` chặt hơn payload Puck).
-- Frontend ProductGrid/CategoryGrid vẫn gọi public API trên root → 404; media picker gọi `/media` thay vì `/admin/media`.
+- ~~Autosave Puck draft có lúc 422~~ → **đã sửa 2026-11-18** (xem nhật ký đầu file).
+- ~~Frontend ProductGrid/CategoryGrid gọi public API trên root; media picker gọi `/media`~~ → **đã sửa 2026-11-18** phía frontend.
 - Chưa có UI đủ để test store selector thật vì `lshop` chỉ có 1 store.
 - Off-peak pool đủ 10 chưa chạy thật; mới test unit/threshold.
 - Production còn cần DNS/TLS wildcard, cấu hình API URL, Redis/cache dùng chung cho worker.
@@ -51,9 +92,9 @@ Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án n
 ## 1. Git
 
 - Branch: `main`
-- HEAD: `450fb81 docs: rewrite backend readme without change log`
+- HEAD: `a781d4a chore: update boost agent guidelines` (= `origin/main`)
 - Remote: đã push, `origin/main` = HEAD
-- Working tree: còn `M CLAUDE.md` (file generated, không commit, không push)
+- Working tree (2026-11-18): sửa A2/A3 (5 file) + untracked `storage/query-probe.php`, chưa commit
 - Repo này độc lập với `../frontend` (Git repo riêng)
 
 ## 2. Đã hoàn thành gần đây
@@ -96,9 +137,10 @@ Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án n
 ## 4. Môi trường local (không commit)
 
 - `backend/.env`:
-  - `QUEUE_CONNECTION=database` (đã sửa từ `file`; Laravel không có queue driver `file`, worker crash).
+  - `QUEUE_CONNECTION=database` (đã sửa từ `file` ngày 2026-11-18; Laravel không có queue driver `file`).
   - `CACHE_STORE=file`.
   - Tenancy host đang dùng default `localhost` / `platform.localhost`.
+  - DB remote `<db-host>:5432` đang chặn IP hiện tại (`pg_hba.conf`) → chưa chạy được queue/tenant pool thật.
 - Không còn token debug/test; các token tạm đã xóa.
 - Server đã dừng, port 8000 DOWN.
 
@@ -120,7 +162,7 @@ Kết quả gần nhất:
 
 ## 6. Lỗi còn mở
 
-### 6.1. Autosave draft trả 422 (ưu tiên)
+### 6.1. Autosave draft trả 422 — ✅ ĐÃ SỬA 2026-11-18 (giữ lại để tham khảo)
 
 - Endpoint: `PUT /api/admin/site-pages/{slug}/draft` (thấy trên `home`).
 - Nghi vấn: `app/Http/Requests/Tenant/SaveSitePageDraftRequest.php:23` dùng `array:type,props,id`, có thể chặt hơn payload Puck (`readOnly` hoặc key phụ ở block/root).
@@ -131,7 +173,7 @@ Kết quả gần nhất:
   3. Thêm test hồi quy: payload có `readOnly` vẫn lưu; component lạ vẫn 422.
 - Lưu ý: `published_title` xử lý riêng, không làm public title đổi trước publish.
 
-### 6.2. Preview catalog/media của Puck admin
+### 6.2. Preview catalog/media của Puck admin — ✅ ĐÃ SỬA 2026-11-18 phía frontend
 
 - Frontend đang gọi public API trên root (`/api/products`, `/api/categories`) và `/api/media` → 404.
 - Backend đã có endpoint admin tương ứng (`/api/admin/products`, `/api/admin/categories`, `/api/admin/media`); phía frontend cần đổi endpoint hoặc thêm prop mode cho editor.
@@ -154,9 +196,10 @@ curl -H "Host: localhost" http://127.0.0.1:8000/api/tenant-info        # 404
 curl -H "Host: lshop.localhost" http://127.0.0.1:8000/api/tenant-info  # 200
 ```
 
-## 8. Ưu tiên phiên sau
+## 8. Ưu tiên phiên sau (cập nhật 2026-11-18)
 
-1. Sửa 422 autosave (mục 6.1) + test hồi quy.
-2. Kiểm tra lại admin editor sau khi frontend sửa catalog/media endpoint.
-3. Nếu cần test store selector thật: user phải có ≥2 store; hiện `lshop` chỉ có 1.
-4. Nếu muốn test pool đủ 10: chạy trong 01:00–05:00 `Asia/Ho_Chi_Minh` hoặc tạm đổi khung off-peak.
+1. Mở lại DB (whitelist IP hoặc SSH tunnel) → verify A4: `queue:work` + `tenant-pool:replenish`.
+2. Verify admin editor thật (catalog/media/autosave đã sửa) trên root host.
+3. Test store selector thật: cần user có ≥2 store; hiện `lshop` chỉ có 1.
+4. Test pool đủ 10 trong off-peak hoặc tạm đổi khung.
+5. Dọn `storage/query-probe.php`, cập nhật handoff (C1/C2).
