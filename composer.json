@@ -12,6 +12,7 @@
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.3",
         "laravel/tinker": "^3.0",
+        "league/flysystem-aws-s3-v3": "^3.35",
         "predis/predis": "*",
         "saade/filament-laravel-log": "^3.3",
         "stancl/tenancy": "^3.10"
