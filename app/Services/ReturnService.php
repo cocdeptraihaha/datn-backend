@@ -2,12 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\Location;
 use App\Models\Order;
 use App\Models\OrderReturn;
-use App\Models\Location;
 use Exception;
 use Illuminate\Support\Facades\DB;
-use App\Services\InventoryService;
 
 class ReturnService
 {
@@ -18,9 +17,9 @@ class ReturnService
         $this->inventoryService = $inventoryService;
     }
 
-    public function processReturn(int $orderId, string $reason, string $status = 'pending')
+    public function processReturn(int $orderId, string $reason, string $status = 'pending', array $imageMediaIds = [])
     {
-        return DB::transaction(function () use ($orderId, $reason, $status) {
+        return DB::transaction(function () use ($orderId, $reason, $status, $imageMediaIds) {
             $order = Order::with('items')->findOrFail($orderId);
 
             // Create return record
@@ -28,6 +27,7 @@ class ReturnService
                 'order_id' => $orderId,
                 'reason' => $reason,
                 'status' => $status,
+                'image_media_ids' => $imageMediaIds === [] ? null : array_values($imageMediaIds),
             ]);
 
             // Update order fulfillment status
@@ -51,7 +51,7 @@ class ReturnService
             $orderReturn = OrderReturn::findOrFail($returnId);
 
             if ($orderReturn->status === 'restocked') {
-                throw new Exception("Return is already restocked.");
+                throw new Exception('Return is already restocked.');
             }
 
             $order = Order::with('items')->findOrFail($orderReturn->order_id);
