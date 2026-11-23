@@ -90,7 +90,11 @@ Route::middleware('tenant.permission:orders.view')->group(function () {
 Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
 
 Route::get('/media', [TenantMediaController::class, 'index'])->middleware('tenant.permission:media.view');
-Route::post('/media', [TenantMediaController::class, 'store'])->middleware('tenant.permission:media.upload');
+Route::middleware('tenant.permission:media.upload')->group(function () {
+    Route::post('/media', [TenantMediaController::class, 'store']);
+    Route::put('/media/{media}', [TenantMediaController::class, 'update']);
+    Route::delete('/media/{media}', [TenantMediaController::class, 'destroy']);
+});
 
 Route::middleware('tenant.permission:locations.view')->group(function () {
     Route::get('/locations', [LocationController::class, 'index']);
