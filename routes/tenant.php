@@ -46,26 +46,29 @@ Route::middleware([
     Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
     Route::get('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
 
-    // Customer Authentication APIs
+    // Customer Authentication APIs (central identity, tenant-scoped session)
     Route::prefix('customer')->group(function () {
         Route::post('/register', [CustomerAuthController::class, 'register']);
         Route::post('/login', [CustomerAuthController::class, 'login']);
     });
 
     // Customer Account Portal APIs
-    Route::middleware('auth:sanctum')->prefix('customer')->group(function () {
-        Route::get('/me', [CustomerAuthController::class, 'me']);
-        Route::post('/logout', [CustomerAuthController::class, 'logout']);
+    Route::middleware(['auth:sanctum', 'token.actor:customer', 'customer.auth'])
+        ->prefix('customer')
+        ->group(function () {
+            Route::get('/me', [CustomerAuthController::class, 'me']);
+            Route::post('/logout', [CustomerAuthController::class, 'logout']);
+            Route::post('/logout-all', [CustomerAuthController::class, 'logoutAll']);
 
-        Route::get('/orders', [CustomerAccountController::class, 'orders']);
-        Route::get('/orders/{orderNumber}', [CustomerAccountController::class, 'showOrder']);
+            Route::get('/orders', [CustomerAccountController::class, 'orders']);
+            Route::get('/orders/{orderNumber}', [CustomerAccountController::class, 'showOrder']);
 
-        Route::get('/addresses', [CustomerAccountController::class, 'addresses']);
-        Route::put('/addresses', [CustomerAccountController::class, 'updateAddresses']);
+            Route::get('/addresses', [CustomerAccountController::class, 'addresses']);
+            Route::put('/addresses', [CustomerAccountController::class, 'updateAddresses']);
 
-        Route::put('/profile', [CustomerAccountController::class, 'updateProfile']);
-        Route::put('/password', [CustomerAccountController::class, 'updatePassword']);
+            Route::put('/profile', [CustomerAccountController::class, 'updateProfile']);
+            Route::put('/password', [CustomerAccountController::class, 'updatePassword']);
 
-        Route::post('/products/{identifier}/reviews', [TenantReviewController::class, 'store']);
-    });
+            Route::post('/products/{identifier}/reviews', [TenantReviewController::class, 'store']);
+        });
 });
