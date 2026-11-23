@@ -21,7 +21,7 @@ Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án n
 2. **A2 (hỗ trợ backend)**: `TenantAdminProductController@index` thêm filter `category_slug` (mirror public) + test trong `CatalogApiTest`.
 3. **A4 — queue: đã đổi config, chưa verify.**
    - `.env`: `QUEUE_CONNECTION=file` → `database`; `config:clear` xong, `config('queue.default') = database`.
-   - **Blocker**: PostgreSQL `<db-host>:5432` từ chối IP hiện tại (`pg_hba.conf` no entry, host `<client-ip>`/`.212`). Local `127.0.0.1:5432` có Postgres nhưng không có user `datn_app`.
+   - **Blocker**: PostgreSQL `<db-host>:5432` từ chối IP hiện tại (`pg_hba.conf` no entry). Local `127.0.0.1:5432` có Postgres nhưng không có user `datn_app`.
 4. Ghi chú môi trường: frontend từng thiếu `@puckeditor/core`, đã `npm install` (66 package); `package.json`/lock không đổi.
 
 ### Kết quả test phiên này
