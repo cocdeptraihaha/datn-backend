@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ReviewImage;
 use App\Models\SitePage;
+use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -163,6 +164,8 @@ class TenantMediaController extends Controller
             'sort_order' => $validated['sort_order'] ?? 0,
         ]);
 
+        StorefrontCache::invalidate();
+
         return response()->json([
             'message' => 'Gán ảnh cho sản phẩm thành công',
             'product_image' => $image->load('media'),
@@ -186,6 +189,8 @@ class TenantMediaController extends Controller
             $image->update($validated);
         });
 
+        StorefrontCache::invalidate();
+
         return response()->json([
             'message' => 'Cập nhật ảnh sản phẩm thành công',
             'product_image' => $image->fresh('media'),
@@ -205,6 +210,8 @@ class TenantMediaController extends Controller
                 ->first()
                 ?->update(['is_thumbnail' => true]);
         }
+
+        StorefrontCache::invalidate();
 
         return response()->json(['message' => 'Đã xóa ảnh sản phẩm']);
     }

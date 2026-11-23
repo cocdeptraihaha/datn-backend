@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Tenant;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -13,7 +14,7 @@ class TenantProductController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $cacheKey = 'tenant_' . tenant('id') . '_products_index_' . md5(json_encode($request->all()));
+        $cacheKey = StorefrontCache::indexKey(md5(json_encode($request->all())));
 
         $products = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($request) {
             $query = Product::query()
@@ -68,7 +69,7 @@ class TenantProductController extends Controller
 
     public function show(string $identifier): JsonResponse
     {
-        $cacheKey = 'tenant_' . tenant('id') . '_product_' . $identifier;
+        $cacheKey = StorefrontCache::productKey($identifier);
 
         $product = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($identifier) {
             return Product::query()

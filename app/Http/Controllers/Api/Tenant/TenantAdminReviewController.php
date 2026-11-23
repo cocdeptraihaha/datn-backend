@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Models\Review;
+use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 class TenantAdminReviewController extends Controller
 {
@@ -34,7 +34,7 @@ class TenantAdminReviewController extends Controller
         $review->update(['status' => $request->status]);
 
         // Clear product cache
-        Cache::forget('tenant_'.tenant('id').'_product_'.$review->product_id);
+        StorefrontCache::invalidate();
 
         return response()->json([
             'message' => 'Review status updated successfully',

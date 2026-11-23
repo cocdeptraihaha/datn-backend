@@ -5,9 +5,9 @@ namespace App\Http\Controllers\Api\Tenant;
 use App\Http\Controllers\Controller;
 use App\Models\Media;
 use App\Models\Product;
+use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -82,8 +82,7 @@ class TenantReviewController extends Controller
         }
 
         // Clear product cache
-        Cache::forget('tenant_'.tenant('id').'_product_'.$product->id);
-        Cache::forget('tenant_'.tenant('id').'_product_'.$product->slug);
+        StorefrontCache::invalidate();
 
         return response()->json([
             'message' => 'Review submitted successfully and is pending approval.',

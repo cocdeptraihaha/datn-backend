@@ -112,6 +112,88 @@ class CatalogApiTest extends TenantApiTestCase
             ->assertJsonPath('data.0.name', 'Điện thoại mẫu');
     }
 
+    public function test_admin_update_persists_variant_prices_and_refreshes_storefront_cache(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $product = $this->postJson($this->adminUrl('admin/products'), [
+            'name' => 'Áo phông nam',
+            'base_price' => 0,
+            'variants' => [
+                ['sku' => 'AO-PHO-DEF', 'price' => 0, 'stock_quantity' => 99],
+            ],
+        ])->assertCreated()->json('product');
+
+        // Prime the public storefront cache with the old price.
+        $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
+            ->assertOk()
+            ->assertJsonPath('product.variants.0.price', '0.00');
+
+        $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
+            'name' => 'Áo phông nam',
+            'base_price' => 100000,
+            'variants' => [
+                [
+                    'id' => $product['variants'][0]['id'],
+                    'sku' => 'AO-PHO-DEF',
+                    'price' => 100000,
+                    'stock_quantity' => 99,
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('product.base_price', '100000.00')
+            ->assertJsonPath('product.variants.0.price', '100000.00');
+
+        // The cached storefront response must be invalidated right away.
+        $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
+            ->assertOk()
+            ->assertJsonPath('product.variants.0.price', '100000.00');
+    }
+
+    public function test_simple_product_default_variant_follows_base_price_without_losing_stock(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $product = $this->postJson($this->adminUrl('admin/products'), [
+            'name' => 'Áo phông nam',
+            'base_price' => 0,
+            'variants' => [
+                ['sku' => 'AO-PHO-DEF', 'price' => 0, 'stock_quantity' => 42],
+            ],
+        ])->assertCreated()->json('product');
+
+        // API clients without a variants payload: sync the "-DEF" variant price.
+        $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
+            'base_price' => 150000,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('product_variants', [
+            'id' => $product['variants'][0]['id'],
+            'price' => 150000,
+            'stock_quantity' => 42,
+        ]);
+
+        // The edit form sends one variant without an id for simple products:
+        // only the price is synced, the generated SKU and stock are preserved.
+        $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
+            'base_price' => 200000,
+            'variants' => [
+                ['sku' => 'AO-PHO-DEF', 'price' => 200000, 'stock_quantity' => 100],
+            ],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('product_variants', [
+            'id' => $product['variants'][0]['id'],
+            'sku' => 'AO-PHO-DEF',
+            'price' => 200000,
+            'stock_quantity' => 42,
+        ]);
+
+        $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
+            ->assertOk()
+            ->assertJsonPath('product.variants.0.price', '200000.00');
+    }
+
     public function test_staff_can_read_catalog_but_cannot_delete_categories(): void
     {
         [, , $domain] = $this->actingAsTenantRole('staff');
