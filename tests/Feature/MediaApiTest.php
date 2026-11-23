@@ -60,6 +60,28 @@ class MediaApiTest extends TenantApiTestCase
             ->assertJsonPath('total', 2);
     }
 
+    public function test_media_can_be_assigned_as_a_product_thumbnail(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $media = $this->upload();
+        $product = Product::create(['name' => 'Áo', 'slug' => 'ao', 'base_price' => 1000]);
+
+        $this->postJson($this->adminUrl('admin/products/'.$product->id.'/images'), [
+            'media_id' => $media->id,
+            'is_thumbnail' => true,
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('product_images', [
+            'product_id' => $product->id,
+            'media_id' => $media->id,
+            'is_thumbnail' => true,
+        ]);
+
+        $this->getJson($this->adminUrl('admin/products/'.$product->id))
+            ->assertOk()
+            ->assertJsonPath('thumbnail.media.url', $media->url);
+    }
+
     public function test_admin_can_update_and_delete_media(): void
     {
         $this->actingAsTenantRole('owner');
