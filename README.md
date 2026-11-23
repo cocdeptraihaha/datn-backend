@@ -212,7 +212,16 @@ php artisan test
 composer test
 ```
 
-- Test dùng SQLite trên máy local; không chứng minh đầy đủ PostgreSQL schema/search_path.
+- Test mặc định dùng SQLite trên máy local; không chứng minh đầy đủ PostgreSQL schema/search_path.
+- Chạy full suite trên PostgreSQL bằng **schema riêng** (không dùng bảng thật; `RefreshDatabase` chỉ wipe schema hiện tại):
+  ```bash
+  DB_CONNECTION=pgsql DB_SCHEMA=<test-schema> TENANCY_TEMPLATE_CONNECTION=pgsql \
+  DB_HOST=<db-host> DB_PORT=<db-port> DB_DATABASE=<db-name> \
+  DB_USERNAME=<db-user> DB_PASSWORD=<db-password> \
+  PGCONNECT_TIMEOUT=5 PGOPTIONS='-c statement_timeout=10000 -c lock_timeout=5000' \
+  php artisan test
+  ```
+  Cần tạo schema trước (`CREATE SCHEMA <test-schema>`); biến shell ghi đè `phpunit.xml` và `.env.testing`. Probe `select current_schema()` đã xác nhận driver `pgsql` + đúng schema, `public` không bị đụng.
 - Kiểm tra cách ly `site_pages` trên PostgreSQL thật:
   ```bash
   php artisan site-pages:verify-isolation
