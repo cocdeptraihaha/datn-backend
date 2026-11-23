@@ -6,15 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Models\Media;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Models\SitePage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class TenantMediaController extends Controller
 {
     public function index(): JsonResponse
     {
         $media = Media::latest()->paginate(20);
+
         return response()->json($media);
     }
 
@@ -25,15 +28,24 @@ class TenantMediaController extends Controller
             'alt_text' => 'nullable|string|max:255',
         ]);
 
+        // Fall back to the local disk when R2 is not configured (tests/local dev).
+        $disk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';
         $file = $request->file('file');
-        $path = $file->store('media', 'public');
-        $url = Storage::disk('public')->url($path);
+        $path = $file->storePubliclyAs(
+            'tenants/'.(tenant('id') ?? 'central').'/media/'.now()->format('Y/m'),
+            Str::uuid().'.'.($file->guessExtension() ?: 'bin'),
+            ['disk' => $disk],
+        );
+
+        if ($path === false) {
+            return response()->json(['message' => 'Không lưu được tệp tin.'], 500);
+        }
 
         $media = Media::create([
-            'disk' => 'public',
+            'disk' => $disk,
             'path' => $path,
-            'url' => $url,
-            'mime_type' => $file->getClientMimeType() ?: 'application/octet-stream',
+            'url' => Storage::disk($disk)->url($path),
+            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
             'size_bytes' => $file->getSize(),
             'alt_text' => $validated['alt_text'] ?? null,
         ]);
@@ -42,6 +54,60 @@ class TenantMediaController extends Controller
             'message' => 'Tải lên media thành công',
             'media' => $media,
         ], 201);
+    }
+
+    public function update(Request $request, Media $media): JsonResponse
+    {
+        $validated = $request->validate([
+            'alt_text' => ['sometimes', 'nullable', 'string', 'max:255'],
+        ]);
+
+        $media->update($validated);
+
+        return response()->json([
+            'message' => 'Cập nhật media thành công',
+            'media' => $media,
+        ]);
+    }
+
+    public function destroy(Media $media): JsonResponse
+    {
+        if ($media->productImages()->exists()) {
+            return response()->json(['message' => 'Ảnh đang được dùng cho sản phẩm, không thể xóa.'], 422);
+        }
+
+        $usedInPages = SitePage::query()
+            ->get(['draft_data', 'published_data'])
+            ->contains(fn (SitePage $page) => $this->payloadHasMediaId($page->draft_data, $media->id)
+                || $this->payloadHasMediaId($page->published_data, $media->id));
+
+        if ($usedInPages) {
+            return response()->json(['message' => 'Ảnh đang được dùng trên trang nội dung, không thể xóa.'], 422);
+        }
+
+        Storage::disk($media->disk)->delete($media->path);
+        $media->delete();
+
+        return response()->json(['message' => 'Đã xóa media']);
+    }
+
+    private function payloadHasMediaId(mixed $payload, int $mediaId): bool
+    {
+        if (! is_array($payload)) {
+            return false;
+        }
+
+        foreach ($payload as $key => $value) {
+            if ($key === 'mediaId' && (int) $value === $mediaId) {
+                return true;
+            }
+
+            if ($this->payloadHasMediaId($value, $mediaId)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function assignToProduct(Request $request, int $productId): JsonResponse
@@ -55,7 +121,7 @@ class TenantMediaController extends Controller
 
         $product = Product::findOrFail($productId);
 
-        if (!empty($validated['is_thumbnail'])) {
+        if (! empty($validated['is_thumbnail'])) {
             ProductImage::where('product_id', $productId)->update(['is_thumbnail' => false]);
         }
 
