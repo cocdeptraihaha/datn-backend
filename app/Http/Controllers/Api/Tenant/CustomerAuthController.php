@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Mail\CustomerResetPasswordMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 
 class CustomerAuthController extends Controller
@@ -70,6 +73,52 @@ class CustomerAuthController extends Controller
         return response()->json(['message' => 'Đã đăng xuất khỏi tất cả cửa hàng.']);
     }
 
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $request->validate(['email' => 'required|email']);
+
+        Password::broker('customer_accounts')->sendResetLink(
+            $request->only('email'),
+            function (CustomerAccount $account, string $token) use ($request) {
+                $url = $this->storefrontUrl($request, '/account/reset-password').'?'.http_build_query([
+                    'token' => $token,
+                    'email' => $account->email,
+                ]);
+
+                Mail::to($account->email)->queue(new CustomerResetPasswordMail($url, $account->email));
+            },
+        );
+
+        return response()->json([
+            'message' => 'Nếu email tồn tại, liên kết đặt lại mật khẩu đã được gửi.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => 'required|string',
+            'email' => 'required|email',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $status = Password::broker('customer_accounts')->reset(
+            $validated,
+            function (CustomerAccount $account, string $password) {
+                $account->forceFill(['password' => Hash::make($password)])->save();
+                $account->tokens()->delete();
+            },
+        );
+
+        if ($status === Password::PASSWORD_RESET) {
+            return response()->json(['message' => 'Đặt lại mật khẩu thành công.']);
+        }
+
+        throw ValidationException::withMessages([
+            'email' => ['Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'],
+        ]);
+    }
+
     /**
      * Each tenant keeps its own customer profile row; the central account owns identity.
      * Existing unlinked customer rows are intentionally not claimed by email (account takeover risk).
@@ -99,5 +148,17 @@ class CustomerAuthController extends Controller
             'customer' => $customer,
             'token' => $token,
         ];
+    }
+
+    /**
+     * Reset links must point at the storefront host the request came from, not the API host.
+     */
+    private function storefrontUrl(Request $request, string $path): string
+    {
+        $port = (string) config('app.frontend_port');
+
+        return $request->getScheme().'://'.$request->getHost()
+            .($port !== '' ? ':'.$port : '')
+            .$path;
     }
 }
