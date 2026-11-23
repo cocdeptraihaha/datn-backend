@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
+use App\Services\Subscription\SubscriptionService;
 use App\Services\Tenant\TenantPoolService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -114,15 +115,29 @@ class AuthController extends Controller
         ]);
     }
 
-    public function createStore(Request $request, TenantPoolService $poolService): JsonResponse
-    {
+    public function createStore(
+        Request $request,
+        TenantPoolService $poolService,
+        SubscriptionService $subscriptions,
+    ): JsonResponse {
+        $user = $request->user();
+
+        // Tài khoản phải có gói cước (dùng thử hoặc trả phí) trước khi tạo
+        // cửa hàng. UI chặn trước bằng trang subscription, đây là lớp bảo vệ
+        // phía server.
+        if (! $subscriptions->hasAccess($user)) {
+            return response()->json([
+                'message' => 'Bạn cần đăng ký gói cước trước khi tạo cửa hàng.',
+                'code' => 'subscription_required',
+            ], 402);
+        }
+
         $validated = $request->validate([
             'store_id' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
             'domain' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
             'store_name' => ['nullable', 'string', 'max:180'],
         ]);
 
-        $user = $request->user();
         $slug = $validated['domain'];
         $storeName = $validated['store_name'] ?? $validated['store_id'];
 
@@ -130,6 +145,10 @@ class AuthController extends Controller
         // when the pool is empty.
         $store = $poolService->claim($user, $slug, $storeName)
             ?? $poolService->createFresh($user, $slug, $storeName);
+
+        // Gói cước của tài khoản được gắn với cửa hàng đầu tiên để hoá đơn và
+        // superadmin nhìn thấy đúng tenant.
+        $subscriptions->attachTenant($user, $store);
 
         $fullDomain = $poolService->fullDomain($slug);
 

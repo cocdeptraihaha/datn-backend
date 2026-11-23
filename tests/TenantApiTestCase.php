@@ -2,6 +2,8 @@
 
 namespace Tests;
 
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
@@ -42,6 +44,32 @@ abstract class TenantApiTestCase extends TestCase
         $this->withHeader('X-Tenant-Id', $tenant->id);
 
         return [$tenant, $user, $domain];
+    }
+
+    /**
+     * Tạo gói cước đang hoạt động cho tài khoản để vượt qua cổng yêu cầu
+     * subscription khi tạo cửa hàng.
+     */
+    protected function giveActiveSubscription(User $user): Subscription
+    {
+        $plan = Plan::query()->firstOrCreate(
+            ['slug' => 'test-starter'],
+            [
+                'name' => 'Test Starter',
+                'price' => 1.00,
+                'interval' => 'month',
+                'features' => [],
+                'is_active' => true,
+            ],
+        );
+
+        return Subscription::create([
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'starts_at' => now(),
+            'ends_at' => now()->addMonth(),
+        ]);
     }
 
     protected function tenantUrl(string $domain, string $path): string

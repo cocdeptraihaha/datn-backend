@@ -115,6 +115,15 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 - Seed 1 sản phẩm mẫu + 6 trang Puck cho tenant mới.
 - DB thật `lshop`: pool hiện có **3 tenant available**, không có tenant test rác.
 
+### Subscription (gói cước tài khoản)
+
+- `subscriptions` gắn với `user_id`; `tenant_id` nullable và được gắn khi tạo cửa hàng đầu tiên (một bản ghi/tài khoản, tái sử dụng cho dùng thử/đăng ký/gia hạn).
+- `SubscriptionService`: dùng thử `config('subscription.trial_days')` (mặc định 7 ngày). Hết dùng thử và đã có cửa hàng thì tự chuyển sang gói trả phí; gói trả phí tự gia hạn theo tháng và sinh `PlatformInvoice` mô phỏng (chưa tích hợp cổng thanh toán thật).
+- API (root host, Sanctum): `GET /api/subscription`, `GET /api/subscription/plans`, `POST /api/subscription/trial`, `POST /api/subscription/subscribe`.
+- `POST /api/auth/stores` trả `402` với `code=subscription_required` khi tài khoản chưa có gói còn hiệu lực.
+- `subscriptions:process` scheduled hằng ngày để chốt dùng thử/gia hạn.
+- Gói mặc định: `PlanSeeder` tạo `starter` $1/tháng.
+
 ### Tách host
 
 - Root `localhost`: merchant auth + `/api/admin/*` + store creation.

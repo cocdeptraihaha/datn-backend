@@ -11,3 +11,9 @@ Artisan::command('inspire', function () {
 Schedule::command('tenant-pool:replenish')
     ->everyMinute()
     ->withoutOverlapping();
+
+// Dùng thử hết hạn thì chuyển sang trả phí; gói trả phí đến kỳ thì gia hạn
+// và ghi nhận hoá đơn mô phỏng.
+Schedule::command('subscriptions:process')
+    ->dailyAt('01:00')
+    ->withoutOverlapping();

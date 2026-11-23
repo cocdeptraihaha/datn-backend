@@ -51,6 +51,15 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(UserTenant::class);
     }
 
+    /**
+     * Gói cước của tài khoản. Mỗi tài khoản dùng một bản ghi và được tái sử
+     * dụng khi dùng thử, đăng ký hoặc gia hạn.
+     */
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(Subscription::class);
+    }
+
     public function tenants(): BelongsToMany
     {
         return $this->belongsToMany(Tenant::class, 'user_tenants', 'user_id', 'tenant_id')

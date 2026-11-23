@@ -21,6 +21,7 @@ Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện
 
 - Admin merchant chỉ chạy trên root host. Tenant được chọn bằng header `X-Tenant-Id` nếu có; nếu không, backend dùng membership đầu tiên của user.
 - `GET /api/admin/access-context` trả role, permissions, store hiện tại và danh sách `stores` cho UI chọn cửa hàng.
+- Tài khoản cần gói cước còn hiệu lực để tạo cửa hàng: `/api/subscription/*` (dùng thử 7 ngày hoặc $1/tháng); thiếu gói trả `402` kèm `code=subscription_required`.
 - Sai host trả `404`; thiếu quyền trả `403`; chưa đăng nhập trả `401`.
 
 ## Yêu cầu

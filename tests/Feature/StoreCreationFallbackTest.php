@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\SitePage;
+use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -72,6 +74,22 @@ class StoreCreationFallbackTest extends TestCase
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
+
+        $plan = Plan::create([
+            'name' => 'Test Starter',
+            'slug' => 'test-starter',
+            'price' => 1.00,
+            'interval' => 'month',
+            'is_active' => true,
+        ]);
+
+        Subscription::create([
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'starts_at' => now(),
+            'ends_at' => now()->addMonth(),
+        ]);
 
         $this->postJson('/api/auth/stores', [
             'store_id' => 'fallback-shop',

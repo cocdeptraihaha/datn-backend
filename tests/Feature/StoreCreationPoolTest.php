@@ -16,6 +16,7 @@ class StoreCreationPoolTest extends TenantApiTestCase
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
+        $this->giveActiveSubscription($user);
         $tenant = $this->poolTenant('samplepool001');
 
         $this->postJson('/api/auth/stores', [
@@ -48,6 +49,7 @@ class StoreCreationPoolTest extends TenantApiTestCase
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
+        $this->giveActiveSubscription($user);
         $tenant = $this->poolTenant('samplepool002');
 
         $existing = Tenant::withoutEvents(fn () => Tenant::create(['id' => 'existing-store', 'status' => 'active']));

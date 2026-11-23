@@ -15,6 +15,8 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        $this->call(PlanSeeder::class);
+
         // Default SuperAdmin user for Filament Panel
         User::updateOrCreate(
             ['email' => 'admin@admin.com'],

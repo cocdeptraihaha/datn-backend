@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CustomerSsoController;
+use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminTenantController;
@@ -33,6 +34,16 @@ Route::middleware('throttle:api')->group(function () {
             Route::post('/stores', [AuthController::class, 'createStore']);
         });
     });
+
+    // Merchant subscription: account-level plan required before creating a store.
+    Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])
+        ->prefix('subscription')
+        ->group(function () {
+            Route::get('/', [SubscriptionController::class, 'show']);
+            Route::get('/plans', [SubscriptionController::class, 'plans']);
+            Route::post('/trial', [SubscriptionController::class, 'trial']);
+            Route::post('/subscribe', [SubscriptionController::class, 'subscribe']);
+        });
 
     // Customer SSO on the root host: central identity only, tenant sessions are exchanged there.
     Route::middleware('host.scope:admin')->prefix('customer/sso')->group(function () {
