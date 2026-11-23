@@ -21,12 +21,12 @@ Route::middleware('throttle:api')->group(function () {
             Route::post('/register', [AuthController::class, 'register']);
         });
 
-        Route::middleware(['auth:sanctum', 'host.scope:auth'])->group(function () {
+        Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:auth'])->group(function () {
             Route::get('/me', [AuthController::class, 'me']);
             Route::post('/logout', [AuthController::class, 'logout']);
         });
 
-        Route::middleware(['auth:sanctum', 'host.scope:admin'])->group(function () {
+        Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])->group(function () {
             Route::post('/stores', [AuthController::class, 'createStore']);
         });
     });
@@ -35,12 +35,13 @@ Route::middleware('throttle:api')->group(function () {
     Route::middleware([
         'host.scope:admin',
         'auth:sanctum',
+        'token.actor:merchant',
         InitializeTenancyForAdmin::class,
         'tenant.role:owner,admin,staff',
     ])->prefix('admin')->group(base_path('routes/admin.php'));
 
     // Super Admin APIs
-    Route::middleware(['host.scope:platform', 'auth:sanctum', 'superadmin'])->prefix('superadmin')->group(function () {
+    Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant', 'superadmin'])->prefix('superadmin')->group(function () {
         Route::get('/dashboard', [SuperAdminDashboardController::class, 'index']);
 
         // Tenant management
