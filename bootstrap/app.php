@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'superadmin' => \App\Http\Middleware\EnsureIsSuperAdmin::class,
             'idempotency' => \App\Http\Middleware\IdempotencyMiddleware::class,
             'host.scope' => \App\Http\Middleware\EnsureHostScope::class,
+            'customer.auth' => \App\Http\Middleware\AuthenticateCustomer::class,
+            'token.actor' => \App\Http\Middleware\RestrictTokenActor::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
