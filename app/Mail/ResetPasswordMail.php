@@ -35,7 +35,7 @@ class ResetPasswordMail extends Mailable implements ShouldQueue
 
         return new Content(
             view: 'mail.reset-password',
-            with: ['url' => $url],
+            with: ['url' => $url, 'email' => $this->email],
         );
     }
 }
