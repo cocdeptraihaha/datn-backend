@@ -29,6 +29,7 @@ class SuperadminPanelProvider extends PanelProvider
             ->path('superadmin')
             ->domain(config('tenancy.platform_domain'))
             ->login()
+            ->passwordReset()
             ->colors([
                 'primary' => Color::Amber,
             ])
