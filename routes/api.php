@@ -15,6 +15,8 @@ Route::middleware('throttle:api')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::middleware('host.scope:auth')->group(function () {
             Route::post('/login', [AuthController::class, 'login']);
+            Route::post('/password/forgot', [AuthController::class, 'forgotPassword']);
+            Route::post('/password/reset', [AuthController::class, 'resetPassword']);
         });
 
         Route::middleware('host.scope:admin')->group(function () {
