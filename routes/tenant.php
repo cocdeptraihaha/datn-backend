@@ -52,6 +52,7 @@ Route::middleware([
         Route::post('/login', [CustomerAuthController::class, 'login']);
         Route::post('/password/forgot', [CustomerAuthController::class, 'forgotPassword']);
         Route::post('/password/reset', [CustomerAuthController::class, 'resetPassword']);
+        Route::post('/sso/exchange', [CustomerAuthController::class, 'ssoExchange']);
     });
 
     // Customer Account Portal APIs
