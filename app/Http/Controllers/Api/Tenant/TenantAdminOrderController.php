@@ -19,9 +19,9 @@ class TenantAdminOrderController extends Controller
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
                 $q->where('order_number', 'ilike', "%{$search}%")
-                  ->orWhere('customer_name', 'ilike', "%{$search}%")
-                  ->orWhere('customer_phone', 'ilike', "%{$search}%")
-                  ->orWhere('customer_email', 'ilike', "%{$search}%");
+                    ->orWhere('customer_name', 'ilike', "%{$search}%")
+                    ->orWhere('customer_phone', 'ilike', "%{$search}%")
+                    ->orWhere('customer_email', 'ilike', "%{$search}%");
             });
         }
 
@@ -56,7 +56,7 @@ class TenantAdminOrderController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $order = Order::with(['items.variant.product.thumbnail.media', 'customer'])->findOrFail($id);
+        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns'])->findOrFail($id);
 
         return response()->json([
             'order' => $order,
