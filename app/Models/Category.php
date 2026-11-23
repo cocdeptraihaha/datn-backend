@@ -12,7 +12,13 @@ class Category extends Model
         'name',
         'slug',
         'parent_id',
+        'media_id',
     ];
+
+    public function media(): BelongsTo
+    {
+        return $this->belongsTo(Media::class);
+    }
 
     public function parent(): BelongsTo
     {
