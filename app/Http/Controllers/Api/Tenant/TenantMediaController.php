@@ -14,11 +14,21 @@ use Illuminate\Support\Str;
 
 class TenantMediaController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $media = Media::latest()->paginate(20);
+        $query = Media::query();
 
-        return response()->json($media);
+        if ($request->filled('search')) {
+            $search = '%'.mb_strtolower($request->string('search')->toString()).'%';
+            $query->where(function ($q) use ($search) {
+                $q->whereRaw('lower(alt_text) like ?', [$search])
+                    ->orWhereRaw('lower(path) like ?', [$search]);
+            });
+        }
+
+        $perPage = min(max($request->integer('per_page', 20), 1), 100);
+
+        return response()->json($query->latest()->paginate($perPage));
     }
 
     public function store(Request $request): JsonResponse
