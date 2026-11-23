@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Models\Media;
+use App\Models\OrderReturn;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Models\ReviewImage;
 use App\Models\SitePage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,6 +97,19 @@ class TenantMediaController extends Controller
 
         if ($usedInPages) {
             return response()->json(['message' => 'Ảnh đang được dùng trên trang nội dung, không thể xóa.'], 422);
+        }
+
+        if (ReviewImage::query()->where('media_id', $media->id)->exists()) {
+            return response()->json(['message' => 'Ảnh đang được dùng trong đánh giá, không thể xóa.'], 422);
+        }
+
+        $usedInReturns = OrderReturn::query()
+            ->whereNotNull('image_media_ids')
+            ->get()
+            ->contains(fn (OrderReturn $return) => in_array($media->id, $return->image_media_ids ?? [], true));
+
+        if ($usedInReturns) {
+            return response()->json(['message' => 'Ảnh đang được dùng trong đổi trả, không thể xóa.'], 422);
         }
 
         Storage::disk($media->disk)->delete($media->path);
