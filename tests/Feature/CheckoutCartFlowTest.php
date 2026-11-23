@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
@@ -10,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Mail;
 use Tests\TenantApiTestCase;
 
 class CheckoutCartFlowTest extends TenantApiTestCase
@@ -47,6 +49,7 @@ class CheckoutCartFlowTest extends TenantApiTestCase
 
     public function test_checkout_uses_current_variant_price_creates_order_deducts_stock_and_clears_cart(): void
     {
+        Mail::fake();
         [, , $domain] = $this->actingAsTenantRole('owner');
         $variant = $this->createVariant(price: 125, stock: 8);
         $cart = $this->createCart($variant, quantity: 2, sessionId: 'price-check-session');
@@ -70,6 +73,9 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         $this->assertDatabaseMissing('cart_items', ['cart_id' => $cart->id]);
         $this->assertSame(1, Order::count());
         $this->assertSame(1, OrderItem::count());
+        Mail::assertQueued(OrderConfirmationMail::class, function (OrderConfirmationMail $mail) use ($response) {
+            return $mail->order->order_number === $response->json('order.order_number');
+        });
     }
 
     public function test_insufficient_stock_checkout_leaves_no_order_or_stock_deduction(): void
