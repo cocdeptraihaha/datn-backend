@@ -15,6 +15,10 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    // Storefront/admin frontend used to build links inside emails (password reset).
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+    'frontend_port' => env('FRONTEND_PORT', '3000'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment
