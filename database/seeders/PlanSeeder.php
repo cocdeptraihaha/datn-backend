@@ -13,7 +13,7 @@ class PlanSeeder extends Seeder
             ['slug' => 'starter'],
             [
                 'name' => 'Starter',
-                'price' => 1.00,
+                'price' => 250000.00,
                 'interval' => 'month',
                 'limits' => [
                     'max_products' => null,

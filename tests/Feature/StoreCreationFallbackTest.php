@@ -78,7 +78,7 @@ class StoreCreationFallbackTest extends TestCase
         $plan = Plan::create([
             'name' => 'Test Starter',
             'slug' => 'test-starter',
-            'price' => 1.00,
+            'price' => 250000.00,
             'interval' => 'month',
             'is_active' => true,
         ]);

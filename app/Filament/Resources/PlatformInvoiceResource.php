@@ -66,7 +66,7 @@ class PlatformInvoiceResource extends Resource
                 Tables\Columns\TextColumn::make('plan.name')
                     ->sortable(),
                 Tables\Columns\TextColumn::make('amount')
-                    ->money('USD')
+                    ->money('VND')
                     ->sortable(),
                 Tables\Columns\BadgeColumn::make('status')
                     ->colors([

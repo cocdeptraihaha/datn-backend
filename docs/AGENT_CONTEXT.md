@@ -122,7 +122,7 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 - API (root host, Sanctum): `GET /api/subscription`, `GET /api/subscription/plans`, `POST /api/subscription/trial`, `POST /api/subscription/subscribe`.
 - `POST /api/auth/stores` trả `402` với `code=subscription_required` khi tài khoản chưa có gói còn hiệu lực.
 - `subscriptions:process` scheduled hằng ngày để chốt dùng thử/gia hạn.
-- Gói mặc định: `PlanSeeder` tạo `starter` $1/tháng.
+- Gói mặc định: `PlanSeeder` tạo `starter` 250.000 ₫/tháng (VND).
 
 ### Tách host
 

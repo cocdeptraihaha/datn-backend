@@ -56,7 +56,7 @@ abstract class TenantApiTestCase extends TestCase
             ['slug' => 'test-starter'],
             [
                 'name' => 'Test Starter',
-                'price' => 1.00,
+                'price' => 250000.00,
                 'interval' => 'month',
                 'features' => [],
                 'is_active' => true,

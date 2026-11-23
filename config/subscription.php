@@ -16,5 +16,5 @@ return [
     | Tiền tệ hiển thị ở UI. Plans không lưu cột currency nên toàn hệ thống
     | dùng chung đơn vị này.
     */
-    'currency' => env('SUBSCRIPTION_CURRENCY', 'USD'),
+    'currency' => env('SUBSCRIPTION_CURRENCY', 'VND'),
 ];

@@ -26,7 +26,7 @@ class SubscriptionFlowTest extends TestCase
         $this->plan = Plan::create([
             'name' => 'Starter',
             'slug' => 'starter',
-            'price' => 1.00,
+            'price' => 250000.00,
             'interval' => 'month',
             'features' => ['Không giới hạn sản phẩm'],
             'is_active' => true,
