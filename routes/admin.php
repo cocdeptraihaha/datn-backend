@@ -74,6 +74,8 @@ Route::middleware('tenant.permission:products.update')->group(function () {
     Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
     Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
     Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
+    Route::patch('/products/{id}/images/{imageId}', [TenantMediaController::class, 'updateProductImage']);
+    Route::delete('/products/{id}/images/{imageId}', [TenantMediaController::class, 'destroyProductImage']);
 });
 Route::middleware('tenant.permission:products.delete')->group(function () {
     Route::delete('/products/{product}', [TenantAdminProductController::class, 'destroy']);
