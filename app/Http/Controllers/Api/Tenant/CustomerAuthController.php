@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Mail\CustomerResetPasswordMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
+use App\Models\CustomerSsoCode;
+use App\Services\Customer\CustomerSessionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -15,6 +17,10 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerAuthController extends Controller
 {
+    public function __construct(private readonly CustomerSessionService $sessions)
+    {
+    }
+
     public function register(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -25,7 +31,7 @@ class CustomerAuthController extends Controller
         ]);
 
         $account = CustomerAccount::create($validated);
-        $customer = $this->tenantCustomerFor($account);
+        $customer = $this->sessions->tenantCustomerFor($account);
 
         return response()->json($this->sessionPayload($account, $customer), 201);
     }
@@ -45,7 +51,7 @@ class CustomerAuthController extends Controller
             ]);
         }
 
-        $customer = $this->tenantCustomerFor($account);
+        $customer = $this->sessions->tenantCustomerFor($account);
 
         return response()->json($this->sessionPayload($account, $customer));
     }
@@ -56,6 +62,38 @@ class CustomerAuthController extends Controller
             'account' => $request->attributes->get('customer_account'),
             'customer' => $request->user(),
         ]);
+    }
+
+    /**
+     * Exchange a one-time root SSO code for a tenant-scoped session.
+     */
+    public function ssoExchange(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['code' => 'required|string']);
+
+        $record = CustomerSsoCode::where('code_hash', hash('sha256', $validated['code']))->first();
+
+        if (! $record || $record->used_at !== null || $record->expires_at->isPast()) {
+            throw ValidationException::withMessages([
+                'code' => ['Mã đăng nhập không hợp lệ hoặc đã hết hạn.'],
+            ]);
+        }
+
+        abort_unless(
+            (string) $record->tenant_id === (string) tenant('id'),
+            403,
+            'Mã đăng nhập không thuộc cửa hàng này.',
+        );
+
+        $claimed = CustomerSsoCode::whereKey($record->id)->whereNull('used_at')->update(['used_at' => now()]);
+        abort_unless($claimed === 1, 422, 'Mã đăng nhập đã được sử dụng.');
+
+        $account = CustomerAccount::find($record->customer_account_id);
+        abort_if(! $account, 422, 'Tài khoản không tồn tại.');
+
+        $customer = $this->sessions->tenantCustomerFor($account);
+
+        return response()->json($this->sessionPayload($account, $customer));
     }
 
     public function logout(Request $request): JsonResponse
@@ -119,34 +157,12 @@ class CustomerAuthController extends Controller
         ]);
     }
 
-    /**
-     * Each tenant keeps its own customer profile row; the central account owns identity.
-     * Existing unlinked customer rows are intentionally not claimed by email (account takeover risk).
-     */
-    private function tenantCustomerFor(CustomerAccount $account): Customer
-    {
-        return Customer::firstOrCreate(
-            ['customer_account_id' => $account->id],
-            [
-                'name' => $account->name,
-                'email' => $account->email,
-                'phone' => $account->phone,
-            ],
-        );
-    }
-
     private function sessionPayload(CustomerAccount $account, Customer $customer): array
     {
-        $tenantId = (string) tenant('id');
-        $token = $account->createToken('customer-session:'.$tenantId, [
-            'customer',
-            'tenant:'.$tenantId,
-        ])->plainTextToken;
-
         return [
             'account' => $account,
             'customer' => $customer,
-            'token' => $token,
+            'token' => $this->sessions->issueToken($account),
         ];
     }
 
