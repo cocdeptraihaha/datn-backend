@@ -39,15 +39,18 @@ class CustomerSsoFlowTest extends TenantApiTestCase
         ])->assertOk()->json('token');
     }
 
-    private function issueCode(string $ssoToken, string $domain): array
+    private function issueCode(string $ssoToken, string $domain, ?string $state = null): array
     {
         $response = $this->withBearer($ssoToken)
-            ->postJson($this->adminUrl('customer/sso/code'), ['domain' => $domain])
+            ->postJson($this->adminUrl('customer/sso/code'), array_filter([
+                'domain' => $domain,
+                'state' => $state,
+            ]))
             ->assertOk();
 
         parse_str((string) parse_url($response->json('redirect_url'), PHP_URL_QUERY), $query);
 
-        return [$query['code'], $response->json('redirect_url')];
+        return [$query['code'], $response->json('redirect_url'), $query['state'] ?? null];
     }
 
     public function test_root_sso_code_exchanges_for_a_tenant_session(): void
@@ -55,9 +58,10 @@ class CustomerSsoFlowTest extends TenantApiTestCase
         [, $domain] = $this->makeTenant();
         $ssoToken = $this->ssoLogin();
 
-        [$code, $redirectUrl] = $this->issueCode($ssoToken, $domain);
+        [$code, $redirectUrl, $returnedState] = $this->issueCode($ssoToken, $domain, 'state-abc');
         $this->assertStringContainsString($domain, $redirectUrl);
         $this->assertStringContainsString('/account/sso-callback', $redirectUrl);
+        $this->assertSame('state-abc', $returnedState);
 
         $exchange = $this->postJson($this->tenantUrl($domain, 'customer/sso/exchange'), [
             'code' => $code,
