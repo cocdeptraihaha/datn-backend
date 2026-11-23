@@ -7,7 +7,7 @@ Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện
 ## Kiến trúc
 
 - **Central database (`public`)**: `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `App`, `AppInstallation`, `PlatformInvoice`, `Webhook`.
-- **Tenant database (schema `tenant<id>`)**: catalog, media, cart, checkout, order, inventory, customer, review, discount, fulfillment, invoice, notification, return, site pages.
+- **Tenant database (schema `tenant<id>`)**: catalog, media, cart, checkout, order, inventory, customer, review, discount, fulfillment, invoice, return, site pages.
 - **Tenancy**: `stancl/tenancy`, PostgreSQL schema-per-tenant. Tenant được resolve theo domain; admin API resolve theo membership của user.
 - **API**: Laravel Sanctum bearer token, middleware RBAC theo role/permission, idempotency cho checkout, rate limit.
 
@@ -131,12 +131,13 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | Prefix | Host | Mô tả |
 |---|---|---|
 | `/api/auth/*` | root (+ platform cho login/me/logout) | Đăng ký, đăng nhập, tạo cửa hàng |
-| `/api/admin/*` | root | Merchant admin: dashboard, catalog, order, inventory, customer, review, discount, fulfillment, invoice, notification, return, site pages, staff |
+| `/api/auth/password/*` | root (+ platform) | `forgot` / `reset` mật khẩu merchant qua email |
+| `/api/admin/*` | root | Merchant admin: dashboard, catalog, order, inventory, customer, review, discount, fulfillment, invoice, return, site pages, staff |
 | `/api/superadmin/*` | platform | Tenant, plan, subscription, user, dashboard |
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
 | `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
 | `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/VNPay, tra cứu đơn |
-| `/api/customer/*` | tenant | Đăng ký/đăng nhập (central account), `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, mật khẩu, gửi review |
+| `/api/customer/*` | tenant | Đăng ký/đăng nhập (central account), quên/đặt lại mật khẩu, `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, mật khẩu, gửi review |
 
 Route definitions:
 
@@ -170,7 +171,6 @@ Route definitions:
 - `SeedTenantSampleStore`: seed sản phẩm mẫu.
 - `FillTenantPool`: bù pool tenant.
 - `DispatchWebhookJob`: gửi webhook tenant.
-- `SendZaloZnsJob`: gửi thông báo Zalo ZNS.
 - `tenant-pool:replenish` được schedule mỗi phút.
 
 Production cần chạy queue worker thường trực và cron:
@@ -178,6 +178,28 @@ Production cần chạy queue worker thường trực và cron:
 ```cron
 * * * * * cd /path/to/backend && php artisan schedule:run >> /dev/null 2>&1
 ```
+
+## Email (SMTP)
+
+Mail được **queue** (`QUEUE_CONNECTION=database`), nên phải chạy `php artisan queue:work` thì mail mới gửi. Cấu hình `.env`:
+
+```dotenv
+MAIL_MAILER=smtp
+MAIL_HOST=<smtp-host>
+MAIL_PORT=587
+MAIL_USERNAME=<smtp-user>
+MAIL_PASSWORD=<smtp-password>
+MAIL_FROM_ADDRESS=<from-address>
+MAIL_FROM_NAME="DATN"
+
+FRONTEND_URL=http://localhost:3000
+FRONTEND_PORT=3000
+```
+
+- `POST /api/auth/password/forgot|reset`: merchant/superadmin; liên kết trỏ `FRONTEND_URL/auth/reset-password`; reset thu hồi token cũ.
+- `POST /api/customer/password/forgot|reset`: khách tại tenant host; liên kết trỏ `<tenant-host>:<FRONTEND_PORT>/account/reset-password`; reset thu hồi mọi phiên khách.
+- Checkout có `customer_email` sẽ queue `OrderConfirmationMail`; lỗi SMTP chỉ log, không chặn đơn.
+- Filament superadmin đã bật `passwordReset()` (dùng broker `users`).
 
 ## Kiểm thử
 
@@ -206,7 +228,7 @@ app/
 │   ├── Controllers/Api/        # Auth, SuperAdmin, Tenant controllers
 │   ├── Middleware/             # host scope, tenancy admin, RBAC, idempotency
 │   └── Requests/               # Form requests
-├── Jobs/                       # Seed, webhook, Zalo, tenant pool
+├── Jobs/                       # Seed, webhook, tenant pool
 ├── Models/                     # Central + tenant models
 ├── Providers/                  # App, Tenancy, Filament
 └── Services/                   # Inventory, Return, VNPay, SitePage, TenantPool
