@@ -97,6 +97,10 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | `TENANT_POOL_STALE_MINUTES` | Tuổi tối đa của tenant `provisioning` | `60` |
 | `CACHE_STORE` | Cache store; dev có thể dùng `file` | `redis` |
 | `QUEUE_CONNECTION` | Queue driver; dev có thể dùng `file` | `database` |
+| `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | Credentials R2 API token, scope đúng bucket | — |
+| `R2_BUCKET` | Bucket chứa media | — |
+| `R2_ENDPOINT` | `https://<account_id>.r2.cloudflarestorage.com` | — |
+| `R2_PUBLIC_URL` | URL public của bucket (`r2.dev` cho dev, custom domain cho production) | — |
 
 ## Tạo cửa hàng và tenant pool
 
@@ -134,6 +138,13 @@ Route definitions:
 - `routes/api.php`: central auth, admin, superadmin, app install.
 - `routes/admin.php`: merchant admin routes (được load từ `routes/api.php`).
 - `routes/tenant.php`: storefront và customer routes.
+
+## Media
+
+- Admin API: `GET /api/admin/media` (paginator 20), `POST /api/admin/media` (multipart `file`, `alt_text`), `PUT /api/admin/media/{id}` (sửa `alt_text`), `DELETE /api/admin/media/{id}`.
+- File lưu disk `r2` tại `tenants/{tenant_id}/media/YYYY/MM`, URL lấy từ `R2_PUBLIC_URL`, header `Cache-Control: public, max-age=31536000, immutable`. Không cấu hình `R2_BUCKET` thì fallback disk `public`.
+- Xóa media bị chặn khi ảnh đang được `product_images` hoặc draft/published của `site_pages` tham chiếu.
+- `r2.dev` chỉ dùng dev (rate-limit, không cache rule); production gắn custom domain cho bucket.
 
 ## Puck site pages
 
