@@ -77,7 +77,7 @@ class CustomerSsoFlowTest extends TenantApiTestCase
         [, $domainB] = $this->makeTenant();
         $ssoToken = $this->ssoLogin();
 
-        [$code, ] = $this->issueCode($ssoToken, $domainA);
+        [$code] = $this->issueCode($ssoToken, $domainA);
 
         $this->postJson($this->tenantUrl($domainB, 'customer/sso/exchange'), [
             'code' => $code,

@@ -17,9 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerAuthController extends Controller
 {
-    public function __construct(private readonly CustomerSessionService $sessions)
-    {
-    }
+    public function __construct(private readonly CustomerSessionService $sessions) {}
 
     public function register(Request $request): JsonResponse
     {
