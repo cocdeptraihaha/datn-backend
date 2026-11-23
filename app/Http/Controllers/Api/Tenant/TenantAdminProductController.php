@@ -36,10 +36,10 @@ class TenantAdminProductController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('brand', 'like', "%{$search}%")
-                  ->orWhereHas('variants', function ($vq) use ($search) {
-                      $vq->where('sku', 'like', "%{$search}%");
-                  });
+                    ->orWhere('brand', 'like', "%{$search}%")
+                    ->orWhereHas('variants', function ($vq) use ($search) {
+                        $vq->where('sku', 'like', "%{$search}%");
+                    });
             });
         }
 
@@ -93,7 +93,7 @@ class TenantAdminProductController extends Controller
                 'is_active' => $validated['is_active'] ?? true,
             ]);
 
-            if (!empty($validated['variants'])) {
+            if (! empty($validated['variants'])) {
                 foreach ($validated['variants'] as $variantData) {
                     $this->createVariantForProduct($product, $variantData);
                 }
@@ -113,6 +113,7 @@ class TenantAdminProductController extends Controller
         $product = Product::with([
             'category',
             'images.media',
+            'thumbnail.media',
             'variants.attributeValues.attribute',
         ])->findOrFail($id);
 
@@ -142,7 +143,7 @@ class TenantAdminProductController extends Controller
 
         return response()->json([
             'message' => 'Cập nhật sản phẩm thành công',
-            'product' => $product->load(['category', 'variants.attributeValues.attribute', 'images.media']),
+            'product' => $product->load(['category', 'variants.attributeValues.attribute', 'images.media', 'thumbnail.media']),
         ]);
     }
 
@@ -239,7 +240,7 @@ class TenantAdminProductController extends Controller
             'is_active' => $variantData['is_active'] ?? true,
         ]);
 
-        if (!empty($variantData['attribute_value_ids'])) {
+        if (! empty($variantData['attribute_value_ids'])) {
             $this->syncVariantAttributes($variant, $variantData['attribute_value_ids']);
         }
 
