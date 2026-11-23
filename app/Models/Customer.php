@@ -12,6 +12,7 @@ class Customer extends Authenticatable
     use HasApiTokens, HasFactory;
 
     protected $fillable = [
+        'customer_account_id',
         'name',
         'email',
         'phone',
@@ -19,6 +20,10 @@ class Customer extends Authenticatable
         'gender',
         'default_address',
         'loyalty_points',
+    ];
+
+    protected $hidden = [
+        'password',
     ];
 
     protected $casts = [
