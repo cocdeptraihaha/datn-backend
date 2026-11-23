@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Media;
 use Tests\TenantApiTestCase;
 
 class CatalogApiTest extends TenantApiTestCase
@@ -32,6 +33,42 @@ class CatalogApiTest extends TenantApiTestCase
         $this->getJson($this->tenantUrl($domain, 'products'))
             ->assertOk()
             ->assertJsonFragment(['name' => 'Điện thoại mẫu']);
+    }
+
+    public function test_only_root_categories_accept_a_cover_image(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $media = Media::create([
+            'disk' => 'r2',
+            'path' => 'tenants/1/categories/phone.webp',
+            'url' => 'https://cdn.test/phone.webp',
+            'mime_type' => 'image/webp',
+            'size_bytes' => 1000,
+            'alt_text' => 'Điện thoại',
+        ]);
+
+        $root = $this->postJson($this->adminUrl('admin/categories'), [
+            'name' => 'Điện thoại',
+            'media_id' => $media->id,
+        ])->assertCreated()
+            ->assertJsonPath('category.media.url', $media->url)
+            ->json('category');
+
+        $this->postJson($this->adminUrl('admin/categories'), [
+            'name' => 'Phụ kiện',
+            'parent_id' => $root['id'],
+            'media_id' => $media->id,
+        ])->assertUnprocessable();
+
+        $this->postJson($this->adminUrl('admin/categories'), [
+            'name' => 'Phụ kiện',
+            'parent_id' => $root['id'],
+        ])->assertCreated();
+
+        $this->getJson($this->tenantUrl($domain, 'categories'))
+            ->assertOk()
+            ->assertJsonFragment(['url' => $media->url]);
     }
 
     public function test_product_validation_rejects_missing_name_and_negative_price(): void
