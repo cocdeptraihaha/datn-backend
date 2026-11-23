@@ -1,0 +1,96 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Media;
+use App\Models\Product;
+use App\Models\ProductImage;
+use App\Models\SitePage;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TenantApiTestCase;
+
+class MediaApiTest extends TenantApiTestCase
+{
+    private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['filesystems.disks.r2.bucket' => 'datn-bucket']);
+        Storage::fake('r2');
+    }
+
+    public function test_upload_stores_media_on_r2_with_the_tenant_prefix(): void
+    {
+        [$tenant] = $this->actingAsTenantRole('staff');
+
+        $media = $this->upload();
+
+        $this->assertSame('r2', $media->disk);
+        $this->assertStringStartsWith('tenants/'.$tenant->id.'/media/', $media->path);
+        $this->assertSame('image/png', $media->mime_type);
+        Storage::disk('r2')->assertExists($media->path);
+
+        $this->getJson($this->adminUrl('admin/media'))
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $media->id);
+    }
+
+    public function test_admin_can_update_and_delete_media(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $media = $this->upload();
+
+        $this->putJson($this->adminUrl('admin/media/'.$media->id), ['alt_text' => 'Tên mới'])
+            ->assertOk()
+            ->assertJsonPath('media.alt_text', 'Tên mới');
+
+        $this->deleteJson($this->adminUrl('admin/media/'.$media->id))->assertOk();
+
+        $this->assertDatabaseMissing('media', ['id' => $media->id]);
+        Storage::disk('r2')->assertMissing($media->path);
+    }
+
+    public function test_delete_is_blocked_while_media_is_referenced(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $productMedia = $this->upload();
+        $pageMedia = $this->upload();
+
+        $product = Product::create(['name' => 'Áo', 'slug' => 'ao', 'base_price' => 1000]);
+        ProductImage::create([
+            'product_id' => $product->id,
+            'media_id' => $productMedia->id,
+            'is_thumbnail' => true,
+        ]);
+        SitePage::create([
+            'slug' => 'about',
+            'title' => 'Giới thiệu',
+            'page_type' => 'content',
+            'draft_data' => [
+                'content' => [['type' => 'ImageSection', 'props' => ['mediaId' => $pageMedia->id]]],
+                'root' => ['props' => []],
+            ],
+        ]);
+
+        $this->deleteJson($this->adminUrl('admin/media/'.$productMedia->id))->assertStatus(422);
+        $this->deleteJson($this->adminUrl('admin/media/'.$pageMedia->id))->assertStatus(422);
+
+        $this->assertDatabaseHas('media', ['id' => $productMedia->id]);
+        $this->assertDatabaseHas('media', ['id' => $pageMedia->id]);
+    }
+
+    private function upload(): Media
+    {
+        $response = $this->post($this->adminUrl('admin/media'), [
+            'file' => UploadedFile::fake()->createWithContent('pixel.png', base64_decode(self::PNG)),
+            'alt_text' => 'Ảnh test',
+        ], ['Accept' => 'application/json']);
+
+        $response->assertCreated();
+
+        return Media::findOrFail($response->json('media.id'));
+    }
+}
