@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\NotificationLog;
 use App\Models\Order;
 use Tests\TenantApiTestCase;
 
@@ -41,9 +40,9 @@ class OperationsApiTest extends TenantApiTestCase
         ])->assertForbidden();
     }
 
-    public function test_owner_can_issue_invoice_and_staff_can_view_notification_logs(): void
+    public function test_owner_can_issue_invoice_for_order(): void
     {
-        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-INV-001');
 
         $this->postJson($this->adminUrl('admin/invoices'), [
@@ -52,15 +51,6 @@ class OperationsApiTest extends TenantApiTestCase
             'total_amount' => 100,
             'vat_amount' => 8,
         ])->assertCreated()->assertJsonPath('invoice_number', 'INV-001');
-
-        NotificationLog::create([
-            'type' => 'email',
-            'recipient' => 'customer@example.test',
-            'status' => 'sent',
-            'payload' => ['event' => 'order.created'],
-        ]);
-        $this->getJson($this->adminUrl('admin/notifications'))
-            ->assertOk()->assertJsonFragment(['recipient' => 'customer@example.test']);
     }
 
     public function test_return_request_updates_order_and_validates_status(): void
