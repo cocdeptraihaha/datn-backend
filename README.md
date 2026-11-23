@@ -141,7 +141,7 @@ Route definitions:
 
 ## Media
 
-- Admin API: `GET /api/admin/media` (paginator 20), `POST /api/admin/media` (multipart `file`, `alt_text`), `PUT /api/admin/media/{id}` (sửa `alt_text`), `DELETE /api/admin/media/{id}`.
+- Admin API: `GET /api/admin/media` (paginator, `search` theo `alt_text`/`path`, `per_page` tối đa 100, mặc định 20), `POST /api/admin/media` (multipart `file`, `alt_text`), `PUT /api/admin/media/{id}` (sửa `alt_text`), `DELETE /api/admin/media/{id}`.
 - File lưu disk `r2` tại `tenants/{tenant_id}/media/YYYY/MM`, URL lấy từ `R2_PUBLIC_URL`, header `Cache-Control: public, max-age=31536000, immutable`. Không cấu hình `R2_BUCKET` thì fallback disk `public`.
 - Xóa media bị chặn khi ảnh đang được `product_images` hoặc draft/published của `site_pages` tham chiếu.
 - `r2.dev` chỉ dùng dev (rate-limit, không cache rule); production gắn custom domain cho bucket.
