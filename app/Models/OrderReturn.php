@@ -10,10 +10,37 @@ class OrderReturn extends Model
         'order_id',
         'reason',
         'status',
+        'image_media_ids',
     ];
+
+    protected $casts = [
+        'image_media_ids' => 'array',
+    ];
+
+    protected $appends = ['images'];
 
     public function order()
     {
         return $this->belongsTo(Order::class);
+    }
+
+    public function getImagesAttribute(): array
+    {
+        $ids = $this->image_media_ids ?? [];
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return Media::query()
+            ->whereIn('id', $ids)
+            ->get(['id', 'url', 'alt_text'])
+            ->map(fn (Media $media) => [
+                'id' => $media->id,
+                'url' => $media->url,
+                'alt_text' => $media->alt_text,
+            ])
+            ->values()
+            ->all();
     }
 }
