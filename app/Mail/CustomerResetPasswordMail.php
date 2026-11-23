@@ -16,8 +16,7 @@ class CustomerResetPasswordMail extends Mailable implements ShouldQueue
     public function __construct(
         public string $url,
         public string $email,
-    ) {
-    }
+    ) {}
 
     public function envelope(): Envelope
     {
