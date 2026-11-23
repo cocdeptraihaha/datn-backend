@@ -21,6 +21,5 @@ return [
         'customers.view',
         'fulfillments.view',
         'fulfillments.update_status',
-        'notifications.view',
     ],
 ];
