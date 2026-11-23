@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\Order;
@@ -13,6 +14,8 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class TenantCheckoutController extends Controller
@@ -44,7 +47,7 @@ class TenantCheckoutController extends Controller
             ], 422);
         }
 
-        return DB::transaction(function () use ($validated, $cart, $vnPayService) {
+        $result = DB::transaction(function () use ($validated, $cart, $vnPayService) {
             // 1. Find or create customer
             $customer = Customer::firstOrCreate(
                 ['phone' => $validated['customer_phone']],
@@ -143,12 +146,29 @@ class TenantCheckoutController extends Controller
                 );
             }
 
-            return response()->json([
-                'message' => 'Đặt hàng thành công!',
+            return [
                 'order' => $order,
                 'payment_url' => $paymentUrl,
-            ], 201);
+            ];
         });
+
+        if ($result['order']->customer_email) {
+            try {
+                Mail::to($result['order']->customer_email)
+                    ->queue(new OrderConfirmationMail($result['order']));
+            } catch (\Throwable $e) {
+                Log::warning('Order confirmation mail failed to queue', [
+                    'order' => $result['order']->order_number,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return response()->json([
+            'message' => 'Đặt hàng thành công!',
+            'order' => $result['order'],
+            'payment_url' => $result['payment_url'],
+        ], 201);
     }
 
     public function showOrder(string $orderNumber): JsonResponse
