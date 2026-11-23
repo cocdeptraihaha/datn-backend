@@ -1,5 +1,12 @@
 <?php
 
+use App\Http\Middleware\AuthenticateCustomer;
+use App\Http\Middleware\CheckTenantPermission;
+use App\Http\Middleware\CheckTenantRole;
+use App\Http\Middleware\EnsureHostScope;
+use App\Http\Middleware\EnsureIsSuperAdmin;
+use App\Http\Middleware\IdempotencyMiddleware;
+use App\Http\Middleware\RestrictTokenActor;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,13 +21,13 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'tenant.role' => \App\Http\Middleware\CheckTenantRole::class,
-            'tenant.permission' => \App\Http\Middleware\CheckTenantPermission::class,
-            'superadmin' => \App\Http\Middleware\EnsureIsSuperAdmin::class,
-            'idempotency' => \App\Http\Middleware\IdempotencyMiddleware::class,
-            'host.scope' => \App\Http\Middleware\EnsureHostScope::class,
-            'customer.auth' => \App\Http\Middleware\AuthenticateCustomer::class,
-            'token.actor' => \App\Http\Middleware\RestrictTokenActor::class,
+            'tenant.role' => CheckTenantRole::class,
+            'tenant.permission' => CheckTenantPermission::class,
+            'superadmin' => EnsureIsSuperAdmin::class,
+            'idempotency' => IdempotencyMiddleware::class,
+            'host.scope' => EnsureHostScope::class,
+            'customer.auth' => AuthenticateCustomer::class,
+            'token.actor' => RestrictTokenActor::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
