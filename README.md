@@ -143,9 +143,13 @@ Route definitions:
 
 - Admin API: `GET /api/admin/media` (paginator, `search` theo `alt_text`/`path`, `per_page` tối đa 100, mặc định 20), `POST /api/admin/media` (multipart `file`, `alt_text`), `PUT /api/admin/media/{id}` (sửa `alt_text`), `DELETE /api/admin/media/{id}`.
 - Ảnh sản phẩm (nhiều ảnh/SP): `POST /api/admin/products/{id}/images` (gán `media_id`, `variant_id`, `is_thumbnail`, `sort_order`), `PATCH /api/admin/products/{id}/images/{imageId}` (đặt ảnh chính/sort), `DELETE /api/admin/products/{id}/images/{imageId}` (xóa liên kết; ảnh chính tự chuyển sang ảnh kế tiếp).
+- Ảnh danh mục: `categories.media_id`, chỉ danh mục gốc (`parent_id = null`) được nhận ảnh; admin gửi `media_id` khi tạo/sửa, public API trả `media`.
+- Review nhiều ảnh: `POST /api/customer/products/{identifier}/reviews` nhận multipart `images[]` (tối đa 5); bảng `review_images`; admin review trả `images.media`.
+- Đổi trả có ảnh: `POST /api/admin/orders/{orderId}/returns` nhận `image_media_ids[]` (tối đa 5); response/order show trả `images` với URL media.
 - File lưu disk `r2` tại `tenants/{tenant_id}/media/YYYY/MM`, URL lấy từ `R2_PUBLIC_URL`, header `Cache-Control: public, max-age=31536000, immutable`. Không cấu hình `R2_BUCKET` thì fallback disk `public`.
 - Xóa media bị chặn khi ảnh đang được `product_images` hoặc draft/published của `site_pages` tham chiếu.
 - `r2.dev` chỉ dùng dev (rate-limit, không cache rule); production gắn custom domain cho bucket.
+- Tenant cũ phải chạy `php artisan tenants:migrate` để có `categories.media_id`, bảng `review_images`, `order_returns.image_media_ids`.
 
 ## Puck site pages
 
