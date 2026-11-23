@@ -9,8 +9,10 @@ use App\Models\ProductImage;
 use App\Models\SitePage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class TenantMediaController extends Controller
 {
@@ -124,7 +126,10 @@ class TenantMediaController extends Controller
     {
         $validated = $request->validate([
             'media_id' => 'required|exists:media,id',
-            'variant_id' => 'nullable|exists:product_variants,id',
+            'variant_id' => [
+                'nullable',
+                Rule::exists('product_variants', 'id')->where('product_id', $productId),
+            ],
             'is_thumbnail' => 'nullable|boolean',
             'sort_order' => 'nullable|integer',
         ]);
@@ -147,5 +152,45 @@ class TenantMediaController extends Controller
             'message' => 'Gán ảnh cho sản phẩm thành công',
             'product_image' => $image->load('media'),
         ], 201);
+    }
+
+    public function updateProductImage(Request $request, int $productId, int $imageId): JsonResponse
+    {
+        $validated = $request->validate([
+            'is_thumbnail' => ['sometimes', 'boolean'],
+            'sort_order' => ['sometimes', 'integer', 'min:0'],
+        ]);
+
+        $image = ProductImage::where('product_id', $productId)->findOrFail($imageId);
+
+        DB::transaction(function () use ($image, $validated) {
+            if (! empty($validated['is_thumbnail'])) {
+                ProductImage::where('product_id', $image->product_id)->update(['is_thumbnail' => false]);
+            }
+
+            $image->update($validated);
+        });
+
+        return response()->json([
+            'message' => 'Cập nhật ảnh sản phẩm thành công',
+            'product_image' => $image->fresh('media'),
+        ]);
+    }
+
+    public function destroyProductImage(int $productId, int $imageId): JsonResponse
+    {
+        $image = ProductImage::where('product_id', $productId)->findOrFail($imageId);
+        $wasThumbnail = $image->is_thumbnail;
+        $image->delete();
+
+        if ($wasThumbnail) {
+            ProductImage::where('product_id', $productId)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->first()
+                ?->update(['is_thumbnail' => true]);
+        }
+
+        return response()->json(['message' => 'Đã xóa ảnh sản phẩm']);
     }
 }
