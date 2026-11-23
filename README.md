@@ -119,7 +119,12 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 - Superadmin đăng nhập tại platform host.
 - Sanctum bearer token; token lưu ở client, gửi bằng `Authorization: Bearer <token>`.
 - Role tenant: `owner`, `admin`, `staff`. Quyền chi tiết trong `config/tenant_permissions.php`; owner/admin có `*`.
-- Customer auth/account là API riêng trên tenant host.
+- Customer auth/account là API riêng trên tenant host:
+  - Danh tính khách hàng là **central** (`customer_accounts`, đăng nhập bằng email/password) dùng chung mọi shop; hồ sơ khách là **tenant** (`customers.customer_account_id`).
+  - Token khách do `CustomerAccount` cấp, mang ability `customer` và `tenant:<id>`; middleware `customer.auth` chỉ chấp nhận token đúng tenant hiện tại. Token shop A không dùng được ở shop B.
+  - Mỗi shop có phiên riêng; đăng xuất shop này không ảnh hưởng shop khác. `POST /api/customer/logout-all` thu hồi mọi phiên.
+  - Middleware `token.actor` chặn customer token vào API merchant/superadmin và ngược lại.
+  - Không tự "nhận" bản ghi `customers` cũ chưa liên kết theo email (tránh chiếm tài khoản); khách cũ tiếp tục đặt đơn guest.
 
 ## Nhóm API
 
@@ -131,7 +136,7 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
 | `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
 | `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/VNPay, tra cứu đơn |
-| `/api/customer/*` | tenant | Đăng ký/đăng nhập/account khách |
+| `/api/customer/*` | tenant | Đăng ký/đăng nhập (central account), `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, mật khẩu, gửi review |
 
 Route definitions:
 
