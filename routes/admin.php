@@ -10,7 +10,6 @@ use App\Http\Controllers\Api\Tenant\FulfillmentController;
 use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\LocationController;
-use App\Http\Controllers\Api\Tenant\NotificationController;
 use App\Http\Controllers\Api\Tenant\ReturnController;
 use App\Http\Controllers\Api\Tenant\SitePageAdminController;
 use App\Http\Controllers\Api\Tenant\TenantAdminOrderController;
@@ -129,7 +128,6 @@ Route::middleware('tenant.permission:fulfillments.view')->group(function () {
 Route::put('/fulfillments/{id}/status', [FulfillmentController::class, 'updateStatus'])->middleware('tenant.permission:fulfillments.update_status');
 
 Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show', 'store'])->middleware('tenant.permission:invoices.view');
-Route::apiResource('notifications', NotificationController::class)->only(['index', 'show'])->middleware('tenant.permission:notifications.view');
 
 Route::get('/returns', [ReturnController::class, 'index'])->middleware('tenant.permission:returns.view');
 Route::post('/orders/{orderId}/returns', [ReturnController::class, 'processReturn'])->middleware('tenant.permission:returns.process');
