@@ -23,10 +23,18 @@ class CustomerAuthController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255|unique:customer_accounts,email',
+            'email' => 'required|email|max:255',
             'phone' => 'nullable|string|max:32',
             'password' => 'required|string|min:8|confirmed',
         ]);
+
+        // Checked through the central model: validation rules use the default
+        // connection, which is the tenant one inside storefront requests.
+        if (CustomerAccount::where('email', $validated['email'])->exists()) {
+            throw ValidationException::withMessages([
+                'email' => ['Email đã được sử dụng.'],
+            ]);
+        }
 
         $account = CustomerAccount::create($validated);
         $customer = $this->sessions->tenantCustomerFor($account);
