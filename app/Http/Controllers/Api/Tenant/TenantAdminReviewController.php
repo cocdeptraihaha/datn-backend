@@ -12,7 +12,7 @@ class TenantAdminReviewController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Review::with(['product:id,name', 'customer:id,first_name,last_name'])
+        $query = Review::with(['product:id,name', 'customer:id,first_name,last_name', 'images.media'])
             ->latest();
 
         if ($request->filled('status')) {
@@ -34,7 +34,7 @@ class TenantAdminReviewController extends Controller
         $review->update(['status' => $request->status]);
 
         // Clear product cache
-        Cache::forget('tenant_' . tenant('id') . '_product_' . $review->product_id);
+        Cache::forget('tenant_'.tenant('id').'_product_'.$review->product_id);
 
         return response()->json([
             'message' => 'Review status updated successfully',
