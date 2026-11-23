@@ -124,6 +124,7 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
   - Token khách do `CustomerAccount` cấp, mang ability `customer` và `tenant:<id>`; middleware `customer.auth` chỉ chấp nhận token đúng tenant hiện tại. Token shop A không dùng được ở shop B.
   - Mỗi shop có phiên riêng; đăng xuất shop này không ảnh hưởng shop khác. `POST /api/customer/logout-all` thu hồi mọi phiên.
   - Middleware `token.actor` chặn customer token vào API merchant/superadmin và ngược lại.
+  - SSO handoff (không dùng cookie chung): root host cấp token SSO (`POST /api/customer/sso/login`, ability `customer-sso`), đổi thành mã dùng 1 lần 60 giây gắn tenant (`POST /api/customer/sso/code`), tenant đổi mã lấy session riêng (`POST /api/customer/sso/exchange`). Mã shop A không dùng được ở shop B; mã đã dùng không tái sử dụng. `POST /api/customer/sso/logout` thu hồi phiên SSO gốc, không đụng phiên tenant.
   - Không tự "nhận" bản ghi `customers` cũ chưa liên kết theo email (tránh chiếm tài khoản); khách cũ tiếp tục đặt đơn guest.
 
 ## Nhóm API
@@ -137,7 +138,8 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
 | `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
 | `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/VNPay, tra cứu đơn |
-| `/api/customer/*` | tenant | Đăng ký/đăng nhập (central account), quên/đặt lại mật khẩu, `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, mật khẩu, gửi review |
+| `/api/customer/sso/*` | root | SSO login, cấp mã one-time gắn tenant, logout SSO |
+| `/api/customer/*` | tenant | Đăng ký/đăng nhập (central account), quên/đặt lại mật khẩu, `sso/exchange`, `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, mật khẩu, gửi review |
 
 Route definitions:
 
