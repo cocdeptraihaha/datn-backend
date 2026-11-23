@@ -82,6 +82,45 @@ class MediaApiTest extends TenantApiTestCase
             ->assertJsonPath('thumbnail.media.url', $media->url);
     }
 
+    public function test_product_gallery_supports_multiple_images_and_thumbnail_switch(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $first = $this->upload();
+        $second = $this->upload();
+        $product = Product::create(['name' => 'Áo', 'slug' => 'ao', 'base_price' => 1000]);
+
+        $firstImage = $this->postJson($this->adminUrl('admin/products/'.$product->id.'/images'), [
+            'media_id' => $first->id,
+            'is_thumbnail' => true,
+            'sort_order' => 0,
+        ])->assertCreated()->json('product_image');
+
+        $secondImage = $this->postJson($this->adminUrl('admin/products/'.$product->id.'/images'), [
+            'media_id' => $second->id,
+            'sort_order' => 1,
+        ])->assertCreated()->json('product_image');
+
+        $this->getJson($this->adminUrl('admin/products/'.$product->id))
+            ->assertOk()
+            ->assertJsonCount(2, 'images')
+            ->assertJsonPath('thumbnail.media.url', $first->url);
+
+        $this->patchJson($this->adminUrl('admin/products/'.$product->id.'/images/'.$secondImage['id']), [
+            'is_thumbnail' => true,
+        ])->assertOk();
+
+        $this->getJson($this->adminUrl('admin/products/'.$product->id))
+            ->assertJsonPath('thumbnail.media.url', $second->url);
+        $this->assertDatabaseHas('product_images', ['id' => $firstImage['id'], 'is_thumbnail' => false]);
+
+        $this->deleteJson($this->adminUrl('admin/products/'.$product->id.'/images/'.$secondImage['id']))
+            ->assertOk();
+
+        $this->assertDatabaseMissing('product_images', ['id' => $secondImage['id']]);
+        $this->getJson($this->adminUrl('admin/products/'.$product->id))
+            ->assertJsonPath('thumbnail.media.url', $first->url);
+    }
+
     public function test_admin_can_update_and_delete_media(): void
     {
         $this->actingAsTenantRole('owner');
