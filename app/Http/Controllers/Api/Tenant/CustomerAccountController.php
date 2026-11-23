@@ -35,31 +35,35 @@ class CustomerAccountController extends Controller
 
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
-            'email' => 'nullable|email|max:255',
             'gender' => 'nullable|string|in:male,female,other',
         ]);
 
         $customer->update($validated);
+
+        // Keep the central identity name in sync; email changes stay out of the storefront.
+        if (isset($validated['name'])) {
+            $request->attributes->get('customer_account')?->update(['name' => $validated['name']]);
+        }
 
         return response()->json($customer);
     }
 
     public function updatePassword(Request $request)
     {
-        $customer = $request->user();
+        $account = $request->attributes->get('customer_account');
 
         $request->validate([
             'current_password' => 'required|string',
-            'password' => 'required|string|min:6|confirmed',
+            'password' => 'required|string|min:8|confirmed',
         ]);
 
-        if (!Hash::check($request->current_password, $customer->password)) {
+        if (! $account || ! Hash::check($request->current_password, $account->password)) {
             throw ValidationException::withMessages([
                 'current_password' => ['Mật khẩu hiện tại không chính xác.'],
             ]);
         }
 
-        $customer->update([
+        $account->update([
             'password' => Hash::make($request->password),
         ]);
 
