@@ -38,6 +38,28 @@ class MediaApiTest extends TenantApiTestCase
             ->assertJsonPath('data.0.id', $media->id);
     }
 
+    public function test_media_index_supports_search_and_page_size(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        foreach (['Banner chính', 'Banner phụ', 'Logo'] as $alt) {
+            Media::create([
+                'disk' => 'r2',
+                'path' => 'tenants/1/media/'.$alt.'.png',
+                'url' => 'https://cdn.test/'.$alt.'.png',
+                'mime_type' => 'image/png',
+                'size_bytes' => 1,
+                'alt_text' => $alt,
+            ]);
+        }
+
+        $this->getJson($this->adminUrl('admin/media?search=banner&per_page=1'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('per_page', 1)
+            ->assertJsonPath('total', 2);
+    }
+
     public function test_admin_can_update_and_delete_media(): void
     {
         $this->actingAsTenantRole('owner');
