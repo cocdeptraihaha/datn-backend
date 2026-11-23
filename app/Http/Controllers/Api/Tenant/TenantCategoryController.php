@@ -15,15 +15,16 @@ class TenantCategoryController extends Controller
     {
         if ($request->query('tree')) {
             $categories = Category::whereNull('parent_id')
-                ->with('children.children')
+                ->with(['media', 'children.media', 'children.children'])
                 ->get();
+
             return response()->json($categories);
         }
 
-        $query = Category::with('parent');
+        $query = Category::with(['parent', 'media']);
 
         if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $query->where('name', 'like', '%'.$request->search.'%');
         }
 
         $categories = $query->latest()->paginate($request->integer('per_page', 20));
@@ -37,7 +38,13 @@ class TenantCategoryController extends Controller
             'name' => 'required|string|max:255',
             'slug' => 'nullable|string|max:255|unique:categories,slug',
             'parent_id' => 'nullable|exists:categories,id',
+            'media_id' => 'nullable|integer|exists:media,id',
         ]);
+
+        // Only root categories carry a cover image.
+        if (! empty($validated['parent_id']) && ! empty($validated['media_id'])) {
+            return response()->json(['message' => 'Danh mục con không nhận ảnh.'], 422);
+        }
 
         $slug = $validated['slug'] ?? Str::slug($validated['name']);
 
@@ -52,17 +59,18 @@ class TenantCategoryController extends Controller
             'name' => $validated['name'],
             'slug' => $slug,
             'parent_id' => $validated['parent_id'] ?? null,
+            'media_id' => $validated['media_id'] ?? null,
         ]);
 
         return response()->json([
             'message' => 'Tạo danh mục thành công',
-            'category' => $category->load('parent'),
+            'category' => $category->load(['parent', 'media']),
         ], 201);
     }
 
     public function show(int $id): JsonResponse
     {
-        $category = Category::with(['parent', 'children', 'products'])->findOrFail($id);
+        $category = Category::with(['parent', 'media', 'children', 'products'])->findOrFail($id);
 
         return response()->json($category);
     }
@@ -79,7 +87,15 @@ class TenantCategoryController extends Controller
                 Rule::notIn([$category->id]),
                 'exists:categories,id',
             ],
+            'media_id' => 'nullable|integer|exists:media,id',
         ]);
+
+        $parentId = array_key_exists('parent_id', $validated) ? $validated['parent_id'] : $category->parent_id;
+        $mediaId = array_key_exists('media_id', $validated) ? $validated['media_id'] : $category->media_id;
+
+        if (! empty($parentId) && ! empty($mediaId)) {
+            return response()->json(['message' => 'Danh mục con không nhận ảnh.'], 422);
+        }
 
         if (isset($validated['name']) && empty($validated['slug'])) {
             $validated['slug'] = Str::slug($validated['name']);
@@ -89,7 +105,7 @@ class TenantCategoryController extends Controller
 
         return response()->json([
             'message' => 'Cập nhật danh mục thành công',
-            'category' => $category->load('parent'),
+            'category' => $category->load(['parent', 'media']),
         ]);
     }
 
