@@ -59,6 +59,30 @@ CACHE_STORE=redis
 QUEUE_CONNECTION=redis
 ```
 
+### SSH tunnel cho DB remote
+
+Dùng khi PostgreSQL chỉ cho phép `localhost` trên server (không cần whitelist IP động):
+
+```powershell
+cd backend
+$env:DATN_DB_SSH_HOST="<db-host>"
+$env:DATN_DB_SSH_USER="deploy"
+.\scripts\db-tunnel.ps1
+```
+
+Script mở `127.0.0.1:5433 -> 127.0.0.1:5432` qua SSH, giữ cửa sổ mở. Trong `.env`:
+
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=5433
+```
+
+Tùy chọn: `-LocalPort`, `-RemoteHost`, `-RemotePort`, `-SshPort`. Bash tương đương:
+
+```bash
+ssh -N -L 5433:127.0.0.1:5432 deploy@<db-host>
+```
+
 Chạy migration và build asset:
 
 ```bash
