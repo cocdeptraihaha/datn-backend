@@ -50,6 +50,7 @@ class CustomerSsoController extends Controller
 
         $validated = $request->validate([
             'domain' => 'required|string|max:255',
+            'state' => 'nullable|string|max:128',
         ]);
 
         $domain = Domain::where('domain', $validated['domain'])->first();
@@ -75,7 +76,8 @@ class CustomerSsoController extends Controller
         $port = (string) config('app.frontend_port');
         $redirectUrl = $request->getScheme().'://'.$validated['domain']
             .($port !== '' ? ':'.$port : '')
-            .'/account/sso-callback?code='.urlencode($plainCode);
+            .'/account/sso-callback?code='.urlencode($plainCode)
+            .(isset($validated['state']) ? '&state='.urlencode($validated['state']) : '');
 
         return response()->json([
             'redirect_url' => $redirectUrl,
