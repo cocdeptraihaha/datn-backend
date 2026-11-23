@@ -105,7 +105,7 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 - Admin API: `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT .../draft`, `POST .../publish`.
 - Public API: `GET /api/site-pages/{slug}` chỉ trả bản publish; media được resolve từ bảng `media`.
 - Autosave `expected_version`; stale trả `409`.
-- `published_title` migration `2026_11_16_000002` đã chạy cho tenant `lshop`; public title không còn đổi trước publish.
+- Toàn bộ schema tenant gộp trong một migration `2026_01_01_000001_create_tenant_schema` (gồm cột `published_title`); đã áp cho cả 5 tenant trên DB VPS, public title không còn đổi trước publish.
 
 ### Tenant pool
 
