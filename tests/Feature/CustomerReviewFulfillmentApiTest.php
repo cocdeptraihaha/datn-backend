@@ -4,9 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\Customer;
 use App\Models\Fulfillment;
+use App\Models\Media;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Review;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
 
 class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
@@ -63,6 +67,74 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('total_reviews', 1)
             ->assertJsonPath('average_rating', 5);
+    }
+
+    public function test_customer_review_accepts_multiple_images(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        config(['filesystems.disks.r2.bucket' => 'datn-bucket']);
+        Storage::fake('r2');
+
+        $product = Product::create(['name' => 'Review target', 'slug' => 'review-target']);
+        $customer = Customer::create([
+            'name' => 'Reviewer',
+            'email' => 'reviewer@example.test',
+            'phone' => '0900000004',
+        ]);
+        Sanctum::actingAs($customer);
+
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+
+        $response = $this->post($this->tenantUrl($domain, 'customer/products/'.$product->slug.'/reviews'), [
+            'rating' => 5,
+            'comment' => 'Ảnh thực tế',
+            'images' => [
+                UploadedFile::fake()->createWithContent('one.png', $png),
+                UploadedFile::fake()->createWithContent('two.png', $png),
+            ],
+        ], ['Accept' => 'application/json']);
+
+        $response->assertCreated()->assertJsonCount(2, 'review.images');
+        $this->assertDatabaseCount('review_images', 2);
+
+        $imageUrl = $response->json('review.images.0.media.url');
+        $this->getJson($this->adminUrl('admin/reviews'))
+            ->assertOk()
+            ->assertJsonPath('data.0.images.0.media.url', $imageUrl);
+    }
+
+    public function test_return_can_attach_images_and_shows_on_order(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $media = Media::create([
+            'disk' => 'r2',
+            'path' => 'tenants/1/returns/damaged.webp',
+            'url' => 'https://cdn.test/damaged.webp',
+            'mime_type' => 'image/webp',
+            'size_bytes' => 1000,
+            'alt_text' => 'Hàng lỗi',
+        ]);
+        $order = Order::create([
+            'order_number' => 'ORD-RMA-IMG',
+            'customer_name' => 'Recipient',
+            'customer_phone' => '0900000005',
+            'grand_total' => 100,
+            'shipping_address' => ['city' => 'HCMC'],
+        ]);
+
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
+            'reason' => 'Hàng bị lỗi',
+            'status' => 'pending',
+            'image_media_ids' => [$media->id],
+        ])->assertCreated()
+            ->assertJsonPath('data.images.0.url', $media->url);
+
+        $this->getJson($this->adminUrl('admin/orders/'.$order->id))
+            ->assertOk()
+            ->assertJsonPath('order.returns.0.images.0.url', $media->url);
+
+        $this->deleteJson($this->adminUrl('admin/media/'.$media->id))->assertStatus(422);
     }
 
     public function test_fulfillment_update_persists_tracking_details(): void
