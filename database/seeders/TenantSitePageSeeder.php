@@ -29,20 +29,20 @@ class TenantSitePageSeeder extends Seeder
                             ],
                         ],
                         [
+                            'type' => 'CategoryGrid',
+                            'props' => [
+                                'id' => 'categories-home-1',
+                                'title' => 'Danh mục sản phẩm',
+                                'limit' => 6,
+                            ],
+                        ],
+                        [
                             'type' => 'ProductGrid',
                             'props' => [
                                 'id' => 'products-home-1',
                                 'title' => 'Sản phẩm nổi bật',
                                 'source' => 'latest',
                                 'limit' => 8,
-                            ],
-                        ],
-                        [
-                            'type' => 'CategoryGrid',
-                            'props' => [
-                                'id' => 'categories-home-1',
-                                'title' => 'Danh mục sản phẩm',
-                                'limit' => 6,
                             ],
                         ],
                         [
