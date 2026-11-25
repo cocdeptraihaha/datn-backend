@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureIsSuperAdmin;
 use App\Http\Middleware\IdempotencyMiddleware;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use App\Http\Middleware\RestrictTokenActor;
+use App\Http\Middleware\ServerTiming;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -36,6 +37,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // schema is selected, otherwise `{media}`, `{product}`, ... query the
         // central connection and hit "relation does not exist".
         $middleware->prependToPriorityList(SubstituteBindings::class, InitializeTenancyForAdmin::class);
+
+        // Local-only profiling header (see ServerTiming middleware).
+        $middleware->api(prepend: [ServerTiming::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
