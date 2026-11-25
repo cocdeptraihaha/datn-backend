@@ -6,11 +6,13 @@ use App\Http\Middleware\CheckTenantRole;
 use App\Http\Middleware\EnsureHostScope;
 use App\Http\Middleware\EnsureIsSuperAdmin;
 use App\Http\Middleware\IdempotencyMiddleware;
+use App\Http\Middleware\InitializeTenancyForAdmin;
 use App\Http\Middleware\RestrictTokenActor;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -29,6 +31,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'customer.auth' => AuthenticateCustomer::class,
             'token.actor' => RestrictTokenActor::class,
         ]);
+
+        // Route model binding must resolve tenant models after the tenant
+        // schema is selected, otherwise `{media}`, `{product}`, ... query the
+        // central connection and hit "relation does not exist".
+        $middleware->prependToPriorityList(SubstituteBindings::class, InitializeTenancyForAdmin::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
