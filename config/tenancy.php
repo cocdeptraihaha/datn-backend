@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Tenant;
-use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
+use App\Tenancy\DatabaseTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\FilesystemTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\QueueTenancyBootstrapper;
 use Stancl\Tenancy\Database\Models\Domain;
@@ -57,6 +57,12 @@ return [
      */
     'database' => [
         'central_connection' => env('DB_CONNECTION', 'central'),
+
+        /**
+         * Local-only schema existence check: cached (default), always or never.
+         * The `always` mode restores Stancl's per-request debugging check.
+         */
+        'schema_check' => env('TENANCY_SCHEMA_CHECK', 'cached'),
 
         /**
          * Connection used as a "template" for the dynamically created tenant database connection.
