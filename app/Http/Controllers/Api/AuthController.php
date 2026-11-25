@@ -63,7 +63,8 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $token = $request->user()->currentAccessToken();
+        // Idempotent: a missing or already-revoked token still ends with success.
+        $token = $request->user('sanctum')?->currentAccessToken();
 
         if ($token) {
             $token->delete();

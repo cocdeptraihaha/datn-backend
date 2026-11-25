@@ -26,8 +26,10 @@ Route::middleware('throttle:api')->group(function () {
 
         Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:auth'])->group(function () {
             Route::get('/me', [AuthController::class, 'me']);
-            Route::post('/logout', [AuthController::class, 'logout']);
         });
+
+        // Idempotent logout: succeeds even when the token is missing or already revoked.
+        Route::middleware('host.scope:auth')->post('/logout', [AuthController::class, 'logout']);
 
         Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])->group(function () {
             Route::post('/stores', [AuthController::class, 'createStore']);
