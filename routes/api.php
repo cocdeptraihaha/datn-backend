@@ -10,9 +10,9 @@ use App\Http\Controllers\Api\SuperAdmin\SuperAdminUserController;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware('throttle:api')->group(function () {
+// The default `api` middleware group already applies throttle:api.
 
-    // Central / Platform API routes
+// Central / Platform API routes
     Route::prefix('auth')->group(function () {
         Route::middleware('host.scope:auth')->group(function () {
             Route::post('/login', [AuthController::class, 'login']);
@@ -75,5 +75,3 @@ Route::middleware('throttle:api')->group(function () {
 
     // App installation API
     Route::post('/apps/install', [AppInstallController::class, 'install']);
-
-});

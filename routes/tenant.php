@@ -15,9 +15,9 @@ use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
 use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
 
+// The `api` group already applies throttle:api; Stancl middlewares stay last.
 Route::middleware([
     'api',
-    'throttle:api',
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
 ])->prefix('api')->group(function () {
@@ -55,7 +55,8 @@ Route::middleware([
     });
 
     // Customer Account Portal APIs
-    Route::middleware(['auth:sanctum', 'token.actor:customer', 'customer.auth'])
+    // customer.auth already enforces the CustomerAccount actor and token abilities.
+    Route::middleware(['auth:sanctum', 'customer.auth'])
         ->prefix('customer')
         ->group(function () {
             Route::get('/me', [CustomerAuthController::class, 'me']);

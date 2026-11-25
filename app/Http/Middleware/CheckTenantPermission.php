@@ -29,10 +29,14 @@ class CheckTenantPermission
             return response()->json(['message' => 'Tenant context missing.'], 400);
         }
 
-        $membership = UserTenant::query()
-            ->where('user_id', $user->id)
-            ->where('tenant_id', $tenantId)
-            ->first();
+        $membership = $request->attributes->get('tenant_membership');
+
+        if (! $membership instanceof UserTenant || $membership->tenant_id !== $tenantId) {
+            $membership = UserTenant::query()
+                ->where('user_id', $user->id)
+                ->where('tenant_id', $tenantId)
+                ->first();
+        }
 
         if (! $membership) {
             return response()->json(['message' => 'Forbidden: You do not belong to this store.'], 403);

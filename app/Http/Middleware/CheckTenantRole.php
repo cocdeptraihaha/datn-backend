@@ -30,9 +30,13 @@ class CheckTenantRole
             return response()->json(['message' => 'Tenant context missing.'], 400);
         }
 
-        $userTenant = UserTenant::where('user_id', $user->id)
-            ->where('tenant_id', $tenantId)
-            ->first();
+        $userTenant = $request->attributes->get('tenant_membership');
+
+        if (! $userTenant instanceof UserTenant || $userTenant->tenant_id !== $tenantId) {
+            $userTenant = UserTenant::where('user_id', $user->id)
+                ->where('tenant_id', $tenantId)
+                ->first();
+        }
 
         if (! $userTenant) {
             return response()->json(['message' => 'Forbidden: You do not belong to this store.'], 403);
