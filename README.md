@@ -80,6 +80,8 @@ php artisan schedule:work
 
 Trên Windows, `php artisan serve` dùng PHP built-in server chỉ một luồng: khi frontend gọi nhiều API đồng thời, một số request bị reset (`net::ERR_CONNECTION_RESET`, axios báo `Network Error`). Dùng Apache của Laragon (mod_php đa luồng, `DocumentRoot` trỏ `backend/public`, cổng 8000) hoặc web server đa luồng khác cho môi trường dev.
 
+Hiệu năng dev: bật OPcache trong `php.ini` của PHP đang chạy Apache (`zend_extension=opcache`, `opcache.enable=1`, `validate_timestamps=1`) — giảm khoảng 250ms/request do không biên dịch lại toàn bộ framework. Có thể đặt `SANCTUM_LAST_USED_AT=false` để bỏ UPDATE `last_used_at` trên mỗi request có token (đánh đổi: không còn thời điểm dùng token gần nhất); mặc định là bật. Kiểm tra schema tenant tồn tại chỉ chạy ở env `local` theo `TENANCY_SCHEMA_CHECK` (`cached` mặc định — kiểm tra một lần rồi nhớ 30 phút/tenant, `always`, `never`).
+
 Các tenant đã tồn tại có thể seed dữ liệu mẫu:
 
 ```bash
