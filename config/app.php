@@ -19,6 +19,9 @@ return [
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
     'frontend_port' => env('FRONTEND_PORT', '3000'),
 
+    // Log customer login OTP codes so E2E tests can read them. Never enable in production.
+    'customer_otp_log' => env('CUSTOMER_OTP_LOG', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

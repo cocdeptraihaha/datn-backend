@@ -8,11 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('customer_sso_codes', function (Blueprint $table) {
+        Schema::create('customer_email_otps', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('customer_account_id')->constrained('customer_accounts')->cascadeOnDelete();
-            $table->string('tenant_id')->index();
-            $table->string('code_hash', 64)->unique();
+            $table->string('email')->index();
+            $table->string('code_hash');
+            $table->unsignedTinyInteger('attempts')->default(0);
             $table->timestamp('expires_at');
             $table->timestamp('used_at')->nullable();
             $table->timestamps();
@@ -21,6 +21,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('customer_sso_codes');
+        Schema::dropIfExists('customer_email_otps');
     }
 };

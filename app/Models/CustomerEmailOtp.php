@@ -5,19 +5,20 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * One-time code linking a root SSO session to a tenant session. Central storage.
+ * One-time email login code for the central customer identity. Central storage.
  */
-class CustomerSsoCode extends Model
+class CustomerEmailOtp extends Model
 {
     protected $fillable = [
-        'customer_account_id',
-        'tenant_id',
+        'email',
         'code_hash',
+        'attempts',
         'expires_at',
         'used_at',
     ];
 
     protected $casts = [
+        'attempts' => 'integer',
         'expires_at' => 'datetime',
         'used_at' => 'datetime',
     ];

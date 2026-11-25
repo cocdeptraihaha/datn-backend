@@ -46,13 +46,12 @@ Route::middleware([
     Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
     Route::get('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
 
-    // Customer Authentication APIs (central identity, tenant-scoped session)
+    // Customer Authentication APIs (central identity, passwordless email OTP)
     Route::prefix('customer')->group(function () {
-        Route::post('/register', [CustomerAuthController::class, 'register']);
-        Route::post('/login', [CustomerAuthController::class, 'login']);
-        Route::post('/password/forgot', [CustomerAuthController::class, 'forgotPassword']);
-        Route::post('/password/reset', [CustomerAuthController::class, 'resetPassword']);
-        Route::post('/sso/exchange', [CustomerAuthController::class, 'ssoExchange']);
+        Route::post('/otp/request', [CustomerAuthController::class, 'requestOtp'])
+            ->middleware('throttle:customer-otp-send');
+        Route::post('/otp/verify', [CustomerAuthController::class, 'verifyOtp'])
+            ->middleware('throttle:customer-otp-verify');
     });
 
     // Customer Account Portal APIs
@@ -70,7 +69,6 @@ Route::middleware([
             Route::put('/addresses', [CustomerAccountController::class, 'updateAddresses']);
 
             Route::put('/profile', [CustomerAccountController::class, 'updateProfile']);
-            Route::put('/password', [CustomerAccountController::class, 'updatePassword']);
 
             Route::post('/products/{identifier}/reviews', [TenantReviewController::class, 'store']);
         });

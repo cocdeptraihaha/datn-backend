@@ -4,8 +4,6 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
 
 class CustomerAccountController extends Controller
 {
@@ -46,28 +44,6 @@ class CustomerAccountController extends Controller
         }
 
         return response()->json($customer);
-    }
-
-    public function updatePassword(Request $request)
-    {
-        $account = $request->attributes->get('customer_account');
-
-        $request->validate([
-            'current_password' => 'required|string',
-            'password' => 'required|string|min:8|confirmed',
-        ]);
-
-        if (! $account || ! Hash::check($request->current_password, $account->password)) {
-            throw ValidationException::withMessages([
-                'current_password' => ['Mật khẩu hiện tại không chính xác.'],
-            ]);
-        }
-
-        $account->update([
-            'password' => Hash::make($request->password),
-        ]);
-
-        return response()->json(['message' => 'Password updated successfully']);
     }
 
     public function addresses(Request $request)

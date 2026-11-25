@@ -3,58 +3,114 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
-use App\Mail\CustomerResetPasswordMail;
+use App\Mail\CustomerLoginOtpMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
-use App\Models\CustomerSsoCode;
+use App\Models\CustomerEmailOtp;
 use App\Services\Customer\CustomerSessionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CustomerAuthController extends Controller
 {
+    private const OTP_EXPIRES_IN_MINUTES = 10;
+
+    private const OTP_MAX_ATTEMPTS = 5;
+
     public function __construct(private readonly CustomerSessionService $sessions) {}
 
-    public function register(Request $request): JsonResponse
+    /**
+     * Send a passwordless login code. Unknown emails get an account on verify.
+     */
+    public function requestOtp(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
-            'phone' => 'nullable|string|max:32',
-            'password' => 'required|string|min:8|confirmed',
         ]);
 
-        // Checked through the central model: validation rules use the default
-        // connection, which is the tenant one inside storefront requests.
-        if (CustomerAccount::where('email', $validated['email'])->exists()) {
+        $email = Str::lower($validated['email']);
+
+        // Only the newest code may be used.
+        CustomerEmailOtp::where('email', $email)->whereNull('used_at')->update(['used_at' => now()]);
+
+        $code = (string) random_int(100000, 999999);
+        $otp = CustomerEmailOtp::create([
+            'email' => $email,
+            'code_hash' => Hash::make($code),
+            'expires_at' => now()->addMinutes(self::OTP_EXPIRES_IN_MINUTES),
+        ]);
+
+        try {
+            Mail::to($email)->send(
+                new CustomerLoginOtpMail($email, $code, self::OTP_EXPIRES_IN_MINUTES)
+            );
+        } catch (\Throwable $exception) {
+            report($exception);
+            $otp->delete();
+
+            return response()->json([
+                'message' => 'Không thể gửi mã đăng nhập. Vui lòng thử lại.',
+            ], 503);
+        }
+
+        if (config('app.customer_otp_log') && ! app()->environment('production')) {
+            // E2E-only: read by e2e/full-workflow.spec.ts. Never logs in production.
+            Log::info('CUSTOMER_OTP', ['email' => $email, 'code' => $code]);
+        }
+
+        return response()->json([
+            'message' => 'Mã đăng nhập đã được gửi tới email.',
+        ]);
+    }
+
+    public function verifyOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+            'code' => 'required|digits:6',
+        ]);
+
+        $email = Str::lower($validated['email']);
+
+        $otp = CustomerEmailOtp::where('email', $email)
+            ->whereNull('used_at')
+            ->latest('id')
+            ->first();
+
+        if (! $otp || $otp->expires_at->isPast() || $otp->attempts >= self::OTP_MAX_ATTEMPTS) {
             throw ValidationException::withMessages([
-                'email' => ['Email đã được sử dụng.'],
+                'code' => ['Mã đăng nhập không hợp lệ hoặc đã hết hạn.'],
             ]);
         }
 
-        $account = CustomerAccount::create($validated);
-        $customer = $this->sessions->tenantCustomerFor($account);
+        if (! Hash::check($validated['code'], $otp->code_hash)) {
+            $otp->increment('attempts');
 
-        return response()->json($this->sessionPayload($account, $customer), 201);
-    }
-
-    public function login(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'email' => 'required|email',
-            'password' => 'required|string',
-        ]);
-
-        $account = CustomerAccount::where('email', $validated['email'])->first();
-
-        if (! $account || ! Hash::check($validated['password'], $account->password)) {
             throw ValidationException::withMessages([
-                'email' => ['Thông tin đăng nhập không chính xác.'],
+                'code' => ['Mã đăng nhập không chính xác.'],
             ]);
+        }
+
+        $claimed = CustomerEmailOtp::whereKey($otp->id)->whereNull('used_at')->update(['used_at' => now()]);
+        abort_unless($claimed === 1, 422, 'Mã đăng nhập đã được sử dụng.');
+
+        $account = CustomerAccount::whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if (! $account) {
+            $account = CustomerAccount::firstOrCreate(
+                ['email' => $email],
+                [
+                    'name' => (string) Str::of($email)->before('@')->replace(['.', '_', '-'], ' ')->headline(),
+                    'phone' => null,
+                    // Passwordless accounts still satisfy the existing NOT NULL column.
+                    'password' => Str::random(64),
+                ],
+            );
         }
 
         $customer = $this->sessions->tenantCustomerFor($account);
@@ -68,38 +124,6 @@ class CustomerAuthController extends Controller
             'account' => $request->attributes->get('customer_account'),
             'customer' => $request->user(),
         ]);
-    }
-
-    /**
-     * Exchange a one-time root SSO code for a tenant-scoped session.
-     */
-    public function ssoExchange(Request $request): JsonResponse
-    {
-        $validated = $request->validate(['code' => 'required|string']);
-
-        $record = CustomerSsoCode::where('code_hash', hash('sha256', $validated['code']))->first();
-
-        if (! $record || $record->used_at !== null || $record->expires_at->isPast()) {
-            throw ValidationException::withMessages([
-                'code' => ['Mã đăng nhập không hợp lệ hoặc đã hết hạn.'],
-            ]);
-        }
-
-        abort_unless(
-            (string) $record->tenant_id === (string) tenant('id'),
-            403,
-            'Mã đăng nhập không thuộc cửa hàng này.',
-        );
-
-        $claimed = CustomerSsoCode::whereKey($record->id)->whereNull('used_at')->update(['used_at' => now()]);
-        abort_unless($claimed === 1, 422, 'Mã đăng nhập đã được sử dụng.');
-
-        $account = CustomerAccount::find($record->customer_account_id);
-        abort_if(! $account, 422, 'Tài khoản không tồn tại.');
-
-        $customer = $this->sessions->tenantCustomerFor($account);
-
-        return response()->json($this->sessionPayload($account, $customer));
     }
 
     public function logout(Request $request): JsonResponse
@@ -117,52 +141,6 @@ class CustomerAuthController extends Controller
         return response()->json(['message' => 'Đã đăng xuất khỏi tất cả cửa hàng.']);
     }
 
-    public function forgotPassword(Request $request): JsonResponse
-    {
-        $request->validate(['email' => 'required|email']);
-
-        Password::broker('customer_accounts')->sendResetLink(
-            $request->only('email'),
-            function (CustomerAccount $account, string $token) use ($request) {
-                $url = $this->storefrontUrl($request, '/account/reset-password').'?'.http_build_query([
-                    'token' => $token,
-                    'email' => $account->email,
-                ]);
-
-                Mail::to($account->email)->queue(new CustomerResetPasswordMail($url, $account->email));
-            },
-        );
-
-        return response()->json([
-            'message' => 'Nếu email tồn tại, liên kết đặt lại mật khẩu đã được gửi.',
-        ]);
-    }
-
-    public function resetPassword(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'token' => 'required|string',
-            'email' => 'required|email',
-            'password' => 'required|string|min:8|confirmed',
-        ]);
-
-        $status = Password::broker('customer_accounts')->reset(
-            $validated,
-            function (CustomerAccount $account, string $password) {
-                $account->forceFill(['password' => Hash::make($password)])->save();
-                $account->tokens()->delete();
-            },
-        );
-
-        if ($status === Password::PASSWORD_RESET) {
-            return response()->json(['message' => 'Đặt lại mật khẩu thành công.']);
-        }
-
-        throw ValidationException::withMessages([
-            'email' => ['Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'],
-        ]);
-    }
-
     private function sessionPayload(CustomerAccount $account, Customer $customer): array
     {
         return [
@@ -170,17 +148,5 @@ class CustomerAuthController extends Controller
             'customer' => $customer,
             'token' => $this->sessions->issueToken($account),
         ];
-    }
-
-    /**
-     * Reset links must point at the storefront host the request came from, not the API host.
-     */
-    private function storefrontUrl(Request $request, string $path): string
-    {
-        $port = (string) config('app.frontend_port');
-
-        return $request->getScheme().'://'.$request->getHost()
-            .($port !== '' ? ':'.$port : '')
-            .$path;
     }
 }

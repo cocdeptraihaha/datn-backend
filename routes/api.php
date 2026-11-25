@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\CustomerSsoController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
@@ -43,17 +42,6 @@ Route::middleware('throttle:api')->group(function () {
             Route::get('/plans', [SubscriptionController::class, 'plans']);
             Route::post('/trial', [SubscriptionController::class, 'trial']);
             Route::post('/subscribe', [SubscriptionController::class, 'subscribe']);
-        });
-
-    // Customer SSO on the root host: central identity only, tenant sessions are exchanged there.
-    Route::middleware('host.scope:admin')->prefix('customer/sso')->group(function () {
-        Route::post('/login', [CustomerSsoController::class, 'login']);
-    });
-    Route::middleware(['host.scope:admin', 'auth:sanctum', 'token.actor:customer'])
-        ->prefix('customer/sso')
-        ->group(function () {
-            Route::post('/code', [CustomerSsoController::class, 'code']);
-            Route::post('/logout', [CustomerSsoController::class, 'logout']);
         });
 
     // Merchant admin APIs run on the root host and resolve the tenant from the user.

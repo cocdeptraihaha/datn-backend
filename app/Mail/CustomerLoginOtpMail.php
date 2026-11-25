@@ -3,33 +3,37 @@
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
-class CustomerResetPasswordMail extends Mailable implements ShouldQueue
+class CustomerLoginOtpMail extends Mailable
 {
     use Queueable, SerializesModels;
 
     public function __construct(
-        public string $url,
         public string $email,
+        public string $code,
+        public int $expiresInMinutes = 10,
     ) {}
 
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Đặt lại mật khẩu khách hàng',
+            subject: 'Mã đăng nhập khách hàng',
         );
     }
 
     public function content(): Content
     {
         return new Content(
-            view: 'mail.customer-reset-password',
-            with: ['url' => $this->url, 'email' => $this->email],
+            view: 'mail.customer-login-otp',
+            with: [
+                'email' => $this->email,
+                'code' => $this->code,
+                'expiresInMinutes' => $this->expiresInMinutes,
+            ],
         );
     }
 }

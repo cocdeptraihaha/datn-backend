@@ -121,12 +121,14 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 - Sanctum bearer token; token lưu ở client, gửi bằng `Authorization: Bearer <token>`.
 - Role tenant: `owner`, `admin`, `staff`. Quyền chi tiết trong `config/tenant_permissions.php`; owner/admin có `*`.
 - Customer auth/account là API riêng trên tenant host:
-  - Danh tính khách hàng là **central** (`customer_accounts`, đăng nhập bằng email/password) dùng chung mọi shop; hồ sơ khách là **tenant** (`customers.customer_account_id`).
+  - Danh tính khách hàng là **central** (`customer_accounts`) dùng chung mọi shop; đăng nhập **không mật khẩu** bằng OTP 6 số gửi email (`POST /api/customer/otp/request`, `POST /api/customer/otp/verify`); hồ sơ khách là **tenant** (`customers.customer_account_id`).
+  - Email chưa có tài khoản được tạo `CustomerAccount` tự động ở lần xác minh OTP đầu tiên; mật khẩu ngẫu nhiên không dùng để đăng nhập.
+  - OTP lưu hash ở bảng central `customer_email_otps`, hạn 10 phút, dùng một lần, tối đa 5 lần nhập sai; rate limit 3 lần gửi/phút và 10 lần xác minh/phút theo email + IP.
   - Token khách do `CustomerAccount` cấp, mang ability `customer` và `tenant:<id>`; middleware `customer.auth` chỉ chấp nhận token đúng tenant hiện tại. Token shop A không dùng được ở shop B.
   - Mỗi shop có phiên riêng; đăng xuất shop này không ảnh hưởng shop khác. `POST /api/customer/logout-all` thu hồi mọi phiên.
   - Middleware `token.actor` chặn customer token vào API merchant/superadmin và ngược lại.
-  - SSO handoff (không dùng cookie chung): root host cấp token SSO (`POST /api/customer/sso/login`, ability `customer-sso`), đổi thành mã dùng 1 lần 60 giây gắn tenant (`POST /api/customer/sso/code`), tenant đổi mã lấy session riêng (`POST /api/customer/sso/exchange`). Mã shop A không dùng được ở shop B; mã đã dùng không tái sử dụng. `POST /api/customer/sso/logout` thu hồi phiên SSO gốc, không đụng phiên tenant.
   - Không tự "nhận" bản ghi `customers` cũ chưa liên kết theo email (tránh chiếm tài khoản); khách cũ tiếp tục đặt đơn guest.
+  - Không còn SSO qua root host và không còn đăng nhập/quên mật khẩu bằng mật khẩu ở storefront.
 
 ## Nhóm API
 
@@ -139,8 +141,7 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
 | `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
 | `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/VNPay, tra cứu đơn |
-| `/api/customer/sso/*` | root | SSO login, cấp mã one-time gắn tenant, logout SSO |
-| `/api/customer/*` | tenant | Đăng ký/đăng nhập (central account), quên/đặt lại mật khẩu, `sso/exchange`, `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, mật khẩu, gửi review |
+| `/api/customer/*` | tenant | OTP login không mật khẩu (`otp/request`, `otp/verify`), `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, gửi review |
 
 Route definitions:
 
@@ -200,7 +201,7 @@ FRONTEND_PORT=3000
 ```
 
 - `POST /api/auth/password/forgot|reset`: merchant/superadmin; liên kết trỏ `FRONTEND_URL/auth/reset-password`; reset thu hồi token cũ.
-- `POST /api/customer/password/forgot|reset`: khách tại tenant host; liên kết trỏ `<tenant-host>:<FRONTEND_PORT>/account/reset-password`; reset thu hồi mọi phiên khách.
+- `POST /api/customer/otp/request|verify`: khách tại tenant host; gửi mã 6 số qua email, không dùng mật khẩu. Mã lưu hash central, hạn 10 phút, dùng một lần.
 - Checkout có `customer_email` sẽ queue `OrderConfirmationMail`; lỗi SMTP chỉ log, không chặn đơn.
 - Filament superadmin đã bật `passwordReset()` (dùng broker `users`).
 
@@ -214,6 +215,7 @@ composer test
 ```
 
 - Test mặc định dùng SQLite trên máy local; không chứng minh đầy đủ PostgreSQL schema/search_path.
+- E2E workflow (frontend `npm run test:e2e:workflow`) đọc OTP từ log: bật `CUSTOMER_OTP_LOG=true` (và nên đặt `MAIL_MAILER=log`), mã ghi vào `storage/logs/laravel.log` theo dòng `CUSTOMER_OTP {"email":...,"code":...}`. Mặc định **tắt**; tuyệt đối không bật ở production vì log chứa mã đăng nhập.
 - Chạy full suite trên PostgreSQL bằng **schema riêng** (không dùng bảng thật; `RefreshDatabase` chỉ wipe schema hiện tại):
   ```bash
   DB_CONNECTION=pgsql DB_SCHEMA=<test-schema> TENANCY_TEMPLATE_CONNECTION=pgsql \

@@ -2,24 +2,22 @@
 
 namespace Tests\Feature;
 
+use App\Mail\CustomerLoginOtpMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
+use App\Models\CustomerEmailOtp;
 use App\Models\Order;
 use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Tests\TenantApiTestCase;
 
 class CustomerAuthFlowTest extends TenantApiTestCase
 {
-    private const CREDENTIALS = [
-        'name' => 'Khách Hàng',
-        'email' => 'buyer@example.test',
-        'phone' => '0900123456',
-        'password' => 'secret-pass',
-        'password_confirmation' => 'secret-pass',
-    ];
+    private const EMAIL = 'buyer@example.test';
 
     private function makeTenant(): array
     {
@@ -30,11 +28,39 @@ class CustomerAuthFlowTest extends TenantApiTestCase
         return [$tenant, $domain];
     }
 
-    private function registerOn(string $domain): array
+    private function requestOtp(string $domain, string $email = self::EMAIL): string
     {
-        return $this->postJson($this->tenantUrl($domain, 'customer/register'), self::CREDENTIALS)
-            ->assertCreated()
-            ->json();
+        Mail::fake();
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/request'), [
+            'email' => $email,
+        ])->assertOk();
+
+        $code = null;
+
+        Mail::assertSent(CustomerLoginOtpMail::class, function (CustomerLoginOtpMail $mail) use ($email, &$code) {
+            if (strcasecmp($mail->email, $email) !== 0) {
+                return false;
+            }
+
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $this->assertNotEmpty($code);
+
+        return $code;
+    }
+
+    private function loginWithOtp(string $domain, string $email = self::EMAIL): array
+    {
+        $code = $this->requestOtp($domain, $email);
+
+        return $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => $email,
+            'code' => $code,
+        ])->assertOk()->json();
     }
 
     /**
@@ -48,35 +74,32 @@ class CustomerAuthFlowTest extends TenantApiTestCase
         return $this->withHeader('Authorization', 'Bearer '.$token);
     }
 
-    public function test_register_creates_one_central_account_and_a_tenant_profile(): void
+    public function test_otp_login_creates_one_central_account_and_a_tenant_profile(): void
     {
         [, $domain] = $this->makeTenant();
 
-        $payload = $this->registerOn($domain);
+        $payload = $this->loginWithOtp($domain);
 
         $this->assertArrayNotHasKey('password', $payload['account']);
+        $this->assertSame(self::EMAIL, $payload['account']['email']);
 
-        $account = CustomerAccount::where('email', self::CREDENTIALS['email'])->firstOrFail();
+        $account = CustomerAccount::where('email', self::EMAIL)->firstOrFail();
         $customer = Customer::where('customer_account_id', $account->id)->firstOrFail();
-        $this->assertSame('Khách Hàng', $customer->name);
 
         $this->withBearer($payload['token'])
             ->getJson($this->tenantUrl($domain, 'customer/me'))
             ->assertOk()
-            ->assertJsonPath('account.email', self::CREDENTIALS['email'])
+            ->assertJsonPath('account.email', self::EMAIL)
             ->assertJsonPath('customer.id', $customer->id);
     }
 
-    public function test_same_account_gets_independent_sessions_per_tenant(): void
+    public function test_same_email_gets_independent_sessions_per_tenant(): void
     {
         [, $domainA] = $this->makeTenant();
         [, $domainB] = $this->makeTenant();
 
-        $tokenA = $this->registerOn($domainA)['token'];
-        $tokenB = $this->postJson($this->tenantUrl($domainB, 'customer/login'), [
-            'email' => self::CREDENTIALS['email'],
-            'password' => self::CREDENTIALS['password'],
-        ])->assertOk()->json('token');
+        $tokenA = $this->loginWithOtp($domainA)['token'];
+        $tokenB = $this->loginWithOtp($domainB)['token'];
 
         $this->withBearer($tokenA)
             ->getJson($this->tenantUrl($domainA, 'customer/me'))->assertOk();
@@ -104,7 +127,7 @@ class CustomerAuthFlowTest extends TenantApiTestCase
             ->getJson($this->tenantUrl($domain, 'customer/me'))
             ->assertForbidden();
 
-        $customerToken = $this->registerOn($domain)['token'];
+        $customerToken = $this->loginWithOtp($domain)['token'];
 
         $this->withBearer($customerToken)
             ->getJson('http://'.config('tenancy.root_domain').'/api/admin/dashboard')
@@ -114,7 +137,7 @@ class CustomerAuthFlowTest extends TenantApiTestCase
     public function test_customer_orders_are_isolated_per_account(): void
     {
         [, $domain] = $this->makeTenant();
-        $token = $this->registerOn($domain)['token'];
+        $token = $this->loginWithOtp($domain)['token'];
 
         $other = Customer::create(['name' => 'Người Khác', 'email' => 'other@example.test', 'phone' => '0900999999']);
         Order::create([
@@ -136,11 +159,11 @@ class CustomerAuthFlowTest extends TenantApiTestCase
             ->assertNotFound();
     }
 
-    public function test_profile_update_and_password_change_use_the_central_account(): void
+    public function test_profile_update_syncs_name_to_the_central_account(): void
     {
         [, $domain] = $this->makeTenant();
-        $token = $this->registerOn($domain)['token'];
-        $account = CustomerAccount::where('email', self::CREDENTIALS['email'])->firstOrFail();
+        $token = $this->loginWithOtp($domain)['token'];
+        $account = CustomerAccount::where('email', self::EMAIL)->firstOrFail();
 
         $this->withBearer($token)
             ->putJson($this->tenantUrl($domain, 'customer/profile'), [
@@ -151,35 +174,91 @@ class CustomerAuthFlowTest extends TenantApiTestCase
             ->assertJsonPath('name', 'Tên Mới');
 
         $this->assertSame('Tên Mới', $account->fresh()->name);
-
-        $this->withBearer($token)
-            ->putJson($this->tenantUrl($domain, 'customer/password'), [
-                'current_password' => self::CREDENTIALS['password'],
-                'password' => 'new-secret-pass',
-                'password_confirmation' => 'new-secret-pass',
-            ])
-            ->assertOk();
-
-        $this->assertTrue(Hash::check('new-secret-pass', $account->fresh()->password));
-
-        $this->postJson($this->tenantUrl($domain, 'customer/login'), [
-            'email' => self::CREDENTIALS['email'],
-            'password' => self::CREDENTIALS['password'],
-        ])->assertUnprocessable();
-
-        $this->postJson($this->tenantUrl($domain, 'customer/login'), [
-            'email' => self::CREDENTIALS['email'],
-            'password' => 'new-secret-pass',
-        ])->assertOk()->assertJsonStructure(['token']);
     }
 
-    public function test_duplicate_email_cannot_register_twice(): void
+    public function test_otp_is_single_use_and_wrong_code_is_rejected(): void
     {
         [, $domain] = $this->makeTenant();
-        $this->registerOn($domain);
+        $code = $this->requestOtp($domain);
 
-        $this->postJson($this->tenantUrl($domain, 'customer/register'), self::CREDENTIALS)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('email');
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => self::EMAIL,
+            'code' => '000000',
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+
+        $payload = $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => self::EMAIL,
+            'code' => $code,
+        ])->assertOk()->json();
+
+        $this->assertNotEmpty($payload['token']);
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => self::EMAIL,
+            'code' => $code,
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+    }
+
+    public function test_expired_otp_is_rejected(): void
+    {
+        [, $domain] = $this->makeTenant();
+
+        CustomerEmailOtp::create([
+            'email' => self::EMAIL,
+            'code_hash' => Hash::make('123456'),
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => self::EMAIL,
+            'code' => '123456',
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+    }
+
+    public function test_requesting_a_new_code_invalidates_the_old_one(): void
+    {
+        [, $domain] = $this->makeTenant();
+        $oldCode = $this->requestOtp($domain);
+        $newCode = $this->requestOtp($domain);
+
+        $this->assertNotSame($oldCode, $newCode);
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => self::EMAIL,
+            'code' => $oldCode,
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => self::EMAIL,
+            'code' => $newCode,
+        ])->assertOk();
+    }
+
+    public function test_otp_is_logged_when_the_e2e_flag_is_enabled(): void
+    {
+        [, $domain] = $this->makeTenant();
+        config(['app.customer_otp_log' => true]);
+        Log::spy();
+
+        $code = $this->requestOtp($domain);
+
+        Log::shouldHaveReceived('info')
+            ->once()
+            ->withArgs(fn (string $message, array $context): bool => $message === 'CUSTOMER_OTP'
+                && $context['email'] === self::EMAIL
+                && $context['code'] === $code);
+    }
+
+    public function test_otp_email_is_case_insensitive(): void
+    {
+        [, $domain] = $this->makeTenant();
+        $code = $this->requestOtp($domain, 'Buyer@Example.Test');
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), [
+            'email' => 'buyer@example.test',
+            'code' => $code,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('customer_accounts', ['email' => 'buyer@example.test']);
     }
 }
