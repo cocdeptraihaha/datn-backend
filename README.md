@@ -268,13 +268,11 @@ routes/
 └── console.php                 # Scheduler
 
 tests/
-├── Feature/                    # API, tenancy, host separation
-└── Unit/
+└── Feature/                    # API, tenancy, host separation
 ```
 
-## Ghi chú vận hành
+## Triển khai VPS
 
-- `CacheTenancyBootstrapper` đang tắt; cache key chứa dữ liệu tenant phải có prefix `tenant_<id>_`.
-- Production nên dùng Redis/cache dùng chung cho `ShouldBeUnique` và queue.
-- Domain production cần TLS và DNS wildcard cho `<shop>.<root-domain>` cùng `platform.<root-domain>`.
-- Filament panel chỉ bind platform host; session cookie tách theo domain.
+- CI/CD: `.github/workflows/deploy.yml` — push `main` → `php artisan test` → SSH deploy (secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, tùy chọn `VPS_PORT`).
+- Hướng dẫn đầy đủ (nginx + php-fpm, TLS wildcard, systemd queue, scheduler, backup, migration/rollback): `docs/deploy-vps.md`.
+
