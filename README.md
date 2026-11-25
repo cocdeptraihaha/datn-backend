@@ -78,6 +78,8 @@ php artisan queue:work
 php artisan schedule:work
 ```
 
+Trên Windows, `php artisan serve` dùng PHP built-in server chỉ một luồng: khi frontend gọi nhiều API đồng thời, một số request bị reset (`net::ERR_CONNECTION_RESET`, axios báo `Network Error`). Dùng Apache của Laragon (mod_php đa luồng, `DocumentRoot` trỏ `backend/public`, cổng 8000) hoặc web server đa luồng khác cho môi trường dev.
+
 Các tenant đã tồn tại có thể seed dữ liệu mẫu:
 
 ```bash
