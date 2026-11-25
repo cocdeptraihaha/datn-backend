@@ -69,6 +69,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Last Used At
+    |--------------------------------------------------------------------------
+    |
+    | Sanctum writes `last_used_at` on every request authenticated with a
+    | bearer token. Disabling it on high-latency local databases removes one
+    | write round-trip per authenticated request.
+    |
+    */
+
+    'last_used_at' => env('SANCTUM_LAST_USED_AT', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Sanctum Middleware
     |--------------------------------------------------------------------------
     |
