@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\PlaceOrderRequest;
+use App\Http\Resources\OrderResource;
+use App\Http\Responses\ApiResponse;
 use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use App\Services\VNPayService;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -20,36 +22,20 @@ use Illuminate\Support\Str;
 
 class TenantCheckoutController extends Controller
 {
-    public function placeOrder(Request $request, VNPayService $vnPayService): JsonResponse
+    public function placeOrder(PlaceOrderRequest $request, VNPayService $vnPayService): JsonResponse
     {
-        $validated = $request->validate([
-            'session_id' => 'required|string',
-            'customer_name' => 'required|string|max:255',
-            'customer_phone' => 'required|string|max:32',
-            'customer_email' => 'nullable|email|max:255',
-            'shipping_address' => 'required|array',
-            'shipping_address.address' => 'required|string',
-            'shipping_address.city' => 'nullable|string',
-            'shipping_address.district' => 'nullable|string',
-            'shipping_address.ward' => 'nullable|string',
-            'shipping_address.province_code' => 'nullable|integer',
-            'shipping_address.ward_code' => 'nullable|integer',
-            'payment_method' => 'required|string|in:cod,vnpay,banking',
-            'bank_code' => 'nullable|string',
-            'notes' => 'nullable|string',
-        ]);
+        $validated = $request->validated();
 
-        $cart = Cart::where('session_id', $validated['session_id'])
-            ->with(['items.variant.product'])
-            ->first();
+        $result = DB::transaction(function () use ($validated, $vnPayService) {
+            $cart = Cart::where('session_id', $validated['session_id'])->lockForUpdate()->first();
+            $cart?->load('items.variant.product');
+            if (! $cart || $cart->items->isEmpty()) {
+                // Giữ nguyên 422 tự dựng của bản gốc.
+                throw new HttpResponseException(response()->json([
+                    'message' => 'Giỏ hàng trống hoặc không tồn tại',
+                ], 422));
+            }
 
-        if (! $cart || $cart->items->isEmpty()) {
-            return response()->json([
-                'message' => 'Giỏ hàng trống hoặc không tồn tại',
-            ], 422);
-        }
-
-        $result = DB::transaction(function () use ($validated, $cart, $vnPayService) {
             // 1. Find or create customer
             $customer = Customer::firstOrCreate(
                 ['phone' => $validated['customer_phone']],
@@ -71,6 +57,8 @@ class TenantCheckoutController extends Controller
 
                 if (! $variant || ! $variant->is_active) {
                     $message = "Sản phẩm {$item->variant->product->name} không còn kinh doanh.";
+                    // 422 với `errors.cart[]` — giữ nguyên shape tự dựng (middleware
+                    // idempotency cache body này).
                     throw new HttpResponseException(response()->json([
                         'message' => $message,
                         'errors' => ['cart' => [$message]],
@@ -104,7 +92,7 @@ class TenantCheckoutController extends Controller
             }
 
             // 3. Create Order
-            $orderNumber = 'ORD-' . strtoupper(Str::random(4)) . '-' . date('YmdHis');
+            $orderNumber = 'ORD-'.strtoupper(Str::random(4)).'-'.date('YmdHis');
             $shippingTotal = 0; // Free shipping or flat
             $grandTotal = $subtotal + $shippingTotal;
 
@@ -166,11 +154,13 @@ class TenantCheckoutController extends Controller
             }
         }
 
-        return response()->json([
-            'message' => 'Đặt hàng thành công!',
-            'order' => $result['order'],
-            'payment_url' => $result['payment_url'],
-        ], 201);
+        // `payment_url` là thông tin điều hướng, không thuộc ruột đơn hàng.
+        return ApiResponse::entity(
+            OrderResource::make($result['order']),
+            'Đặt hàng thành công!',
+            ['payment_url' => $result['payment_url']],
+            201,
+        );
     }
 
     public function showOrder(string $orderNumber): JsonResponse
@@ -179,10 +169,11 @@ class TenantCheckoutController extends Controller
             ->with(['items.variant.product.thumbnail.media'])
             ->firstOrFail();
 
-        return response()->json([
-            'tenant' => tenant('id'),
-            'order' => $order,
-        ]);
+        return ApiResponse::entity(
+            OrderResource::make($order),
+            null,
+            ['tenant' => tenant('id')],
+        );
     }
 
     /**
@@ -204,7 +195,7 @@ class TenantCheckoutController extends Controller
         $transactionStatus = $inputData['vnp_TransactionStatus'] ?? null;
         $amount = isset($inputData['vnp_Amount']) ? ((float) $inputData['vnp_Amount']) / 100 : 0;
 
-        $order = Order::where('order_number', $orderNumber)->first();
+        $order = Order::where('order_number', $orderNumber)->where('payment_method', 'vnpay')->first();
 
         if (! $order) {
             return response()->json([
@@ -218,17 +209,19 @@ class TenantCheckoutController extends Controller
                 'financial_status' => 'paid',
             ]);
 
+            // Dạng D (protocol): frontend đọc thẳng `success`/`message`/`order`
+            // để hiển thị trang kết quả, nên giữ PHẲNG.
             return response()->json([
                 'success' => true,
                 'message' => 'Thanh toán VNPAY thành công',
-                'order' => $order,
+                'order' => OrderResource::make($order),
             ]);
         }
 
         return response()->json([
             'success' => false,
             'message' => 'Giao dịch VNPAY không thành công hoặc bị hủy',
-            'order' => $order,
+            'order' => OrderResource::make($order),
             'response_code' => $responseCode,
         ], 422);
     }

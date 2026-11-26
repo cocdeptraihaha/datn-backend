@@ -96,7 +96,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->notify($ipn);
         $this->notify($ipn);
         $this->getJson($this->adminUrl('admin/orders/'.$orderId))->assertOk()
-            ->assertJsonPath('order.financial_status', 'paid')->assertJsonPath('order.uses_bank_hub', true);
+            ->assertJsonPath('data.financial_status', 'paid')->assertJsonPath('data.uses_bank_hub', true);
         $this->assertDatabaseHas('bank_hub_payments', ['order_id' => $orderId, 'transaction_id' => $ipn['transaction_id']]);
         $this->assertDatabaseCount('bank_hub_payments', 1);
     }

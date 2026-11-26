@@ -62,11 +62,11 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('order.payment_method', 'cod')
-            ->assertJsonPath('order.subtotal', '350.00')
-            ->assertJsonPath('order.grand_total', '350.00')
-            ->assertJsonPath('order.items.0.price', '175.00')
-            ->assertJsonPath('order.items.0.total', '350.00');
+            ->assertJsonPath('data.payment_method', 'cod')
+            ->assertJsonPath('data.subtotal', '350.00')
+            ->assertJsonPath('data.grand_total', '350.00')
+            ->assertJsonPath('data.items.0.price', '175.00')
+            ->assertJsonPath('data.items.0.total', '350.00');
 
         $this->assertSame(6, $variant->fresh()->stock_quantity);
         $this->assertDatabaseMissing('carts', ['id' => $cart->id]);
@@ -74,7 +74,7 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         $this->assertSame(1, Order::count());
         $this->assertSame(1, OrderItem::count());
         Mail::assertQueued(OrderConfirmationMail::class, function (OrderConfirmationMail $mail) use ($response) {
-            return $mail->order->order_number === $response->json('order.order_number');
+            return $mail->order->order_number === $response->json('data.order_number');
         });
     }
 
@@ -108,7 +108,7 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         $first = $this->postJson($url, $payload, $headers)->assertCreated();
         $second = $this->postJson($url, $payload, $headers)->assertCreated();
 
-        $this->assertSame($first->json('order.order_number'), $second->json('order.order_number'));
+        $this->assertSame($first->json('data.order_number'), $second->json('data.order_number'));
         $this->assertSame(5, $variant->fresh()->stock_quantity);
         $this->assertSame(1, Order::count());
         $this->assertSame(1, OrderItem::count());
@@ -141,12 +141,12 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         $first = $this->postJson($url, $firstPayload, $headers)->assertCreated();
         $second = $this->postJson($url, $secondPayload, $headers)->assertCreated();
 
-        $this->assertNotSame($first->json('order.order_number'), $second->json('order.order_number'));
-        $this->assertNotSame($first->json('order.customer_id'), $second->json('order.customer_id'));
-        $this->assertSame('First Guest', $first->json('order.customer_name'));
-        $this->assertSame('first-guest@example.test', $first->json('order.customer_email'));
-        $this->assertSame('Second Guest', $second->json('order.customer_name'));
-        $this->assertSame('second-guest@example.test', $second->json('order.customer_email'));
+        $this->assertNotSame($first->json('data.order_number'), $second->json('data.order_number'));
+        $this->assertNotSame($first->json('data.customer_id'), $second->json('data.customer_id'));
+        $this->assertSame('First Guest', $first->json('data.customer_name'));
+        $this->assertSame('first-guest@example.test', $first->json('data.customer_email'));
+        $this->assertSame('Second Guest', $second->json('data.customer_name'));
+        $this->assertSame('second-guest@example.test', $second->json('data.customer_email'));
         $this->assertSame(7, $variant->fresh()->stock_quantity);
         $this->assertSame(2, Order::count());
         $this->assertDatabaseMissing('carts', ['id' => $firstCart->id]);

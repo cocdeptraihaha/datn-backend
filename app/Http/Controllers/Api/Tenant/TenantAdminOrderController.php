@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\UpdateOrderStatusRequest;
+use App\Http\Resources\OrderResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use Illuminate\Http\JsonResponse;
@@ -13,7 +16,7 @@ class TenantAdminOrderController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Order::with(['items', 'customer']);
+        $query = Order::with(['items', 'customer'])->withExists('bankHubPayment as uses_bank_hub');
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -37,7 +40,8 @@ class TenantAdminOrderController extends Controller
             $query->where('fulfillment_status', $request->input('fulfillment_status'));
         }
 
-        // Status counts for quick tabs
+        // Status counts are store-wide totals, not filtered by the query above.
+        // They must not be folded into the order collection.
         $statusCounts = [
             'all' => Order::count(),
             'open' => Order::where('status', 'open')->count(),
@@ -48,33 +52,32 @@ class TenantAdminOrderController extends Controller
 
         $orders = $query->latest('created_at')->paginate($request->input('per_page', 15));
 
-        return response()->json([
-            'orders' => $orders,
-            'status_counts' => $statusCounts,
-        ]);
+        return ApiResponse::paginated(
+            $orders->through(fn (Order $order) => OrderResource::make($order)->resolve()),
+            ['status_counts' => $statusCounts],
+        );
     }
 
     public function show(int $id): JsonResponse
     {
-        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns'])->findOrFail($id);
+        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns'])
+            ->withExists('bankHubPayment as uses_bank_hub')->findOrFail($id);
 
-        return response()->json([
-            'order' => $order,
-        ]);
+        return ApiResponse::item(OrderResource::make($order));
     }
 
-    public function updateStatus(Request $request, int $id): JsonResponse
+    public function updateStatus(UpdateOrderStatusRequest $request, int $id): JsonResponse
     {
-        $validated = $request->validate([
-            'status' => 'sometimes|string|in:open,confirmed,completed,cancelled',
-            'financial_status' => 'sometimes|string|in:pending,paid,refunded',
-            'fulfillment_status' => 'sometimes|string|in:unfulfilled,fulfilled,delivered',
-        ]);
+        $validated = $request->validated();
 
-        $order = Order::with('items')->findOrFail($id);
-        $previousStatus = $order->status;
-
-        DB::transaction(function () use ($order, $validated, $previousStatus) {
+        $order = DB::transaction(function () use ($id, $validated) {
+            $order = Order::with('items')->lockForUpdate()->findOrFail($id);
+            $previousStatus = $order->status;
+            if (isset($validated['financial_status']) && $validated['financial_status'] !== $order->financial_status
+                && $order->payment_method === 'banking' && $order->bankHubPayment()->exists()) {
+                // Giữ nguyên 422 (cần $order đã lock nên không thể đưa lên FormRequest).
+                abort(422, 'Trạng thái thanh toán VietQR sandbox được xác nhận từ SePay.');
+            }
             $order->fill($validated);
             $order->save();
 
@@ -86,11 +89,13 @@ class TenantAdminOrderController extends Controller
                     }
                 }
             }
+
+            return $order;
         });
 
-        return response()->json([
-            'message' => 'Cập nhật trạng thái đơn hàng thành công.',
-            'order' => $order->fresh(['items', 'customer']),
-        ]);
+        return ApiResponse::entity(
+            OrderResource::make($order->fresh(['items', 'customer'])),
+            'Cập nhật trạng thái đơn hàng thành công.',
+        );
     }
 }

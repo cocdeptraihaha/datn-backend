@@ -147,7 +147,7 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
 
         $this->getJson($this->adminUrl('admin/orders/'.$order->id))
             ->assertOk()
-            ->assertJsonPath('order.returns.0.images.0.url', $media->url);
+            ->assertJsonPath('data.returns.0.images.0.url', $media->url);
 
         $this->deleteJson($this->adminUrl('admin/media/'.$media->id))->assertStatus(422);
     }
