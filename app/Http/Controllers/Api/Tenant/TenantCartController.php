@@ -3,24 +3,34 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\AddCartItemRequest;
+use App\Http\Requests\Tenant\UpdateCartItemRequest;
+use App\Http\Resources\CartResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\ProductVariant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class TenantCartController extends Controller
 {
+    private const CART_RELATIONS = [
+        'items.variant.product.thumbnail.media',
+        'items.variant.attributeValues.attribute',
+    ];
+
     private function getOrCreateCart(Request $request): Cart
     {
         $sessionId = $request->header('X-Cart-Session') ?? $request->input('session_id');
 
         if (! $sessionId) {
-            $sessionId = (string) \Illuminate\Support\Str::uuid();
+            $sessionId = (string) Str::uuid();
         }
 
         $cart = Cart::firstOrCreate(['session_id' => $sessionId]);
-        $cart->load(['items.variant.product.thumbnail.media', 'items.variant.attributeValues.attribute']);
+        $cart->load(self::CART_RELATIONS);
 
         return $cart;
     }
@@ -29,23 +39,18 @@ class TenantCartController extends Controller
     {
         $cart = $this->getOrCreateCart($request);
 
-        return response()->json([
-            'session_id' => $cart->session_id,
-            'cart' => $cart,
-        ]);
+        // `session_id` là thông tin vận chuyển phiên, không phải ruột giỏ hàng.
+        return ApiResponse::entity(CartResource::make($cart), null, ['session_id' => $cart->session_id]);
     }
 
-    public function addItem(Request $request): JsonResponse
+    public function addItem(AddCartItemRequest $request): JsonResponse
     {
-        $request->validate([
-            'variant_id' => 'required|exists:product_variants,id',
-            'quantity' => 'required|integer|min:1',
-        ]);
+        $validated = $request->validated();
 
-        $variant = ProductVariant::findOrFail($request->input('variant_id'));
-        if ($variant->stock_quantity < $request->input('quantity')) {
+        $variant = ProductVariant::findOrFail($validated['variant_id']);
+        if ($variant->stock_quantity < $validated['quantity']) {
             return response()->json([
-                'message' => 'Số lượng tồn kho không đủ (còn ' . $variant->stock_quantity . ' sản phẩm)',
+                'message' => 'Số lượng tồn kho không đủ (còn '.$variant->stock_quantity.' sản phẩm)',
             ], 422);
         }
 
@@ -56,52 +61,50 @@ class TenantCartController extends Controller
             'variant_id' => $variant->id,
         ]);
 
-        $newQty = ($item->exists ? $item->quantity : 0) + $request->input('quantity');
+        $newQty = ($item->exists ? $item->quantity : 0) + $validated['quantity'];
 
         if ($variant->stock_quantity < $newQty) {
             return response()->json([
-                'message' => 'Tổng số lượng vượt quá tồn kho (còn ' . $variant->stock_quantity . ' sản phẩm)',
+                'message' => 'Tổng số lượng vượt quá tồn kho (còn '.$variant->stock_quantity.' sản phẩm)',
             ], 422);
         }
 
         $item->quantity = $newQty;
         $item->save();
 
-        $cart->load(['items.variant.product.thumbnail.media', 'items.variant.attributeValues.attribute']);
+        $cart->load(self::CART_RELATIONS);
 
-        return response()->json([
-            'message' => 'Đã thêm sản phẩm vào giỏ hàng',
-            'session_id' => $cart->session_id,
-            'cart' => $cart,
-        ]);
+        return ApiResponse::entity(
+            CartResource::make($cart),
+            'Đã thêm sản phẩm vào giỏ hàng',
+            ['session_id' => $cart->session_id],
+        );
     }
 
-    public function updateItem(Request $request, int $itemId): JsonResponse
+    public function updateItem(UpdateCartItemRequest $request, int $itemId): JsonResponse
     {
-        $request->validate([
-            'quantity' => 'required|integer|min:1',
-        ]);
+        $validated = $request->validated();
 
         $cart = $this->getOrCreateCart($request);
         $item = CartItem::where('cart_id', $cart->id)->where('id', $itemId)->firstOrFail();
 
         $variant = $item->variant;
-        if ($variant->stock_quantity < $request->input('quantity')) {
+        if ($variant->stock_quantity < $validated['quantity']) {
             return response()->json([
-                'message' => 'Số lượng tồn kho không đủ (còn ' . $variant->stock_quantity . ' sản phẩm)',
+                'message' => 'Số lượng tồn kho không đủ (còn '.$variant->stock_quantity.' sản phẩm)',
             ], 422);
         }
 
-        $item->quantity = $request->input('quantity');
+        $item->quantity = $validated['quantity'];
         $item->save();
 
-        $cart->load(['items.variant.product.thumbnail.media', 'items.variant.attributeValues.attribute']);
+        $cart->load(self::CART_RELATIONS);
 
-        return response()->json([
-            'message' => 'Cập nhật giỏ hàng thành công',
-            'session_id' => $cart->session_id,
-            'cart' => $cart,
-        ]);
+        return ApiResponse::entity(
+            CartResource::make($cart),
+            'Cập nhật giỏ hàng thành công',
+            ['session_id' => $cart->session_id],
+        );
     }
 
     public function removeItem(Request $request, int $itemId): JsonResponse
@@ -109,12 +112,12 @@ class TenantCartController extends Controller
         $cart = $this->getOrCreateCart($request);
         CartItem::where('cart_id', $cart->id)->where('id', $itemId)->delete();
 
-        $cart->load(['items.variant.product.thumbnail.media', 'items.variant.attributeValues.attribute']);
+        $cart->load(self::CART_RELATIONS);
 
-        return response()->json([
-            'message' => 'Đã xóa sản phẩm khỏi giỏ',
-            'session_id' => $cart->session_id,
-            'cart' => $cart,
-        ]);
+        return ApiResponse::entity(
+            CartResource::make($cart),
+            'Đã xóa sản phẩm khỏi giỏ',
+            ['session_id' => $cart->session_id],
+        );
     }
 }

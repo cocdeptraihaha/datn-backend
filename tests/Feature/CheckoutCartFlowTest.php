@@ -29,12 +29,12 @@ class CheckoutCartFlowTest extends TenantApiTestCase
             'quantity' => 2,
             'price' => 1,
         ], $headers)->assertOk()
-            ->assertJsonPath('cart.items.0.quantity', 2);
+            ->assertJsonPath('data.items.0.quantity', 2);
 
         $item = CartItem::firstOrFail();
         $this->putJson($url.'/'.$item->id, ['quantity' => 4], $headers)
             ->assertOk()
-            ->assertJsonPath('cart.items.0.quantity', 4);
+            ->assertJsonPath('data.items.0.quantity', 4);
 
         $this->putJson($url.'/'.$item->id, ['quantity' => 6], $headers)
             ->assertUnprocessable();
@@ -43,7 +43,7 @@ class CheckoutCartFlowTest extends TenantApiTestCase
 
         $this->deleteJson($url.'/'.$item->id, [], $headers)
             ->assertOk()
-            ->assertJsonPath('cart.items', []);
+            ->assertJsonPath('data.items', []);
         $this->assertDatabaseMissing('cart_items', ['id' => $item->id]);
     }
 
