@@ -10,6 +10,18 @@ use Symfony\Component\HttpFoundation\Response;
 class IdempotencyMiddleware
 {
     /**
+     * Bump khi hình dạng response của route được idempotency bọc thay đổi.
+     *
+     * Middleware cache nguyên response body trong 24h; nếu không version hoá
+     * key thì sau khi đổi envelope, client gửi lại cùng Idempotency-Key sẽ
+     * nhận body định dạng cũ và frontend vỡ. Version nằm trong key để bản
+     * mới tự bỏ qua toàn bộ entry cũ mà không cần cache:clear khi deploy.
+     *
+     * 1: envelope phẳng cũ. 2: envelope {data, meta}.
+     */
+    public const CACHE_VERSION = 2;
+
+    /**
      * Handle an incoming request.
      *
      * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
@@ -31,7 +43,7 @@ class IdempotencyMiddleware
         $sessionScope = $sessionId === null
             ? 'no-session'
             : hash('sha256', (string) $sessionId);
-        $cacheKey = 'idempotency:' . tenant('id') . ':' . $actorId . ':' . $sessionScope . ':' . $idempotencyKey;
+        $cacheKey = 'idempotency:v' . self::CACHE_VERSION . ':' . tenant('id') . ':' . $actorId . ':' . $sessionScope . ':' . $idempotencyKey;
 
         if (Cache::has($cacheKey)) {
             $cachedResponse = Cache::get($cacheKey);
