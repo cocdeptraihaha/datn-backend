@@ -42,7 +42,7 @@ class CheckTenantPermission
             return response()->json(['message' => 'Forbidden: You do not belong to this store.'], 403);
         }
 
-        $granted = config('tenant_permissions.'. $membership->role, []);
+        $granted = config('tenant_permissions.'.$membership->role, []);
         $allowed = in_array('*', $granted, true)
             || array_diff($permissions, $granted) === [];
 

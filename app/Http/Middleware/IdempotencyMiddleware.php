@@ -24,17 +24,17 @@ class IdempotencyMiddleware
     /**
      * Handle an incoming request.
      *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     * @param  Closure(Request): (Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (!in_array($request->method(), ['POST', 'PUT'])) {
+        if (! in_array($request->method(), ['POST', 'PUT'])) {
             return $next($request);
         }
 
         $idempotencyKey = $request->header('Idempotency-Key');
 
-        if (!$idempotencyKey) {
+        if (! $idempotencyKey) {
             return $next($request);
         }
 
@@ -43,7 +43,7 @@ class IdempotencyMiddleware
         $sessionScope = $sessionId === null
             ? 'no-session'
             : hash('sha256', (string) $sessionId);
-        $cacheKey = 'idempotency:v' . self::CACHE_VERSION . ':' . tenant('id') . ':' . $actorId . ':' . $sessionScope . ':' . $idempotencyKey;
+        $cacheKey = 'idempotency:v'.self::CACHE_VERSION.':'.tenant('id').':'.$actorId.':'.$sessionScope.':'.$idempotencyKey;
 
         if (Cache::has($cacheKey)) {
             $cachedResponse = Cache::get($cacheKey);
@@ -55,9 +55,9 @@ class IdempotencyMiddleware
             );
         }
 
-        $lock = Cache::lock('lock_' . $cacheKey, 10);
+        $lock = Cache::lock('lock_'.$cacheKey, 10);
 
-        if (!$lock->get()) {
+        if (! $lock->get()) {
             return response('Request is processing', 409);
         }
 
@@ -71,7 +71,7 @@ class IdempotencyMiddleware
             if ($response->getStatusCode() < 500) {
                 $responseData = [
                     'content' => $response->getContent(),
-                    'status'  => $response->getStatusCode(),
+                    'status' => $response->getStatusCode(),
                     'headers' => $response->headers->all(),
                 ];
 
