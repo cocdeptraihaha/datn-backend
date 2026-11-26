@@ -169,7 +169,7 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
             'tracking_number' => 'TRACK-123',
             'shipping_provider' => 'GHN',
         ])->assertOk()
-            ->assertJsonPath('status', 'shipped')
-            ->assertJsonPath('tracking_number', 'TRACK-123');
+            ->assertJsonPath('data.status', 'shipped')
+            ->assertJsonPath('data.tracking_number', 'TRACK-123');
     }
 }

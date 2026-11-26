@@ -3,50 +3,35 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\UpdateFulfillmentStatusRequest;
+use App\Http\Resources\FulfillmentResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Fulfillment;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class FulfillmentController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(): JsonResponse
     {
-        $fulfillments = Fulfillment::with('order')->latest()->paginate(15);
-
-        return response()->json($fulfillments);
+        return ApiResponse::paginated(
+            Fulfillment::with('order')->latest()->paginate(15)
+                ->through(fn (Fulfillment $fulfillment) => FulfillmentResource::make($fulfillment)->resolve()),
+        );
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
+    public function show(string $id): JsonResponse
     {
         $fulfillment = Fulfillment::with('order')->findOrFail($id);
 
-        return response()->json($fulfillment);
+        return ApiResponse::item(FulfillmentResource::make($fulfillment));
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function updateStatus(Request $request, string $id)
+    public function updateStatus(UpdateFulfillmentStatusRequest $request, string $id): JsonResponse
     {
-        $request->validate([
-            'status' => 'required|string',
-            'tracking_number' => 'nullable|string',
-            'shipping_provider' => 'nullable|string',
-        ]);
-
         $fulfillment = Fulfillment::findOrFail($id);
 
-        $fulfillment->update($request->only([
-            'status',
-            'tracking_number',
-            'shipping_provider',
-        ]));
+        $fulfillment->update($request->validated());
 
-        return response()->json($fulfillment);
+        return ApiResponse::item(FulfillmentResource::make($fulfillment));
     }
 }
