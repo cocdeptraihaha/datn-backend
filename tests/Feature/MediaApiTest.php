@@ -79,7 +79,7 @@ class MediaApiTest extends TenantApiTestCase
 
         $this->getJson($this->adminUrl('admin/products/'.$product->id))
             ->assertOk()
-            ->assertJsonPath('thumbnail.media.url', $media->url);
+            ->assertJsonPath('data.thumbnail.media.url', $media->url);
     }
 
     public function test_product_gallery_supports_multiple_images_and_thumbnail_switch(): void
@@ -102,15 +102,15 @@ class MediaApiTest extends TenantApiTestCase
 
         $this->getJson($this->adminUrl('admin/products/'.$product->id))
             ->assertOk()
-            ->assertJsonCount(2, 'images')
-            ->assertJsonPath('thumbnail.media.url', $first->url);
+            ->assertJsonCount(2, 'data.images')
+            ->assertJsonPath('data.thumbnail.media.url', $first->url);
 
         $this->patchJson($this->adminUrl('admin/products/'.$product->id.'/images/'.$secondImage['id']), [
             'is_thumbnail' => true,
         ])->assertOk();
 
         $this->getJson($this->adminUrl('admin/products/'.$product->id))
-            ->assertJsonPath('thumbnail.media.url', $second->url);
+            ->assertJsonPath('data.thumbnail.media.url', $second->url);
         $this->assertDatabaseHas('product_images', ['id' => $firstImage['id'], 'is_thumbnail' => false]);
 
         $this->deleteJson($this->adminUrl('admin/products/'.$product->id.'/images/'.$secondImage['id']))
@@ -118,7 +118,7 @@ class MediaApiTest extends TenantApiTestCase
 
         $this->assertDatabaseMissing('product_images', ['id' => $secondImage['id']]);
         $this->getJson($this->adminUrl('admin/products/'.$product->id))
-            ->assertJsonPath('thumbnail.media.url', $first->url);
+            ->assertJsonPath('data.thumbnail.media.url', $first->url);
     }
 
     public function test_admin_can_update_and_delete_media(): void
