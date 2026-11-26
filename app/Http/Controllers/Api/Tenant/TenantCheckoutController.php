@@ -32,6 +32,8 @@ class TenantCheckoutController extends Controller
             'shipping_address.city' => 'nullable|string',
             'shipping_address.district' => 'nullable|string',
             'shipping_address.ward' => 'nullable|string',
+            'shipping_address.province_code' => 'nullable|integer',
+            'shipping_address.ward_code' => 'nullable|integer',
             'payment_method' => 'required|string|in:cod,vnpay,banking',
             'bank_code' => 'nullable|string',
             'notes' => 'nullable|string',

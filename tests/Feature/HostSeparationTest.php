@@ -138,6 +138,31 @@ class HostSeparationTest extends TestCase
         $this->getJson('http://platform.localhost/api/tenant-info')->assertNotFound();
     }
 
+    public function test_tenant_storefront_api_resolves_tenant_from_requested_host_header(): void
+    {
+        [, , $domain] = $this->tenantWithMember('owner', 'header-shop.localhost');
+
+        // The browser calls the env API origin; the storefront hostname rides
+        // along in X-Tenant-Host so the tenant can still be resolved.
+        $this->withHeader('X-Tenant-Host', $domain)
+            ->getJson('http://localhost/api/tenant-info')
+            ->assertOk()
+            ->assertJsonPath('domain', $domain);
+    }
+
+    public function test_requested_host_header_cannot_resolve_unknown_or_central_hosts(): void
+    {
+        $this->tenantWithMember('owner', 'known-shop.localhost');
+
+        $this->withHeader('X-Tenant-Host', 'nope.localhost')
+            ->getJson('http://localhost/api/tenant-info')
+            ->assertNotFound();
+
+        $this->withHeader('X-Tenant-Host', 'platform.localhost')
+            ->getJson('http://localhost/api/tenant-info')
+            ->assertNotFound();
+    }
+
     private function tenantWithMember(string $role, string $domain = 'host-scope.localhost'): array
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));

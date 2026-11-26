@@ -57,8 +57,10 @@ class CustomerAccountController extends Controller
             'address' => 'required|array',
             'address.street' => 'required|string',
             'address.city' => 'required|string',
-            'address.district' => 'required|string',
+            'address.district' => 'nullable|string',
             'address.ward' => 'required|string',
+            'address.province_code' => 'nullable|integer',
+            'address.ward_code' => 'nullable|integer',
         ]);
 
         $customer = $request->user();

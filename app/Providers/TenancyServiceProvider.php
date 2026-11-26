@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Http\Middleware\UseRequestedTenantHost;
 use App\Jobs\SeedTenantSampleStore;
 use App\Jobs\SeedTenantSitePages;
 use Illuminate\Contracts\Http\Kernel;
@@ -138,6 +139,10 @@ class TenancyServiceProvider extends ServiceProvider
     protected function makeTenancyMiddlewareHighestPriority()
     {
         $tenancyMiddleware = [
+            // Must run before central-domain blocking so the browser can pass
+            // the storefront hostname while the API base URL stays env-driven.
+            UseRequestedTenantHost::class,
+
             // Even higher priority than the initialization middleware
             Middleware\PreventAccessFromCentralDomains::class,
 

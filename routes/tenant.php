@@ -11,13 +11,17 @@ use App\Http\Controllers\Api\Tenant\TenantCheckoutController;
 use App\Http\Controllers\Api\Tenant\TenantInfoController;
 use App\Http\Controllers\Api\Tenant\TenantProductController;
 use App\Http\Controllers\Api\Tenant\TenantReviewController;
+use App\Http\Middleware\UseRequestedTenantHost;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
 use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
 
 // The `api` group already applies throttle:api; Stancl middlewares stay last.
+// UseRequestedTenantHost runs before resolution so the browser can pass the
+// storefront hostname while the API base URL stays env-driven.
 Route::middleware([
     'api',
+    UseRequestedTenantHost::class,
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
 ])->prefix('api')->group(function () {
