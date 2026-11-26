@@ -1,6 +1,9 @@
 <?php
 
+use App\Models\Tenant;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
+use Stancl\Tenancy\Database\Models\Domain;
 
 return [
 
@@ -133,9 +136,9 @@ return [
 
     // Tenant resolver caches Eloquent models; anything else from cache stays plain data.
     'serializable_classes' => [
-        \App\Models\Tenant::class,
-        \Stancl\Tenancy\Database\Models\Domain::class,
-        \Illuminate\Database\Eloquent\Collection::class,
+        Tenant::class,
+        Domain::class,
+        Collection::class,
     ],
 
 ];
