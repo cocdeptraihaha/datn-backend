@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreReviewRequest;
+use App\Http\Resources\ReviewResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Media;
 use App\Models\Product;
 use App\Services\Tenant\StorefrontCache;
@@ -21,39 +24,28 @@ class TenantReviewController extends Controller
 
         $reviews = $product->reviews()
             ->where('status', 'approved')
-            ->with(['customer:id,first_name,last_name', 'images.media'])
+            ->with(['customer:id,name', 'images.media'])
             ->latest()
             ->paginate($request->input('per_page', 10));
 
         $avgRating = $product->reviews()->where('status', 'approved')->avg('rating') ?? 0;
 
-        return response()->json([
-            'reviews' => $reviews,
-            'average_rating' => round($avgRating, 1),
+        return ApiResponse::paginated($reviews, [
+            'average_rating' => round((float) $avgRating, 1),
             'total_reviews' => $reviews->total(),
         ]);
     }
 
-    public function store(Request $request, string $identifier): JsonResponse
+    public function store(StoreReviewRequest $request, string $identifier): JsonResponse
     {
-        $request->validate([
-            'rating' => 'required|integer|min:1|max:5',
-            'comment' => 'nullable|string|max:1000',
-            'images' => 'sometimes|array|max:5',
-            'images.*' => 'file|mimes:jpeg,jpg,png,webp|max:5120',
-        ]);
-
         $product = Product::where('id', $identifier)
             ->orWhere('slug', $identifier)
             ->firstOrFail();
 
-        // Customer ID from auth token
-        $customerId = $request->user()->id;
-
         $review = $product->reviews()->create([
-            'customer_id' => $customerId,
-            'rating' => $request->rating,
-            'comment' => $request->comment,
+            'customer_id' => $request->user()->id,
+            'rating' => $request->validated('rating'),
+            'comment' => $request->validated('comment'),
             'status' => 'pending', // Requires admin approval
         ]);
 
@@ -81,12 +73,13 @@ class TenantReviewController extends Controller
             ]);
         }
 
-        // Clear product cache
         StorefrontCache::invalidate();
 
-        return response()->json([
-            'message' => 'Review submitted successfully and is pending approval.',
-            'review' => $review->load('images.media'),
-        ], 201);
+        return ApiResponse::entity(
+            ReviewResource::make($review->load('images.media')),
+            'Review submitted successfully and is pending approval.',
+            [],
+            201,
+        );
     }
 }

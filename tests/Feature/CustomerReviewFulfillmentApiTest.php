@@ -66,8 +66,8 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
 
         $this->getJson($this->tenantUrl($domain, 'products/'.$product->slug.'/reviews'))
             ->assertOk()
-            ->assertJsonPath('total_reviews', 1)
-            ->assertJsonPath('average_rating', 5);
+            ->assertJsonPath('meta.total_reviews', 1)
+            ->assertJsonPath('meta.average_rating', 5);
     }
 
     public function test_customer_review_accepts_multiple_images(): void
@@ -107,10 +107,10 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
             'Authorization' => 'Bearer '.$token,
         ]);
 
-        $response->assertCreated()->assertJsonCount(2, 'review.images');
+        $response->assertCreated()->assertJsonCount(2, 'data.images');
         $this->assertDatabaseCount('review_images', 2);
 
-        $imageUrl = $response->json('review.images.0.media.url');
+        $imageUrl = $response->json('data.images.0.media.url');
         $this->app['auth']->forgetGuards();
         Sanctum::actingAs($user);
         $this->getJson($this->adminUrl('admin/reviews'))
