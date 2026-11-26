@@ -24,7 +24,7 @@ class OperationsApiTest extends TenantApiTestCase
             'type' => 'percentage',
             'value' => 10,
             'usage_limit' => 50,
-        ])->assertCreated()->assertJsonPath('code', 'SAVE10');
+        ])->assertCreated()->assertJsonPath('data.code', 'SAVE10');
     }
 
     public function test_staff_cannot_manage_discounts_or_read_invoices(): void
