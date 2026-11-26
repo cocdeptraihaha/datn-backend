@@ -97,8 +97,8 @@ class StoreCreationFallbackTest extends TestCase
             'store_name' => 'Cửa hàng fallback',
         ])
             ->assertCreated()
-            ->assertJsonPath('store.status', 'active')
-            ->assertJsonPath('store_url', 'http://fallback-shop.localhost');
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('meta.store_url', 'http://fallback-shop.localhost');
 
         $tenant = Tenant::query()->findOrFail('fallback-shop');
         $this->assertSame('active', $tenant->status);

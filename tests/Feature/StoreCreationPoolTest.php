@@ -25,9 +25,9 @@ class StoreCreationPoolTest extends TenantApiTestCase
             'store_name' => 'Cửa hàng của tôi',
         ])
             ->assertCreated()
-            ->assertJsonPath('store.id', $tenant->id)
-            ->assertJsonPath('store.status', 'active')
-            ->assertJsonPath('store_url', 'http://my-shop.localhost');
+            ->assertJsonPath('data.id', $tenant->id)
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('meta.store_url', 'http://my-shop.localhost');
 
         $tenant->refresh();
 

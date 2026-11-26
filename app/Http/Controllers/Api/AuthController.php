@@ -3,6 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\ForgotPasswordRequest;
+use App\Http\Requests\Api\LoginRequest;
+use App\Http\Requests\Api\RegisterRequest;
+use App\Http\Requests\Api\ResetPasswordRequest;
+use App\Http\Requests\Api\StoreCreationRequest;
+use App\Http\Resources\TenantResource;
+use App\Http\Resources\UserResource;
+use App\Http\Responses\ApiResponse;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
 use App\Services\Subscription\SubscriptionService;
@@ -16,13 +24,9 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    public function register(Request $request): JsonResponse
+    public function register(RegisterRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|min:8',
-        ]);
+        $validated = $request->validated();
 
         $user = User::create([
             'name' => $validated['name'],
@@ -32,22 +36,17 @@ class AuthController extends Controller
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
-        return response()->json([
-            'user' => $user,
-            'token' => $token,
-        ], 201);
+        return ApiResponse::entity(UserResource::make($user), null, ['token' => $token], 201);
     }
 
-    public function login(Request $request): JsonResponse
+    public function login(LoginRequest $request): JsonResponse
     {
-        $request->validate([
-            'email' => 'required|email',
-            'password' => 'required',
-        ]);
+        $validated = $request->validated();
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::where('email', $validated['email'])->first();
 
-        if (! $user || ! Hash::check($request->password, $user->password)) {
+        if (! $user || ! Hash::check($validated['password'], $user->password)) {
+            // Giữ nguyên 422 trên key `email` của bản gốc.
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
@@ -55,10 +54,11 @@ class AuthController extends Controller
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
-        return response()->json([
-            'user' => $user->load('tenants.domains'),
-            'token' => $token,
-        ]);
+        return ApiResponse::entity(
+            UserResource::make($user->load('tenants.domains')),
+            null,
+            ['token' => $token],
+        );
     }
 
     public function logout(Request $request): JsonResponse
@@ -73,11 +73,9 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out successfully.']);
     }
 
-    public function forgotPassword(Request $request): JsonResponse
+    public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
     {
-        $request->validate(['email' => 'required|email']);
-
-        Password::sendResetLink($request->only('email'), function (User $user, string $token) {
+        Password::sendResetLink($request->validated(), function (User $user, string $token) {
             Mail::to($user->email)->queue(new ResetPasswordMail($token, $user->email));
         });
 
@@ -87,13 +85,11 @@ class AuthController extends Controller
         ]);
     }
 
-    public function resetPassword(Request $request): JsonResponse
+    public function resetPassword(ResetPasswordRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'token' => 'required|string',
-            'email' => 'required|email',
-            'password' => 'required|string|min:8|confirmed',
-        ]);
+        // Password::reset cần đúng 3 key token/email/password — `validated()`
+        // đã loại bỏ `password_confirmation` nên khớp yêu cầu.
+        $validated = $request->validated();
 
         $status = Password::reset($validated, function (User $user, string $password) {
             $user->forceFill(['password' => Hash::make($password)])->save();
@@ -111,13 +107,11 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json([
-            'user' => $request->user()->load('tenants.domains'),
-        ]);
+        return ApiResponse::item(UserResource::make($request->user()->load('tenants.domains')));
     }
 
     public function createStore(
-        Request $request,
+        StoreCreationRequest $request,
         TenantPoolService $poolService,
         SubscriptionService $subscriptions,
     ): JsonResponse {
@@ -127,17 +121,14 @@ class AuthController extends Controller
         // cửa hàng. UI chặn trước bằng trang subscription, đây là lớp bảo vệ
         // phía server.
         if (! $subscriptions->hasAccess($user)) {
+            // Giữ nguyên 402 + `code` ở root của bản gốc.
             return response()->json([
                 'message' => 'Bạn cần đăng ký gói cước trước khi tạo cửa hàng.',
                 'code' => 'subscription_required',
             ], 402);
         }
 
-        $validated = $request->validate([
-            'store_id' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
-            'domain' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
-            'store_name' => ['nullable', 'string', 'max:180'],
-        ]);
+        $validated = $request->validated();
 
         $slug = $validated['domain'];
         $storeName = $validated['store_name'] ?? $validated['store_id'];
@@ -153,10 +144,11 @@ class AuthController extends Controller
 
         $fullDomain = $poolService->fullDomain($slug);
 
-        return response()->json([
-            'message' => 'Store created successfully.',
-            'store' => $store->load('domains'),
-            'store_url' => 'http://'.$fullDomain,
-        ], 201);
+        return ApiResponse::entity(
+            TenantResource::make($store->load('domains')),
+            'Store created successfully.',
+            ['store_url' => 'http://'.$fullDomain],
+            201,
+        );
     }
 }

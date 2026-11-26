@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\PlatformInvoice;
 use App\Models\Plan;
+use App\Models\PlatformInvoice;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
@@ -47,9 +47,9 @@ class SubscriptionFlowTest extends TestCase
 
         $this->getJson('http://localhost/api/subscription')
             ->assertOk()
-            ->assertJsonPath('status', 'none')
-            ->assertJsonPath('can_create_store', false)
-            ->assertJsonPath('trial_available', true);
+            ->assertJsonPath('data.status', 'none')
+            ->assertJsonPath('data.can_create_store', false)
+            ->assertJsonPath('data.trial_available', true);
     }
 
     public function test_account_can_start_the_free_trial_only_once(): void
@@ -59,10 +59,10 @@ class SubscriptionFlowTest extends TestCase
 
         $this->postJson('http://localhost/api/subscription/trial')
             ->assertCreated()
-            ->assertJsonPath('status', 'trialing')
-            ->assertJsonPath('can_create_store', true)
-            ->assertJsonPath('trial_available', false)
-            ->assertJsonPath('days_remaining', 7);
+            ->assertJsonPath('meta.status', 'trialing')
+            ->assertJsonPath('meta.can_create_store', true)
+            ->assertJsonPath('meta.trial_available', false)
+            ->assertJsonPath('meta.days_remaining', 7);
 
         $this->postJson('http://localhost/api/subscription/trial')
             ->assertUnprocessable();
@@ -75,9 +75,9 @@ class SubscriptionFlowTest extends TestCase
 
         $this->postJson('http://localhost/api/subscription/subscribe')
             ->assertCreated()
-            ->assertJsonPath('status', 'active')
-            ->assertJsonPath('can_create_store', true)
-            ->assertJsonPath('plan.slug', 'starter');
+            ->assertJsonPath('meta.status', 'active')
+            ->assertJsonPath('meta.can_create_store', true)
+            ->assertJsonPath('meta.plan.slug', 'starter');
 
         $subscription = Subscription::query()->where('user_id', $user->id)->firstOrFail();
 
@@ -137,8 +137,8 @@ class SubscriptionFlowTest extends TestCase
 
         $this->getJson('http://localhost/api/subscription')
             ->assertOk()
-            ->assertJsonPath('status', 'active')
-            ->assertJsonPath('can_create_store', true);
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.can_create_store', true);
 
         $this->assertSame(1, PlatformInvoice::query()->count());
     }
@@ -177,8 +177,8 @@ class SubscriptionFlowTest extends TestCase
 
         $this->getJson('http://localhost/api/subscription')
             ->assertOk()
-            ->assertJsonPath('status', 'expired')
-            ->assertJsonPath('can_create_store', false);
+            ->assertJsonPath('data.status', 'expired')
+            ->assertJsonPath('data.can_create_store', false);
 
         $this->postJson('http://localhost/api/auth/stores', [
             'store_id' => 'late-shop',

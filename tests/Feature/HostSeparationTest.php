@@ -121,7 +121,7 @@ class HostSeparationTest extends TestCase
         $this->postJson('http://platform.localhost/api/auth/login', [
             'email' => $superadmin->email,
             'password' => 'password',
-        ])->assertOk()->assertJsonStructure(['token', 'user']);
+        ])->assertOk()->assertJsonStructure(['data', 'meta' => ['token']]);
 
         $this->postJson('http://localhost/api/auth/login', [
             'email' => $superadmin->email,

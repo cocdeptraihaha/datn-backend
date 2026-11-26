@@ -29,13 +29,13 @@ class TenantAccessFlowTest extends TestCase
         $login = $this->postJson('/api/auth/login', [
             'email' => $user->email,
             'password' => 'password',
-        ])->assertOk()->assertJsonPath('user.tenants.0.id', $tenant->id)
-            ->assertJsonPath('user.tenants.0.pivot.role', 'owner');
+        ])->assertOk()->assertJsonPath('data.tenants.0.id', $tenant->id)
+            ->assertJsonPath('data.tenants.0.pivot.role', 'owner');
 
-        $this->withToken($login->json('token'))
+        $this->withToken($login->json('meta.token'))
             ->getJson('/api/auth/me')
             ->assertOk()
-            ->assertJsonPath('user.id', $user->id);
+            ->assertJsonPath('data.id', $user->id);
     }
 
     public function test_owner_can_list_members_and_create_a_staff_account(): void
