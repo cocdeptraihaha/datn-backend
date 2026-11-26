@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SuperAdmin\ToggleSuperAdminRequest;
+use App\Http\Resources\UserResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +20,7 @@ class SuperAdminUserController extends Controller
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'ilike', "%{$search}%")
-                  ->orWhere('email', 'ilike', "%{$search}%");
+                    ->orWhere('email', 'ilike', "%{$search}%");
             });
         }
 
@@ -25,18 +28,18 @@ class SuperAdminUserController extends Controller
             $query->where('is_super_admin', filter_var($request->input('is_super_admin'), FILTER_VALIDATE_BOOLEAN));
         }
 
-        $users = $query->latest('created_at')->paginate($request->input('per_page', 15));
-
-        return response()->json($users);
+        return ApiResponse::paginated(
+            $query->latest('created_at')->paginate($request->input('per_page', 15))
+                ->through(fn (User $user) => UserResource::make($user)->resolve()),
+        );
     }
 
-    public function toggleSuperAdmin(Request $request, User $user): JsonResponse
+    public function toggleSuperAdmin(ToggleSuperAdminRequest $request, User $user): JsonResponse
     {
-        $validated = $request->validate([
-            'is_super_admin' => 'required|boolean',
-        ]);
+        $validated = $request->validated();
 
         $currentUser = $request->user();
+        // Giữ nguyên 422 khi tự thu quyền (authorize() sẽ biến thành 403).
         if ($currentUser->id === $user->id && ! $validated['is_super_admin']) {
             return response()->json([
                 'message' => 'You cannot revoke your own Super Admin privilege.',
@@ -46,9 +49,9 @@ class SuperAdminUserController extends Controller
         $user->is_super_admin = $validated['is_super_admin'];
         $user->save();
 
-        return response()->json([
-            'message' => 'User super admin status updated successfully.',
-            'user' => $user->load('tenants.domains'),
-        ]);
+        return ApiResponse::entity(
+            UserResource::make($user->load('tenants.domains')),
+            'User super admin status updated successfully.',
+        );
     }
 }

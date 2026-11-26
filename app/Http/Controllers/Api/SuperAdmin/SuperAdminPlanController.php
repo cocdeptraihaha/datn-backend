@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SuperAdmin\StorePlanRequest;
+use App\Http\Requests\SuperAdmin\UpdatePlanRequest;
+use App\Http\Resources\PlanResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class SuperAdminPlanController extends Controller
@@ -14,20 +17,12 @@ class SuperAdminPlanController extends Controller
     {
         $plans = Plan::withCount('subscriptions')->orderBy('price', 'asc')->get();
 
-        return response()->json($plans);
+        return ApiResponse::collection(PlanResource::collection($plans)->resolve());
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StorePlanRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'slug' => 'nullable|string|max:255|unique:plans,slug',
-            'price' => 'required|numeric|min:0',
-            'interval' => 'required|string|in:month,year',
-            'limits' => 'nullable|array',
-            'features' => 'nullable|array',
-            'is_active' => 'nullable|boolean',
-        ]);
+        $validated = $request->validated();
 
         if (empty($validated['slug'])) {
             $validated['slug'] = Str::slug($validated['name']);
@@ -35,35 +30,19 @@ class SuperAdminPlanController extends Controller
 
         $plan = Plan::create($validated);
 
-        return response()->json([
-            'message' => 'SaaS Plan created successfully.',
-            'plan' => $plan,
-        ], 201);
+        return ApiResponse::entity(PlanResource::make($plan), 'SaaS Plan created successfully.', [], 201);
     }
 
     public function show(Plan $plan): JsonResponse
     {
-        return response()->json($plan->loadCount('subscriptions'));
+        return ApiResponse::item(PlanResource::make($plan->loadCount('subscriptions')));
     }
 
-    public function update(Request $request, Plan $plan): JsonResponse
+    public function update(UpdatePlanRequest $request, Plan $plan): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => 'sometimes|required|string|max:255',
-            'slug' => 'sometimes|nullable|string|max:255|unique:plans,slug,' . $plan->id,
-            'price' => 'sometimes|required|numeric|min:0',
-            'interval' => 'sometimes|required|string|in:month,year',
-            'limits' => 'nullable|array',
-            'features' => 'nullable|array',
-            'is_active' => 'nullable|boolean',
-        ]);
+        $plan->update($request->validated());
 
-        $plan->update($validated);
-
-        return response()->json([
-            'message' => 'SaaS Plan updated successfully.',
-            'plan' => $plan,
-        ]);
+        return ApiResponse::entity(PlanResource::make($plan), 'SaaS Plan updated successfully.');
     }
 
     public function destroy(Plan $plan): JsonResponse

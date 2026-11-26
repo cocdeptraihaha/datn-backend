@@ -3,12 +3,20 @@
 namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SuperAdmin\UpdateTenantStatusRequest;
+use App\Http\Requests\SuperAdmin\UpdateTenantSubscriptionRequest;
+use App\Http\Resources\SubscriptionResource;
+use App\Http\Resources\TenantResource;
+use App\Http\Responses\ApiResponse;
+use App\Models\Order;
 use App\Models\Plan;
+use App\Models\Product;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 class SuperAdminTenantController extends Controller
 {
@@ -20,8 +28,8 @@ class SuperAdminTenantController extends Controller
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
                 $q->where('id', 'ilike', "%{$search}%")
-                  ->orWhereHas('domains', fn ($dq) => $dq->where('domain', 'ilike', "%{$search}%"))
-                  ->orWhereHas('users', fn ($uq) => $uq->where('email', 'ilike', "%{$search}%")->orWhere('name', 'ilike', "%{$search}%"));
+                    ->orWhereHas('domains', fn ($dq) => $dq->where('domain', 'ilike', "%{$search}%"))
+                    ->orWhereHas('users', fn ($uq) => $uq->where('email', 'ilike', "%{$search}%")->orWhere('name', 'ilike', "%{$search}%"));
             });
         }
 
@@ -29,34 +37,33 @@ class SuperAdminTenantController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        $tenants = $query->latest('created_at')->paginate($request->input('per_page', 15));
-
-        return response()->json($tenants);
+        return ApiResponse::paginated(
+            $query->latest('created_at')->paginate($request->input('per_page', 15))
+                ->through(fn (Tenant $tenant) => TenantResource::make($tenant)->resolve()),
+        );
     }
 
     public function show(string $id): JsonResponse
     {
-        $tenant = Tenant::with(['domains', 'users', 'subscriptions.plan'])
-            ->findOrFail($id);
+        $tenant = Tenant::with(['domains', 'users', 'subscriptions.plan'])->findOrFail($id);
 
         $productCount = 0;
         $orderCount = 0;
 
         try {
             $tenant->run(function () use (&$productCount, &$orderCount) {
-                if (\Illuminate\Support\Facades\Schema::hasTable('products')) {
-                    $productCount = \App\Models\Product::count();
+                if (Schema::hasTable('products')) {
+                    $productCount = Product::count();
                 }
-                if (\Illuminate\Support\Facades\Schema::hasTable('orders')) {
-                    $orderCount = \App\Models\Order::count();
+                if (Schema::hasTable('orders')) {
+                    $orderCount = Order::count();
                 }
             });
         } catch (\Throwable $e) {
             // Schema might not be initialized yet
         }
 
-        return response()->json([
-            'tenant' => $tenant,
+        return ApiResponse::entity(TenantResource::make($tenant), null, [
             'stats' => [
                 'products_count' => $productCount,
                 'orders_count' => $orderCount,
@@ -64,29 +71,21 @@ class SuperAdminTenantController extends Controller
         ]);
     }
 
-    public function updateStatus(Request $request, string $id): JsonResponse
+    public function updateStatus(UpdateTenantStatusRequest $request, string $id): JsonResponse
     {
-        $validated = $request->validate([
-            'status' => 'required|string|in:active,suspended',
-        ]);
-
         $tenant = Tenant::findOrFail($id);
-        $tenant->status = $validated['status'];
+        $tenant->status = $request->validated('status');
         $tenant->save();
 
-        return response()->json([
-            'message' => "Tenant status updated to {$tenant->status}.",
-            'tenant' => $tenant->load(['domains', 'activeSubscription.plan']),
-        ]);
+        return ApiResponse::entity(
+            TenantResource::make($tenant->load(['domains', 'activeSubscription.plan'])),
+            "Tenant status updated to {$tenant->status}.",
+        );
     }
 
-    public function updateSubscription(Request $request, string $id): JsonResponse
+    public function updateSubscription(UpdateTenantSubscriptionRequest $request, string $id): JsonResponse
     {
-        $validated = $request->validate([
-            'plan_id' => 'required|exists:plans,id',
-            'status' => 'nullable|string|in:active,trialing,past_due,cancelled,suspended',
-            'ends_at' => 'nullable|date',
-        ]);
+        $validated = $request->validated();
 
         $tenant = Tenant::findOrFail($id);
         $plan = Plan::findOrFail($validated['plan_id']);
@@ -104,10 +103,10 @@ class SuperAdminTenantController extends Controller
             'ends_at' => $validated['ends_at'] ?? Carbon::now()->addMonth(),
         ]);
 
-        return response()->json([
-            'message' => 'Tenant subscription updated successfully.',
-            'subscription' => $subscription->load('plan'),
-            'tenant' => $tenant->fresh(['domains', 'activeSubscription.plan']),
-        ]);
+        return ApiResponse::entity(
+            SubscriptionResource::make($subscription->load('plan')),
+            'Tenant subscription updated successfully.',
+            ['tenant' => TenantResource::make($tenant->fresh(['domains', 'activeSubscription.plan']))],
+        );
     }
 }

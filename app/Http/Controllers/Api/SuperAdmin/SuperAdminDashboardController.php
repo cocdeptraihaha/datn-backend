@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\PlanResource;
+use App\Http\Resources\TenantResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\Tenant;
@@ -22,16 +25,15 @@ class SuperAdminDashboardController extends Controller
         $totalPlans = Plan::count();
         $activeSubscriptions = Subscription::where('status', 'active')->count();
 
-        // Recent tenants
         $recentTenants = Tenant::with(['domains', 'users', 'activeSubscription.plan'])
             ->latest('created_at')
             ->limit(5)
             ->get();
 
-        // Breakdown by plan
         $planBreakdown = Plan::withCount('subscriptions')->get(['id', 'name', 'slug', 'price', 'subscriptions_count']);
 
-        return response()->json([
+        // Dashboard là payload dựng tay, không phải một entity — dạng C.
+        return ApiResponse::item([
             'metrics' => [
                 'total_tenants' => $totalTenants,
                 'active_tenants' => $activeTenants,
@@ -41,8 +43,8 @@ class SuperAdminDashboardController extends Controller
                 'total_plans' => $totalPlans,
                 'active_subscriptions' => $activeSubscriptions,
             ],
-            'recent_tenants' => $recentTenants,
-            'plan_breakdown' => $planBreakdown,
+            'recent_tenants' => TenantResource::collection($recentTenants)->resolve(),
+            'plan_breakdown' => PlanResource::collection($planBreakdown)->resolve(),
         ]);
     }
 }
