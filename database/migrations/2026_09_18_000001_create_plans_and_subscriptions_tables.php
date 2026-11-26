@@ -10,17 +10,17 @@ return new class extends Migration
     {
         // 1. Thêm is_super_admin vào users
         Schema::table('users', function (Blueprint $table) {
-            if (!Schema::hasColumn('users', 'is_super_admin')) {
+            if (! Schema::hasColumn('users', 'is_super_admin')) {
                 $table->boolean('is_super_admin')->default(false)->after('password');
             }
         });
 
         // 2. Thêm status và features_override vào tenants
         Schema::table('tenants', function (Blueprint $table) {
-            if (!Schema::hasColumn('tenants', 'status')) {
+            if (! Schema::hasColumn('tenants', 'status')) {
                 $table->string('status')->default('active')->after('id');
             }
-            if (!Schema::hasColumn('tenants', 'features_override')) {
+            if (! Schema::hasColumn('tenants', 'features_override')) {
                 $table->json('features_override')->nullable()->after('status');
             }
         });
