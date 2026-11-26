@@ -1,0 +1,9 @@
+{
+    "preset": "laravel",
+    "exclude": [
+        "load-test.php",
+        "load-test-catalog.php",
+        "test-script.php",
+        "test_inventory.php"
+    ]
+}
