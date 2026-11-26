@@ -89,8 +89,8 @@ class CustomerAuthFlowTest extends TenantApiTestCase
         $this->withBearer($payload['token'])
             ->getJson($this->tenantUrl($domain, 'customer/me'))
             ->assertOk()
-            ->assertJsonPath('account.email', self::EMAIL)
-            ->assertJsonPath('customer.id', $customer->id);
+            ->assertJsonPath('data.account.email', self::EMAIL)
+            ->assertJsonPath('data.customer.id', $customer->id);
     }
 
     public function test_same_email_gets_independent_sessions_per_tenant(): void
@@ -171,7 +171,7 @@ class CustomerAuthFlowTest extends TenantApiTestCase
                 'gender' => 'female',
             ])
             ->assertOk()
-            ->assertJsonPath('name', 'Tên Mới');
+            ->assertJsonPath('data.name', 'Tên Mới');
 
         $this->assertSame('Tên Mới', $account->fresh()->name);
     }

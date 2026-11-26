@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\CustomerAccountResource;
+use App\Http\Resources\CustomerResource;
+use App\Http\Responses\ApiResponse;
 use App\Mail\CustomerLoginOtpMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
@@ -120,9 +123,9 @@ class CustomerAuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json([
-            'account' => $request->attributes->get('customer_account'),
-            'customer' => $request->user(),
+        return ApiResponse::item([
+            'account' => CustomerAccountResource::make($request->attributes->get('customer_account')),
+            'customer' => CustomerResource::make($request->user()),
         ]);
     }
 
@@ -143,9 +146,11 @@ class CustomerAuthController extends Controller
 
     private function sessionPayload(CustomerAccount $account, Customer $customer): array
     {
+        // Dạng D (protocol): giữ PHẲNG vì frontend lưu nguyên payload này làm
+        // phiên đăng nhập và đọc thẳng `token`/`account`/`customer`.
         return [
-            'account' => $account,
-            'customer' => $customer,
+            'account' => CustomerAccountResource::make($account),
+            'customer' => CustomerResource::make($customer),
             'token' => $this->sessions->issueToken($account),
         ];
     }
