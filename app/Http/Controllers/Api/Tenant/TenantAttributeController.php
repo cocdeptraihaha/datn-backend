@@ -3,58 +3,54 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreAttributeRequest;
+use App\Http\Requests\Tenant\StoreAttributeValueRequest;
+use App\Http\Requests\Tenant\UpdateAttributeRequest;
+use App\Http\Resources\AttributeResource;
+use App\Http\Resources\AttributeValueResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class TenantAttributeController extends Controller
 {
     public function index(): JsonResponse
     {
         $attributes = Attribute::with('values')->latest()->get();
-        return response()->json($attributes);
+
+        return ApiResponse::collection(AttributeResource::collection($attributes)->resolve());
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreAttributeRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'code' => 'required|string|max:255|unique:attributes,code',
-            'type' => ['required', 'string', Rule::in(['select', 'text', 'number', 'color'])],
-        ]);
+        $attribute = Attribute::create($request->validated());
 
-        $attribute = Attribute::create($validated);
-
-        return response()->json([
-            'message' => 'Tạo thuộc tính thành công',
-            'attribute' => $attribute->load('values'),
-        ], 201);
+        return ApiResponse::entity(
+            AttributeResource::make($attribute->load('values')),
+            'Tạo thuộc tính thành công',
+            [],
+            201,
+        );
     }
 
     public function show(int $id): JsonResponse
     {
         $attribute = Attribute::with('values')->findOrFail($id);
-        return response()->json($attribute);
+
+        return ApiResponse::item(AttributeResource::make($attribute));
     }
 
-    public function update(Request $request, int $id): JsonResponse
+    public function update(UpdateAttributeRequest $request, int $id): JsonResponse
     {
         $attribute = Attribute::findOrFail($id);
 
-        $validated = $request->validate([
-            'name' => 'sometimes|required|string|max:255',
-            'code' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('attributes', 'code')->ignore($attribute->id)],
-            'type' => ['sometimes', 'required', 'string', Rule::in(['select', 'text', 'number', 'color'])],
-        ]);
+        $attribute->update($request->validated());
 
-        $attribute->update($validated);
-
-        return response()->json([
-            'message' => 'Cập nhật thuộc tính thành công',
-            'attribute' => $attribute->load('values'),
-        ]);
+        return ApiResponse::entity(
+            AttributeResource::make($attribute->load('values')),
+            'Cập nhật thuộc tính thành công',
+        );
     }
 
     public function destroy(int $id): JsonResponse
@@ -67,22 +63,18 @@ class TenantAttributeController extends Controller
         ]);
     }
 
-    public function storeValue(Request $request, int $id): JsonResponse
+    public function storeValue(StoreAttributeValueRequest $request, int $id): JsonResponse
     {
         $attribute = Attribute::findOrFail($id);
 
-        $validated = $request->validate([
-            'value' => 'required|string|max:255',
-            'label' => 'nullable|string|max:255',
-            'color_code' => 'nullable|string|max:50',
-        ]);
+        $value = $attribute->values()->create($request->validated());
 
-        $value = $attribute->values()->create($validated);
-
-        return response()->json([
-            'message' => 'Thêm giá trị thuộc tính thành công',
-            'attribute_value' => $value,
-        ], 201);
+        return ApiResponse::entity(
+            AttributeValueResource::make($value),
+            'Thêm giá trị thuộc tính thành công',
+            [],
+            201,
+        );
     }
 
     public function destroyValue(int $valueId): JsonResponse
