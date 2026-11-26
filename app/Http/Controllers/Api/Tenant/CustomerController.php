@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\UpdateLoyaltyPointsRequest;
+use App\Http\Resources\CustomerResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Customer;
 use App\Models\Order;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class CustomerController extends Controller
 {
@@ -23,11 +27,11 @@ class CustomerController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $validated = Validator::make($request->all(), [
             'search' => 'nullable|string|max:100',
             'per_page' => 'nullable|integer|min:1|max:100',
             'has_orders' => 'nullable|boolean',
-        ]);
+        ])->validate();
 
         $purchased = $this->purchasedOrders();
 
@@ -57,25 +61,27 @@ class CustomerController extends Controller
             ->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 15);
 
-        $customers->getCollection()->transform(fn (Customer $customer) => [
-            ...$customer->toArray(),
+        // Mỗi row là Customer resource + 3 chỉ số mua hàng; đây là envelope
+        // dựng tay (không phải paginator mặc định), nên build thẳng.
+        $rows = $customers->getCollection()->map(fn (Customer $customer) => [
+            ...CustomerResource::make($customer)->resolve(),
             'orders_count' => (int) ($customer->orders_count ?? 0),
             'total_spent' => (float) ($customer->total_spent ?? 0),
             'last_order_at' => $customer->last_order_at,
-        ]);
+        ])->all();
 
         return response()->json([
-            'data' => $customers->items(),
+            'data' => $rows,
             'meta' => [
                 'current_page' => $customers->currentPage(),
                 'last_page' => $customers->lastPage(),
                 'per_page' => $customers->perPage(),
                 'total' => $customers->total(),
-            ],
-            'summary' => [
-                'total_customers' => Customer::count(),
-                'buyers' => Customer::whereHas('orders', $purchased)->count(),
-                'total_spent' => (float) Order::where('status', '!=', 'cancelled')->sum('grand_total'),
+                'summary' => [
+                    'total_customers' => Customer::count(),
+                    'buyers' => Customer::whereHas('orders', $purchased)->count(),
+                    'total_spent' => (float) Order::where('status', '!=', 'cancelled')->sum('grand_total'),
+                ],
             ],
         ]);
     }
@@ -109,28 +115,24 @@ class CustomerController extends Controller
                 'created_at',
             ]);
 
-        return response()->json([
-            'data' => [
-                ...$customer->toArray(),
+        return ApiResponse::entity(
+            [
+                ...CustomerResource::make($customer)->resolve(),
                 ...$stats,
             ],
-            'orders' => $orders,
-        ]);
+            null,
+            ['orders' => $orders->toArray()],
+        );
     }
 
     /**
      * Update loyalty points for the specified customer.
      */
-    public function updateLoyaltyPoints(Request $request, Customer $customer): JsonResponse
+    public function updateLoyaltyPoints(UpdateLoyaltyPointsRequest $request, Customer $customer): JsonResponse
     {
-        $request->validate([
-            'points' => 'required|integer',
-            'type' => 'required|in:add,subtract',
-        ]);
+        $points = (int) $request->validated('points');
 
-        $points = (int) $request->input('points');
-
-        if ($request->input('type') === 'add') {
+        if ($request->validated('type') === 'add') {
             $customer->loyalty_points += $points;
         } else {
             $customer->loyalty_points = max(0, $customer->loyalty_points - $points);
@@ -138,9 +140,9 @@ class CustomerController extends Controller
 
         $customer->save();
 
-        return response()->json([
-            'message' => 'Loyalty points updated successfully',
-            'data' => $customer,
-        ]);
+        return ApiResponse::entity(
+            CustomerResource::make($customer),
+            'Loyalty points updated successfully',
+        );
     }
 }

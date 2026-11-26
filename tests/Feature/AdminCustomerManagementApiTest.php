@@ -60,9 +60,9 @@ class AdminCustomerManagementApiTest extends TenantApiTestCase
         $this->assertSame(0, $rows[$cancelledOnly->id]['orders_count']);
         $this->assertEquals(0, $rows[$cancelledOnly->id]['total_spent']);
 
-        $this->assertEquals(2, $response->json('summary.total_customers'));
-        $this->assertEquals(1, $response->json('summary.buyers'));
-        $this->assertEquals(750000, $response->json('summary.total_spent'));
+        $this->assertEquals(2, $response->json('meta.summary.total_customers'));
+        $this->assertEquals(1, $response->json('meta.summary.buyers'));
+        $this->assertEquals(750000, $response->json('meta.summary.total_spent'));
 
         // Buyers are ordered before customers who never bought.
         $this->assertSame($buyer->id, $response->json('data.0.id'));
@@ -106,9 +106,9 @@ class AdminCustomerManagementApiTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('data.orders_count', 2)
             ->assertJsonPath('data.total_spent', 300000)
-            ->assertJsonCount(3, 'orders')
-            ->assertJsonPath('orders.0.order_number', 'ORD-3003')
-            ->assertJsonPath('orders.1.order_number', 'ORD-3002')
-            ->assertJsonPath('orders.2.order_number', 'ORD-3001');
+            ->assertJsonCount(3, 'meta.orders')
+            ->assertJsonPath('meta.orders.0.order_number', 'ORD-3003')
+            ->assertJsonPath('meta.orders.1.order_number', 'ORD-3002')
+            ->assertJsonPath('meta.orders.2.order_number', 'ORD-3001');
     }
 }
