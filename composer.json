@@ -57,10 +57,10 @@
             "@php artisan test"
         ],
         "lint": [
-            "pint --test"
+            "pint --test app bootstrap config database routes tests"
         ],
         "format": [
-            "pint"
+            "pint app bootstrap config database routes tests"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
