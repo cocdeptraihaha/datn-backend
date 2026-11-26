@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreCategoryRequest;
+use App\Http\Requests\Tenant\UpdateCategoryRequest;
+use App\Http\Resources\CategoryResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Category;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 class TenantCategoryController extends Controller
 {
@@ -18,7 +21,7 @@ class TenantCategoryController extends Controller
                 ->with(['media', 'children.media', 'children.children'])
                 ->get();
 
-            return response()->json($categories);
+            return ApiResponse::collection(CategoryResource::collection($categories)->resolve());
         }
 
         $query = Category::with(['parent', 'media']);
@@ -27,19 +30,15 @@ class TenantCategoryController extends Controller
             $query->where('name', 'like', '%'.$request->search.'%');
         }
 
-        $categories = $query->latest()->paginate($request->integer('per_page', 20));
-
-        return response()->json($categories);
+        return ApiResponse::paginated(
+            $query->latest()->paginate($request->integer('per_page', 20))
+                ->through(fn (Category $category) => CategoryResource::make($category)->resolve()),
+        );
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreCategoryRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'slug' => 'nullable|string|max:255|unique:categories,slug',
-            'parent_id' => 'nullable|exists:categories,id',
-            'media_id' => 'nullable|integer|exists:media,id',
-        ]);
+        $validated = $request->validated();
 
         // Only root categories carry a cover image.
         if (! empty($validated['parent_id']) && ! empty($validated['media_id'])) {
@@ -62,33 +61,26 @@ class TenantCategoryController extends Controller
             'media_id' => $validated['media_id'] ?? null,
         ]);
 
-        return response()->json([
-            'message' => 'Tạo danh mục thành công',
-            'category' => $category->load(['parent', 'media']),
-        ], 201);
+        return ApiResponse::entity(
+            CategoryResource::make($category->load(['parent', 'media'])),
+            'Tạo danh mục thành công',
+            [],
+            201,
+        );
     }
 
     public function show(int $id): JsonResponse
     {
         $category = Category::with(['parent', 'media', 'children', 'products'])->findOrFail($id);
 
-        return response()->json($category);
+        return ApiResponse::item(CategoryResource::make($category));
     }
 
-    public function update(Request $request, int $id): JsonResponse
+    public function update(UpdateCategoryRequest $request, int $id): JsonResponse
     {
         $category = Category::findOrFail($id);
 
-        $validated = $request->validate([
-            'name' => 'sometimes|required|string|max:255',
-            'slug' => ['nullable', 'string', 'max:255', Rule::unique('categories', 'slug')->ignore($category->id)],
-            'parent_id' => [
-                'nullable',
-                Rule::notIn([$category->id]),
-                'exists:categories,id',
-            ],
-            'media_id' => 'nullable|integer|exists:media,id',
-        ]);
+        $validated = $request->validated();
 
         $parentId = array_key_exists('parent_id', $validated) ? $validated['parent_id'] : $category->parent_id;
         $mediaId = array_key_exists('media_id', $validated) ? $validated['media_id'] : $category->media_id;
@@ -103,10 +95,10 @@ class TenantCategoryController extends Controller
 
         $category->update($validated);
 
-        return response()->json([
-            'message' => 'Cập nhật danh mục thành công',
-            'category' => $category->load(['parent', 'media']),
-        ]);
+        return ApiResponse::entity(
+            CategoryResource::make($category->load(['parent', 'media'])),
+            'Cập nhật danh mục thành công',
+        );
     }
 
     public function destroy(int $id): JsonResponse

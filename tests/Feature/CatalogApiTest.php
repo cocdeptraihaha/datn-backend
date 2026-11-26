@@ -14,7 +14,7 @@ class CatalogApiTest extends TenantApiTestCase
 
         $category = $this->postJson($this->adminUrl('admin/categories'), [
             'name' => 'Điện thoại',
-        ])->assertCreated()->json('category');
+        ])->assertCreated()->json('data');
 
         $this->postJson($this->adminUrl('admin/products'), [
             'category_id' => $category['id'],
@@ -52,8 +52,8 @@ class CatalogApiTest extends TenantApiTestCase
             'name' => 'Điện thoại',
             'media_id' => $media->id,
         ])->assertCreated()
-            ->assertJsonPath('category.media.url', $media->url)
-            ->json('category');
+            ->assertJsonPath('data.media.url', $media->url)
+            ->json('data');
 
         $this->postJson($this->adminUrl('admin/categories'), [
             'name' => 'Phụ kiện',
@@ -87,7 +87,7 @@ class CatalogApiTest extends TenantApiTestCase
 
         $category = $this->postJson($this->adminUrl('admin/categories'), [
             'name' => 'Điện thoại',
-        ])->assertCreated()->json('category');
+        ])->assertCreated()->json('data');
 
         $this->postJson($this->adminUrl('admin/products'), [
             'category_id' => $category['id'],
