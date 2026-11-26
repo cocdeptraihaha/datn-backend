@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\ProcessReturnRequest;
+use App\Http\Resources\OrderReturnResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\OrderReturn;
 use App\Services\ReturnService;
 use Exception;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class ReturnController extends Controller
 {
@@ -17,50 +20,44 @@ class ReturnController extends Controller
         $this->returnService = $returnService;
     }
 
-    public function processReturn(Request $request, $orderId)
+    public function processReturn(ProcessReturnRequest $request, $orderId): JsonResponse
     {
-        $request->validate([
-            'reason' => 'required|string|max:255',
-            'status' => 'nullable|in:pending,received,restocked',
-            'image_media_ids' => 'sometimes|array|max:5',
-            'image_media_ids.*' => 'integer|exists:media,id',
-        ]);
-
         try {
             $orderReturn = $this->returnService->processReturn(
-                $orderId,
-                $request->input('reason'),
-                $request->input('status', 'pending'),
-                $request->input('image_media_ids', [])
+                (int) $orderId,
+                $request->validated('reason'),
+                $request->validated('status') ?? 'pending',
+                $request->validated('image_media_ids') ?? []
             );
 
-            return response()->json([
-                'message' => 'Return processed successfully',
-                'data' => $orderReturn,
-            ], 201);
+            return ApiResponse::entity(
+                OrderReturnResource::make($orderReturn),
+                'Return processed successfully',
+                [],
+                201,
+            );
         } catch (Exception $e) {
+            // Giữ nguyên key `error` và 400 của bản gốc.
             return response()->json(['error' => $e->getMessage()], 400);
         }
     }
 
-    public function restockReturn($returnId)
+    public function restockReturn($returnId): JsonResponse
     {
         try {
-            $orderReturn = $this->returnService->restockReturn($returnId);
+            $orderReturn = $this->returnService->restockReturn((int) $returnId);
 
-            return response()->json([
-                'message' => 'Return restocked successfully',
-                'data' => $orderReturn,
-            ], 200);
+            return ApiResponse::entity(OrderReturnResource::make($orderReturn), 'Return restocked successfully');
         } catch (Exception $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
     }
 
-    public function index()
+    public function index(): JsonResponse
     {
-        $returns = OrderReturn::with('order')->latest()->paginate(20);
-
-        return response()->json($returns);
+        return ApiResponse::paginated(
+            OrderReturn::with('order')->latest()->paginate(20)
+                ->through(fn (OrderReturn $orderReturn) => OrderReturnResource::make($orderReturn)->resolve()),
+        );
     }
 }
