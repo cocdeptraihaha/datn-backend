@@ -56,8 +56,8 @@ class MediaApiTest extends TenantApiTestCase
         $this->getJson($this->adminUrl('admin/media?search=banner&per_page=1'))
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('per_page', 1)
-            ->assertJsonPath('total', 2);
+            ->assertJsonPath('meta.per_page', 1)
+            ->assertJsonPath('meta.total', 2);
     }
 
     public function test_media_can_be_assigned_as_a_product_thumbnail(): void
@@ -93,12 +93,12 @@ class MediaApiTest extends TenantApiTestCase
             'media_id' => $first->id,
             'is_thumbnail' => true,
             'sort_order' => 0,
-        ])->assertCreated()->json('product_image');
+        ])->assertCreated()->json('data');
 
         $secondImage = $this->postJson($this->adminUrl('admin/products/'.$product->id.'/images'), [
             'media_id' => $second->id,
             'sort_order' => 1,
-        ])->assertCreated()->json('product_image');
+        ])->assertCreated()->json('data');
 
         $this->getJson($this->adminUrl('admin/products/'.$product->id))
             ->assertOk()
@@ -128,7 +128,7 @@ class MediaApiTest extends TenantApiTestCase
 
         $this->putJson($this->adminUrl('admin/media/'.$media->id), ['alt_text' => 'Tên mới'])
             ->assertOk()
-            ->assertJsonPath('media.alt_text', 'Tên mới');
+            ->assertJsonPath('data.alt_text', 'Tên mới');
 
         $this->deleteJson($this->adminUrl('admin/media/'.$media->id))->assertOk();
 
@@ -174,6 +174,6 @@ class MediaApiTest extends TenantApiTestCase
 
         $response->assertCreated();
 
-        return Media::findOrFail($response->json('media.id'));
+        return Media::findOrFail($response->json('data.id'));
     }
 }

@@ -3,6 +3,13 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\AssignProductImageRequest;
+use App\Http\Requests\Tenant\StoreMediaRequest;
+use App\Http\Requests\Tenant\UpdateMediaRequest;
+use App\Http\Requests\Tenant\UpdateProductImageRequest;
+use App\Http\Resources\MediaResource;
+use App\Http\Resources\ProductImageResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Media;
 use App\Models\OrderReturn;
 use App\Models\Product;
@@ -15,7 +22,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 class TenantMediaController extends Controller
 {
@@ -33,15 +39,15 @@ class TenantMediaController extends Controller
 
         $perPage = min(max($request->integer('per_page', 20), 1), 100);
 
-        return response()->json($query->latest()->paginate($perPage));
+        return ApiResponse::paginated(
+            $query->latest()->paginate($perPage)
+                ->through(fn (Media $media) => MediaResource::make($media)->resolve()),
+        );
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreMediaRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'file' => 'required|file|mimes:jpeg,jpg,png,webp,mp4,svg|max:10240',
-            'alt_text' => 'nullable|string|max:255',
-        ]);
+        $validated = $request->validated();
 
         // Fall back to the local disk when R2 is not configured (tests/local dev).
         $disk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';
@@ -65,24 +71,14 @@ class TenantMediaController extends Controller
             'alt_text' => $validated['alt_text'] ?? null,
         ]);
 
-        return response()->json([
-            'message' => 'Tải lên media thành công',
-            'media' => $media,
-        ], 201);
+        return ApiResponse::entity(MediaResource::make($media), 'Tải lên media thành công', [], 201);
     }
 
-    public function update(Request $request, Media $media): JsonResponse
+    public function update(UpdateMediaRequest $request, Media $media): JsonResponse
     {
-        $validated = $request->validate([
-            'alt_text' => ['sometimes', 'nullable', 'string', 'max:255'],
-        ]);
+        $media->update($request->validated());
 
-        $media->update($validated);
-
-        return response()->json([
-            'message' => 'Cập nhật media thành công',
-            'media' => $media,
-        ]);
+        return ApiResponse::entity(MediaResource::make($media), 'Cập nhật media thành công');
     }
 
     public function destroy(Media $media): JsonResponse
@@ -138,17 +134,9 @@ class TenantMediaController extends Controller
         return false;
     }
 
-    public function assignToProduct(Request $request, int $productId): JsonResponse
+    public function assignToProduct(AssignProductImageRequest $request, int $productId): JsonResponse
     {
-        $validated = $request->validate([
-            'media_id' => 'required|exists:media,id',
-            'variant_id' => [
-                'nullable',
-                Rule::exists('product_variants', 'id')->where('product_id', $productId),
-            ],
-            'is_thumbnail' => 'nullable|boolean',
-            'sort_order' => 'nullable|integer',
-        ]);
+        $validated = $request->validated();
 
         $product = Product::findOrFail($productId);
 
@@ -166,18 +154,17 @@ class TenantMediaController extends Controller
 
         StorefrontCache::invalidate();
 
-        return response()->json([
-            'message' => 'Gán ảnh cho sản phẩm thành công',
-            'product_image' => $image->load('media'),
-        ], 201);
+        return ApiResponse::entity(
+            ProductImageResource::make($image->load('media')),
+            'Gán ảnh cho sản phẩm thành công',
+            [],
+            201,
+        );
     }
 
-    public function updateProductImage(Request $request, int $productId, int $imageId): JsonResponse
+    public function updateProductImage(UpdateProductImageRequest $request, int $productId, int $imageId): JsonResponse
     {
-        $validated = $request->validate([
-            'is_thumbnail' => ['sometimes', 'boolean'],
-            'sort_order' => ['sometimes', 'integer', 'min:0'],
-        ]);
+        $validated = $request->validated();
 
         $image = ProductImage::where('product_id', $productId)->findOrFail($imageId);
 
@@ -191,10 +178,10 @@ class TenantMediaController extends Controller
 
         StorefrontCache::invalidate();
 
-        return response()->json([
-            'message' => 'Cập nhật ảnh sản phẩm thành công',
-            'product_image' => $image->fresh('media'),
-        ]);
+        return ApiResponse::entity(
+            ProductImageResource::make($image->fresh('media')),
+            'Cập nhật ảnh sản phẩm thành công',
+        );
     }
 
     public function destroyProductImage(int $productId, int $imageId): JsonResponse
