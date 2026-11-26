@@ -127,7 +127,7 @@ class CatalogApiTest extends TenantApiTestCase
         // Prime the public storefront cache with the old price.
         $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
             ->assertOk()
-            ->assertJsonPath('product.variants.0.price', '0.00');
+            ->assertJsonPath('data.variants.0.price', '0.00');
 
         $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
             'name' => 'Áo phông nam',
@@ -147,7 +147,7 @@ class CatalogApiTest extends TenantApiTestCase
         // The cached storefront response must be invalidated right away.
         $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
             ->assertOk()
-            ->assertJsonPath('product.variants.0.price', '100000.00');
+            ->assertJsonPath('data.variants.0.price', '100000.00');
     }
 
     public function test_simple_product_default_variant_follows_base_price_without_losing_stock(): void
@@ -191,7 +191,7 @@ class CatalogApiTest extends TenantApiTestCase
 
         $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
             ->assertOk()
-            ->assertJsonPath('product.variants.0.price', '200000.00');
+            ->assertJsonPath('data.variants.0.price', '200000.00');
     }
 
     public function test_staff_can_read_catalog_but_cannot_delete_categories(): void

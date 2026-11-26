@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ProductResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\Tenant\StorefrontCache;
@@ -43,7 +45,7 @@ class TenantProductController extends Controller
                 $search = $request->input('search');
                 $query->where(function ($q) use ($search) {
                     $q->where('name', 'ilike', "%{$search}%")
-                      ->orWhere('brand', 'ilike', "%{$search}%");
+                        ->orWhere('brand', 'ilike', "%{$search}%");
                 });
             }
 
@@ -56,14 +58,18 @@ class TenantProductController extends Controller
                 $query->latest();
             }
 
-            // Cache a plain array: the app's Redis cache does not unserialize
-            // PHP objects (config('cache.serializable_classes') === false).
-            return $query->paginate($request->input('per_page', 12))->toArray();
+            // Cache a plain array: the configured cache store refuses to
+            // unserialize PHP objects (config('cache.serializable_classes') is
+            // a 3-class allowlist that does not include Product/Resource).
+            // Resources are resolved INSIDE the closure for the same reason.
+            return $query->paginate($request->input('per_page', 12))
+                ->through(fn (Product $product) => ProductResource::make($product)->resolve())
+                ->toArray();
         });
 
-        return response()->json([
+        return ApiResponse::paginatedArray($products, [
             'tenant' => tenant('id'),
-            'products' => $products,
+            'tenant_id' => tenant('id'),
         ]);
     }
 
@@ -72,30 +78,28 @@ class TenantProductController extends Controller
         $cacheKey = StorefrontCache::productKey($identifier);
 
         $product = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($identifier) {
-            return Product::query()
-                ->where('is_active', true)
-                ->where(function ($q) use ($identifier) {
-                    if (is_numeric($identifier)) {
-                        $q->where('id', (int) $identifier);
-                    } else {
-                        $q->where('slug', $identifier);
-                    }
-                })
-                ->with([
-                    'category',
-                    'images.media',
-                    'thumbnail.media',
-                    'variants' => function ($q) {
-                        $q->where('is_active', true)->with('attributeValues.attribute');
-                    },
-                ])
-                ->firstOrFail()
-                ->toArray();
+            return ProductResource::make(
+                Product::query()
+                    ->where('is_active', true)
+                    ->where(function ($q) use ($identifier) {
+                        if (is_numeric($identifier)) {
+                            $q->where('id', (int) $identifier);
+                        } else {
+                            $q->where('slug', $identifier);
+                        }
+                    })
+                    ->with([
+                        'category',
+                        'images.media',
+                        'thumbnail.media',
+                        'variants' => function ($q) {
+                            $q->where('is_active', true)->with('attributeValues.attribute');
+                        },
+                    ])
+                    ->firstOrFail()
+            )->resolve();
         });
 
-        return response()->json([
-            'tenant' => tenant('id'),
-            'product' => $product,
-        ]);
+        return ApiResponse::entity($product, null, ['tenant' => tenant('id')]);
     }
 }

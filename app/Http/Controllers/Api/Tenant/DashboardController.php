@@ -43,7 +43,7 @@ class DashboardController extends Controller
             // No snapshot history, so report the change as 0 instead of inventing one.
             $prevLowStock = $currentLowStock;
 
-            $calcChange = fn($current, $prev) => $prev > 0 ? round((($current - $prev) / $prev) * 100, 2) : ($current > 0 ? 100 : 0);
+            $calcChange = fn ($current, $prev) => $prev > 0 ? round((($current - $prev) / $prev) * 100, 2) : ($current > 0 ? 100 : 0);
 
             // Trend
             $trendData = Order::select(
@@ -51,16 +51,17 @@ class DashboardController extends Controller
                 DB::raw('SUM(grand_total) as revenue'),
                 DB::raw('COUNT(id) as orders')
             )
-            ->where('status', '!=', 'cancelled')
-            ->where('created_at', '>=', $thirtyDaysAgo)
-            ->groupBy('date')
-            ->orderBy('date')
-            ->get()
-            ->keyBy('date');
+                ->where('status', '!=', 'cancelled')
+                ->where('created_at', '>=', $thirtyDaysAgo)
+                ->groupBy('date')
+                ->orderBy('date')
+                ->get()
+                ->keyBy('date');
 
             // Top Products
-            // Cache a plain array: the app's Redis cache does not unserialize
-            // PHP objects (config('cache.serializable_classes') === false).
+            // Cache a plain array: config('cache.serializable_classes') is a
+            // 3-class allowlist that does not cover Eloquent models/collections,
+            // so anything else would come back as __PHP_Incomplete_Class.
             $topProducts = OrderItem::select('product_name', DB::raw('SUM(quantity) as total_sold'), DB::raw('SUM(total) as revenue'))
                 ->join('orders', 'orders.id', '=', 'order_items.order_id')
                 ->where('orders.status', '!=', 'cancelled')
@@ -90,23 +91,23 @@ class DashboardController extends Controller
                 'kpis' => [
                     'total_revenue' => [
                         'value' => (float) $currentRevenue,
-                        'change' => $calcChange($currentRevenue, $prevRevenue)
+                        'change' => $calcChange($currentRevenue, $prevRevenue),
                     ],
                     'total_orders' => [
                         'value' => $currentOrders,
-                        'change' => $calcChange($currentOrders, $prevOrders)
+                        'change' => $calcChange($currentOrders, $prevOrders),
                     ],
                     'total_customers' => [
                         'value' => $currentCustomers,
-                        'change' => $calcChange($currentCustomers, $prevCustomers)
+                        'change' => $calcChange($currentCustomers, $prevCustomers),
                     ],
                     'low_stock_items' => [
                         'value' => $currentLowStock,
-                        'change' => $calcChange($currentLowStock, $prevLowStock)
-                    ]
+                        'change' => $calcChange($currentLowStock, $prevLowStock),
+                    ],
                 ],
                 'revenue_trend' => $revenueTrend,
-                'top_products' => $topProducts
+                'top_products' => $topProducts,
             ];
         });
 
