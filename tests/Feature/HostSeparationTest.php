@@ -147,7 +147,7 @@ class HostSeparationTest extends TestCase
         $this->withHeader('X-Tenant-Host', $domain)
             ->getJson('http://localhost/api/tenant-info')
             ->assertOk()
-            ->assertJsonPath('domain', $domain);
+            ->assertJsonPath('data.domain', $domain);
     }
 
     public function test_requested_host_header_cannot_resolve_unknown_or_central_hosts(): void

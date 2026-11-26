@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Responses\ApiResponse;
 use App\Services\Tenant\SitePageService;
 use Illuminate\Http\JsonResponse;
 
@@ -16,6 +17,8 @@ class SitePageController extends Controller
             return response()->json(['message' => 'Trang chưa được xuất bản.'], 404);
         }
 
-        return response()->json(['page' => $page]);
+        // `publishedPage` chỉ chứa dữ liệu đã publish — draft_data không bao giờ
+        // được lọt ra endpoint công khai.
+        return ApiResponse::item($page);
     }
 }

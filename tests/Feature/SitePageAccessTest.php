@@ -34,7 +34,7 @@ class SitePageAccessTest extends TenantApiTestCase
 
             $this->getJson($this->adminUrl('admin/site-pages/page-'.$role))
                 ->assertOk()
-                ->assertJsonPath('page.draft_data.content.0.type', 'RichTextSection');
+                ->assertJsonPath('data.draft_data.content.0.type', 'RichTextSection');
         }
     }
 

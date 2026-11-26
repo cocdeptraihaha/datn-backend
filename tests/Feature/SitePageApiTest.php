@@ -19,8 +19,8 @@ class SitePageApiTest extends TenantApiTestCase
             'data' => $this->payload('Bản nháp mới'),
         ])
             ->assertOk()
-            ->assertJsonPath('page.draft_version', 2)
-            ->assertJsonPath('page.draft_data.content.0.props.title', 'Bản nháp mới');
+            ->assertJsonPath('data.draft_version', 2)
+            ->assertJsonPath('data.draft_data.content.0.props.title', 'Bản nháp mới');
 
         $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
@@ -44,18 +44,18 @@ class SitePageApiTest extends TenantApiTestCase
 
         $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
             ->assertOk()
-            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản công khai cũ')
-            ->assertJsonMissingPath('page.draft_data');
+            ->assertJsonPath('data.published_data.content.0.props.title', 'Bản công khai cũ')
+            ->assertJsonMissingPath('data.draft_data');
 
         $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
             'expected_version' => 2,
         ])
             ->assertOk()
-            ->assertJsonPath('page.published_version', 2);
+            ->assertJsonPath('data.published_version', 2);
 
         $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
             ->assertOk()
-            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
+            ->assertJsonPath('data.published_data.content.0.props.title', 'Bản nháp mới');
 
         $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 2,
@@ -64,7 +64,7 @@ class SitePageApiTest extends TenantApiTestCase
 
         $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
             ->assertOk()
-            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
+            ->assertJsonPath('data.published_data.content.0.props.title', 'Bản nháp mới');
     }
 
     public function test_publish_rejects_a_stale_expected_version(): void
@@ -146,8 +146,8 @@ class SitePageApiTest extends TenantApiTestCase
             ],
         ])
             ->assertOk()
-            ->assertJsonPath('page.draft_version', 2)
-            ->assertJsonPath('page.draft_data.zones.hero-slot.0.type', 'RichTextSection');
+            ->assertJsonPath('data.draft_version', 2)
+            ->assertJsonPath('data.draft_data.zones.hero-slot.0.type', 'RichTextSection');
     }
 
     public function test_autosave_accepts_an_empty_draft_page(): void
@@ -160,8 +160,8 @@ class SitePageApiTest extends TenantApiTestCase
             'data' => ['content' => [], 'root' => ['props' => []]],
         ])
             ->assertOk()
-            ->assertJsonPath('page.draft_version', 2)
-            ->assertJsonCount(0, 'page.draft_data.content');
+            ->assertJsonPath('data.draft_version', 2)
+            ->assertJsonCount(0, 'data.draft_data.content');
     }
 
     public function test_zone_blocks_are_allowlisted(): void
@@ -215,8 +215,8 @@ class SitePageApiTest extends TenantApiTestCase
             ],
         ])
             ->assertOk()
-            ->assertJsonPath('page.draft_data.content.0.props.image.media.url', 'http://cdn.test/media/hero.jpg')
-            ->assertJsonPath('page.draft_data.content.0.props.image.media.alt_text', 'Ảnh hero');
+            ->assertJsonPath('data.draft_data.content.0.props.image.media.url', 'http://cdn.test/media/hero.jpg')
+            ->assertJsonPath('data.draft_data.content.0.props.image.media.alt_text', 'Ảnh hero');
     }
 
     public function test_tenant_seeder_is_idempotent_and_does_not_overwrite_edits(): void
@@ -254,12 +254,12 @@ class SitePageApiTest extends TenantApiTestCase
             'data' => $this->payload('Bản nháp mới'),
         ])
             ->assertOk()
-            ->assertJsonPath('page.title', 'Tiêu đề nháp mới');
+            ->assertJsonPath('data.title', 'Tiêu đề nháp mới');
 
         $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
             ->assertOk()
-            ->assertJsonPath('page.title', 'Tiêu đề cũ')
-            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản công khai cũ');
+            ->assertJsonPath('data.title', 'Tiêu đề cũ')
+            ->assertJsonPath('data.published_data.content.0.props.title', 'Bản công khai cũ');
 
         $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
             'expected_version' => 2,
@@ -267,8 +267,8 @@ class SitePageApiTest extends TenantApiTestCase
 
         $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
             ->assertOk()
-            ->assertJsonPath('page.title', 'Tiêu đề nháp mới')
-            ->assertJsonPath('page.published_data.content.0.props.title', 'Bản nháp mới');
+            ->assertJsonPath('data.title', 'Tiêu đề nháp mới')
+            ->assertJsonPath('data.published_data.content.0.props.title', 'Bản nháp mới');
     }
 
     private function page(string $slug, array $overrides = []): SitePage

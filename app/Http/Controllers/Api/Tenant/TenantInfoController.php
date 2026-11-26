@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Responses\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -12,9 +13,10 @@ class TenantInfoController extends Controller
     {
         $storeName = tenant('store_name') ?? tenant('id');
 
-        return response()->json([
+        return ApiResponse::item([
             // `tenant` is the key the frontend uses to resolve the current store
-            // (role/permissions, header). `tenant_id` is kept for API clients.
+            // (role/permissions, header). `tenant_id` is kept for API clients —
+            // cả hai cùng giá trị và đều phải giữ.
             'tenant' => tenant('id'),
             'tenant_id' => tenant('id'),
             'name' => $storeName,

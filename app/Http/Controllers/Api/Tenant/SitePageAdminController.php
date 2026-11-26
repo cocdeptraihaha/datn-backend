@@ -6,6 +6,7 @@ use App\Exceptions\SitePageVersionConflict;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\PublishSitePageRequest;
 use App\Http\Requests\Tenant\SaveSitePageDraftRequest;
+use App\Http\Responses\ApiResponse;
 use App\Models\SitePage;
 use App\Services\Tenant\SitePageService;
 use Illuminate\Http\JsonResponse;
@@ -14,16 +15,16 @@ class SitePageAdminController extends Controller
 {
     public function index(SitePageService $service): JsonResponse
     {
-        return response()->json([
-            'pages' => $service->listPages()->map(fn (SitePage $page) => $this->metadata($page))->values(),
-        ]);
+        return ApiResponse::collection(
+            $service->listPages()->map(fn (SitePage $page) => $this->metadata($page))->values()->all(),
+        );
     }
 
     public function show(string $slug, SitePageService $service): JsonResponse
     {
         $page = $service->find($slug);
 
-        return response()->json(['page' => $this->detail($page, $service)]);
+        return ApiResponse::item($this->detail($page, $service));
     }
 
     public function updateDraft(
@@ -44,7 +45,7 @@ class SitePageAdminController extends Controller
             return $this->conflict($exception);
         }
 
-        return response()->json(['page' => $this->detail($page, $service)]);
+        return ApiResponse::item($this->detail($page, $service));
     }
 
     public function publish(
@@ -60,7 +61,7 @@ class SitePageAdminController extends Controller
             return $this->conflict($exception);
         }
 
-        return response()->json(['page' => $this->metadata($page)]);
+        return ApiResponse::item($this->metadata($page));
     }
 
     private function metadata(SitePage $page): array
@@ -86,6 +87,8 @@ class SitePageAdminController extends Controller
 
     private function conflict(SitePageVersionConflict $exception): JsonResponse
     {
+        // Dạng D — payload xung đột phiên bản, giữ PHẲNG (frontend đọc thẳng
+        // `current_version` ở root để so sánh và tải lại).
         return response()->json([
             'message' => 'Bản nháp đã thay đổi ở phiên khác. Hãy tải lại trước khi lưu.',
             'current_version' => $exception->currentVersion,
