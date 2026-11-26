@@ -50,7 +50,7 @@ class OperationsApiTest extends TenantApiTestCase
             'invoice_number' => 'INV-001',
             'total_amount' => 100,
             'vat_amount' => 8,
-        ])->assertCreated()->assertJsonPath('invoice_number', 'INV-001');
+        ])->assertCreated()->assertJsonPath('data.invoice_number', 'INV-001');
     }
 
     public function test_return_request_updates_order_and_validates_status(): void

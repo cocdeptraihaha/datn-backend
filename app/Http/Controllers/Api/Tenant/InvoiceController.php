@@ -3,32 +3,31 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreInvoiceRequest;
+use App\Http\Resources\InvoiceResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Invoice;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class InvoiceController extends Controller
 {
-    public function index()
+    public function index(): JsonResponse
     {
-        return response()->json(Invoice::paginate(15));
+        return ApiResponse::paginated(
+            Invoice::paginate(15)->through(fn (Invoice $invoice) => InvoiceResource::make($invoice)->resolve()),
+        );
     }
 
-    public function show(Invoice $invoice)
+    public function show(Invoice $invoice): JsonResponse
     {
-        return response()->json($invoice);
+        return ApiResponse::item(InvoiceResource::make($invoice));
     }
 
-    public function store(Request $request)
+    public function store(StoreInvoiceRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'order_id' => 'required|integer',
-            'invoice_number' => 'required|string|unique:invoices',
-            'total_amount' => 'required|numeric',
-            'vat_amount' => 'nullable|numeric',
-            'status' => 'nullable|string',
-        ]);
+        $invoice = Invoice::create($request->validated());
 
-        $invoice = Invoice::create($validated);
-        return response()->json($invoice, 201);
+        // Bản gốc trả 201 với body là chính model và không có `message`.
+        return ApiResponse::item(InvoiceResource::make($invoice), 201);
     }
 }
