@@ -165,7 +165,9 @@ php artisan site-pages:verify-isolation
 Kết quả gần nhất:
 
 - `php artisan test`: **70 tests / 364 assertions** pass.
-- Pint file mới/sửa pass; Pint toàn repo còn lỗi cũ ngoài phạm vi.
+- Pint: dùng `composer lint` (scope `app bootstrap config database routes tests`).
+  Còn 1 file chưa sạch: `routes/api.php` (`statement_indentation`) — xem
+  `docs/REFACTOR_TODO.md` mục C2.
 - PostgreSQL isolation PASS; public/admin API smoke trên `lshop` pass.
 - Real API host matrix pass: admin root 200, tenant/platform 404; superadmin platform 200/root 404; tenant-info chỉ tenant host 200; platform register 404; platform superadmin login 200.
 
