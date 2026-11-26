@@ -5,8 +5,11 @@ namespace App\Services;
 class VNPayService
 {
     protected string $tmnCode;
+
     protected string $hashSecret;
+
     protected string $vnpUrl;
+
     protected string $returnUrl;
 
     public function __construct()
@@ -57,16 +60,16 @@ class VNPayService
         $hashdata = '';
         foreach ($inputData as $key => $value) {
             if ($i == 1) {
-                $hashdata .= '&' . urlencode($key) . '=' . urlencode($value);
+                $hashdata .= '&'.urlencode($key).'='.urlencode($value);
             } else {
-                $hashdata .= urlencode($key) . '=' . urlencode($value);
+                $hashdata .= urlencode($key).'='.urlencode($value);
                 $i = 1;
             }
-            $query .= urlencode($key) . '=' . urlencode($value) . '&';
+            $query .= urlencode($key).'='.urlencode($value).'&';
         }
 
         $vnpSecureHash = hash_hmac('sha512', $hashdata, $this->hashSecret);
-        $vnp_Url = $this->vnpUrl . '?' . $query . 'vnp_SecureHash=' . $vnpSecureHash;
+        $vnp_Url = $this->vnpUrl.'?'.$query.'vnp_SecureHash='.$vnpSecureHash;
 
         return $vnp_Url;
     }
@@ -85,9 +88,9 @@ class VNPayService
         $hashData = '';
         foreach ($inputData as $key => $value) {
             if ($i == 1) {
-                $hashData .= '&' . urlencode($key) . '=' . urlencode($value);
+                $hashData .= '&'.urlencode($key).'='.urlencode($value);
             } else {
-                $hashData .= urlencode($key) . '=' . urlencode($value);
+                $hashData .= urlencode($key).'='.urlencode($value);
                 $i = 1;
             }
         }

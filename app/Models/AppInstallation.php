@@ -12,7 +12,7 @@ class AppInstallation extends Model
     protected $fillable = [
         'tenant_id',
         'app_id',
-        'access_token'
+        'access_token',
     ];
 
     public function tenant()

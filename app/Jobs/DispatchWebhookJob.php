@@ -14,6 +14,7 @@ class DispatchWebhookJob implements ShouldQueue
     use Queueable;
 
     public string $topic;
+
     public array $payload;
 
     /**

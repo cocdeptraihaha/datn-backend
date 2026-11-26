@@ -14,7 +14,7 @@ class InventoryService
      */
     public function adjustInventory(int $locationId, int $variantId, int $qty, string $type, ?string $reason = null)
     {
-        if (!in_array($type, ['on_hand', 'committed'])) {
+        if (! in_array($type, ['on_hand', 'committed'])) {
             throw new InvalidArgumentException("Invalid inventory adjustment type: {$type}");
         }
 

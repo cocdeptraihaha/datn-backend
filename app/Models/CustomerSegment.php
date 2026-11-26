@@ -12,10 +12,10 @@ class CustomerSegment extends Model
     protected $fillable = [
         'name',
         'description',
-        'criteria'
+        'criteria',
     ];
 
     protected $casts = [
-        'criteria' => 'array'
+        'criteria' => 'array',
     ];
 }
