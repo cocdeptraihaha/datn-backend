@@ -45,7 +45,7 @@ class TenantAccessFlowTest extends TestCase
 
         $this->getJson('/api/admin/staff')
             ->assertOk()
-            ->assertJsonPath('staff.0.role', 'owner');
+            ->assertJsonPath('data.0.role', 'owner');
 
         $this->postJson('/api/admin/staff', [
             'name' => 'Store Staff',
@@ -53,8 +53,8 @@ class TenantAccessFlowTest extends TestCase
             'password' => 'secure-pass-123',
         ])
             ->assertCreated()
-            ->assertJsonPath('staff.role', 'staff')
-            ->assertJsonPath('staff.user.email', 'staff@example.test');
+            ->assertJsonPath('data.role', 'staff')
+            ->assertJsonPath('data.user.email', 'staff@example.test');
 
         $this->assertDatabaseHas('user_tenants', [
             'tenant_id' => $tenant->id,
