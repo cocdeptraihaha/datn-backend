@@ -3,9 +3,13 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\AdjustInventoryRequest;
+use App\Http\Requests\Tenant\ListInventoryLevelsRequest;
+use App\Http\Resources\InventoryLevelResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\InventoryLevel;
 use App\Services\InventoryService;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class InventoryController extends Controller
 {
@@ -19,15 +23,9 @@ class InventoryController extends Controller
     /**
      * Adjust inventory level manually.
      */
-    public function adjust(Request $request)
+    public function adjust(AdjustInventoryRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'location_id' => 'required|integer|exists:locations,id',
-            'variant_id' => 'required|integer|exists:product_variants,id',
-            'qty' => 'required|integer',
-            'type' => 'required|string|in:on_hand,committed',
-            'reason' => 'nullable|string|max:255',
-        ]);
+        $validated = $request->validated();
 
         $level = $this->inventoryService->adjustInventory(
             $validated['location_id'],
@@ -37,36 +35,32 @@ class InventoryController extends Controller
             $validated['reason'] ?? 'manual_adjustment'
         );
 
-        return response()->json([
-            'message' => 'Inventory adjusted successfully.',
-            'data' => $level,
-        ]);
+        return ApiResponse::entity(
+            InventoryLevelResource::make($level),
+            'Inventory adjusted successfully.',
+        );
     }
 
     /**
      * Get current inventory levels.
      */
-    public function levels(Request $request)
+    public function levels(ListInventoryLevelsRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'location_id' => 'nullable|integer',
-            'variant_id' => 'nullable|integer',
-            'per_page' => 'nullable|integer|min:1|max:100',
-        ]);
+        $validated = $request->validated();
 
         $query = InventoryLevel::query()->with(['location', 'variant']);
 
-        if (!empty($validated['location_id'])) {
+        if (! empty($validated['location_id'])) {
             $query->where('location_id', $validated['location_id']);
         }
 
-        if (!empty($validated['variant_id'])) {
+        if (! empty($validated['variant_id'])) {
             $query->where('variant_id', $validated['variant_id']);
         }
 
-        // Pagination for levels
-        $levels = $query->paginate($request->get('per_page', 15));
-
-        return response()->json($levels);
+        return ApiResponse::paginated(
+            $query->paginate((int) $request->get('per_page', 15))
+                ->through(fn (InventoryLevel $level) => InventoryLevelResource::make($level)->resolve()),
+        );
     }
 }
