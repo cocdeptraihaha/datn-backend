@@ -2,12 +2,11 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\Tenant;
 use App\Models\Subscription;
-use App\Models\Plan;
-use Illuminate\Support\Facades\DB;
+use App\Models\Tenant;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Support\Facades\DB;
 
 class StatsOverview extends BaseWidget
 {
@@ -43,7 +42,7 @@ class StatsOverview extends BaseWidget
         }
 
         return [
-            Stat::make('Gross Merchandise Value (GMV)', number_format($gmv, 2) . ' ₫')
+            Stat::make('Gross Merchandise Value (GMV)', number_format($gmv, 2).' ₫')
                 ->description('Total sales across all tenants')
                 ->descriptionIcon('heroicon-m-currency-dollar')
                 ->color('success'),
@@ -53,7 +52,7 @@ class StatsOverview extends BaseWidget
                 ->descriptionIcon('heroicon-m-building-storefront')
                 ->color('primary'),
 
-            Stat::make('Monthly Recurring Revenue (MRR)', number_format($mrr, 2) . ' ₫')
+            Stat::make('Monthly Recurring Revenue (MRR)', number_format($mrr, 2).' ₫')
                 ->description('Revenue from active subscriptions')
                 ->descriptionIcon('heroicon-m-banknotes')
                 ->color('success'),

@@ -3,13 +3,13 @@
 namespace App\Filament\Widgets;
 
 use App\Models\Tenant;
-use Filament\Widgets\ChartWidget;
 use Carbon\Carbon;
+use Filament\Widgets\ChartWidget;
 
 class NewTenantsChart extends ChartWidget
 {
     protected static ?string $heading = 'New Tenants (Last 30 Days)';
-    
+
     protected static ?int $sort = 2;
 
     protected function getData(): array
@@ -19,7 +19,7 @@ class NewTenantsChart extends ChartWidget
             ->orderBy('date')
             ->get([
                 \DB::raw('DATE(created_at) as date'),
-                \DB::raw('count(*) as count')
+                \DB::raw('count(*) as count'),
             ])
             ->pluck('count', 'date');
 

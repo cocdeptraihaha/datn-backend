@@ -15,7 +15,9 @@ class PlatformInvoiceResource extends Resource
     protected static ?string $model = PlatformInvoice::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-document-currency-dollar';
+
     protected static ?string $navigationGroup = 'SaaS Management';
+
     protected static ?string $modelLabel = 'SaaS Invoice';
 
     public static function form(Form $form): Form
