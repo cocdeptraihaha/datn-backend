@@ -19,6 +19,12 @@ class SitePageService
         'ProductGrid',
         'CategoryGrid',
         'BenefitsSection',
+        'GridSection',
+        'ProductSearch',
+        'FaqSection',
+        'ImageGallery',
+        'PromoBanner',
+        'IconCard',
     ];
 
     public const MAX_BLOCKS = 100;
@@ -28,6 +34,14 @@ class SitePageService
     public const MAX_DEPTH = 12;
 
     public const PAGE_TYPES = ['home', 'content', 'policy'];
+
+    public const GRID_SLOT_NAMES = ['column1', 'column2', 'column3', 'column4'];
+
+    public const GRID_PRESETS = ['one', 'halves', 'third-left', 'third-right', 'thirds', 'quarters'];
+
+    public const GRID_BREAKPOINTS = ['mobile', 'tablet', 'desktop'];
+
+    public const ICON_MIME_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 
     public function listPages(): Collection
     {
@@ -42,7 +56,7 @@ class SitePageService
     public function saveDraft(SitePage $page, array $data, int $expectedVersion, ?string $title = null): SitePage
     {
         $data = $this->sanitizePayload($data);
-        $this->validatePayload($data);
+        $this->validatePayload($data, $page->slug);
 
         return DB::transaction(function () use ($page, $data, $expectedVersion, $title) {
             $locked = SitePage::query()->whereKey($page->id)->lockForUpdate()->firstOrFail();
@@ -72,7 +86,8 @@ class SitePageService
             }
 
             $draft = $this->sanitizePayload($locked->draft_data ?? []);
-            $this->validatePayload($draft);
+            $this->validatePayload($draft, $locked->slug);
+            $this->validatePublishedContrast($draft, $locked->slug);
 
             $previousVersion = $locked->published_version;
             $locked->published_title = $locked->title;
@@ -111,6 +126,21 @@ class SitePageService
         ];
     }
 
+    public function publishedTheme(): ?array
+    {
+        // Theme only ever comes from the published home page — never the draft.
+        $page = SitePage::query()->where('slug', 'home')->first();
+
+        if (! $page || ! is_array($page->published_data)) {
+            return null;
+        }
+
+        $root = $page->published_data['root'] ?? null;
+        $theme = is_array($root) && is_array($root['props'] ?? null) ? ($root['props']['theme'] ?? null) : null;
+
+        return SitePageTheme::normalize($theme);
+    }
+
     public function hydrateMedia(array $payload): array
     {
         $ids = [];
@@ -128,14 +158,10 @@ class SitePageService
         return $this->hydrateValue($payload, $media);
     }
 
-    public function validatePayload(array $data): void
+    public function validatePayload(array $data, ?string $slug = null): void
     {
         if (! isset($data['content']) || ! is_array($data['content'])) {
             throw ValidationException::withMessages(['data' => ['Nội dung trang phải có mảng content.']]);
-        }
-
-        if (count($data['content']) > self::MAX_BLOCKS) {
-            throw ValidationException::withMessages(['data' => ['Trang có quá nhiều block.']]);
         }
 
         if (! isset($data['root']) || ! is_array($data['root'])) {
@@ -150,7 +176,12 @@ class SitePageService
             throw ValidationException::withMessages(['data' => ['Nội dung trang lồng quá sâu.']]);
         }
 
-        $this->assertBlocks($data['content']);
+        $this->validateTheme($data, $slug);
+
+        // One shared counter so content, zones and nested grid slots cannot
+        // each stay under the limit while the page as a whole explodes.
+        $count = 0;
+        $this->assertBlocks($data['content'], $count);
 
         if (isset($data['zones'])) {
             if (! is_array($data['zones'])) {
@@ -162,7 +193,7 @@ class SitePageService
                     throw ValidationException::withMessages(['data' => ['Zone không hợp lệ.']]);
                 }
 
-                $this->assertBlocks($blocks);
+                $this->assertBlocks($blocks, $count);
             }
         }
 
@@ -170,17 +201,20 @@ class SitePageService
         $this->collectMediaIds($data, $ids);
 
         if ($ids !== []) {
-            $existing = Media::query()
+            $media = Media::query()
                 ->whereIn('id', array_values(array_unique($ids)))
-                ->pluck('id')
-                ->all();
-            $missing = array_diff(array_unique($ids), $existing);
+                ->get(['id', 'mime_type'])
+                ->keyBy('id');
+
+            $missing = array_diff(array_unique($ids), $media->keys()->all());
 
             if ($missing !== []) {
                 throw ValidationException::withMessages([
                     'data' => ['Ảnh không tồn tại trong thư viện media: '.implode(', ', $missing)],
                 ]);
             }
+
+            $this->assertIconMediaTypes($data, $media);
         }
 
         $this->validateLinks($data);
@@ -189,7 +223,7 @@ class SitePageService
     /**
      * @param  array<int, mixed>  $blocks
      */
-    private function assertBlocks(array $blocks): void
+    private function assertBlocks(array $blocks, int &$count, bool $insideGridSlot = false): void
     {
         foreach ($blocks as $block) {
             if (! is_array($block) || ! is_string($block['type'] ?? null)) {
@@ -203,6 +237,150 @@ class SitePageService
             if (! isset($block['props']) || ! is_array($block['props'])) {
                 throw ValidationException::withMessages(['data' => ['Block thiếu props hợp lệ.']]);
             }
+
+            if ($count >= self::MAX_BLOCKS) {
+                throw ValidationException::withMessages(['data' => ['Trang có quá nhiều block.']]);
+            }
+
+            $count++;
+
+            if ($block['type'] !== 'GridSection') {
+                continue;
+            }
+
+            if ($insideGridSlot) {
+                throw ValidationException::withMessages([
+                    'data' => ['GridSection không được lồng trong GridSection.'],
+                ]);
+            }
+
+            $this->assertGridSection($block['props'], $count);
+        }
+    }
+
+    private function assertGridSection(array $props, int &$count): void
+    {
+        if (array_key_exists('preset', $props) && $props['preset'] !== null) {
+            if (! is_string($props['preset']) || ! in_array($props['preset'], self::GRID_PRESETS, true)) {
+                throw ValidationException::withMessages(['data' => ['GridSection có preset không hợp lệ.']]);
+            }
+        }
+
+        if (isset($props['spans'])) {
+            if (! is_array($props['spans'])) {
+                throw ValidationException::withMessages(['data' => ['GridSection spans phải là object.']]);
+            }
+
+            foreach ($props['spans'] as $slot => $span) {
+                if (! in_array($slot, self::GRID_SLOT_NAMES, true) || ! is_array($span)) {
+                    throw ValidationException::withMessages(['data' => ['GridSection spans không hợp lệ.']]);
+                }
+
+                foreach ($span as $breakpoint => $value) {
+                    if (! in_array($breakpoint, self::GRID_BREAKPOINTS, true)) {
+                        throw ValidationException::withMessages(['data' => ['GridSection spans không hợp lệ.']]);
+                    }
+
+                    if (! is_int($value) || $value < 1 || $value > 12) {
+                        throw ValidationException::withMessages([
+                            'data' => ['Độ rộng cột phải là số nguyên từ 1 đến 12.'],
+                        ]);
+                    }
+                }
+            }
+        }
+
+        foreach (self::GRID_SLOT_NAMES as $slot) {
+            if (! array_key_exists($slot, $props)) {
+                continue;
+            }
+
+            $children = $props[$slot];
+
+            if (! is_array($children) || ! array_is_list($children)) {
+                throw ValidationException::withMessages([
+                    'data' => ['Cột của GridSection phải là mảng block.'],
+                ]);
+            }
+
+            $this->assertBlocks($children, $count, true);
+        }
+    }
+
+    private function validateTheme(array $data, ?string $slug): void
+    {
+        $root = $data['root'] ?? null;
+        $theme = is_array($root) && is_array($root['props'] ?? null) ? ($root['props']['theme'] ?? null) : null;
+
+        if ($theme === null) {
+            return;
+        }
+
+        if ($slug !== 'home') {
+            throw ValidationException::withMessages([
+                'data.root.props.theme' => ['Chỉ trang chủ được đặt bảng màu cửa hàng.'],
+            ]);
+        }
+
+        SitePageTheme::assertValid($theme);
+    }
+
+    /**
+     * Publish-only gate: a palette may be saved mid-edit, but it cannot go live
+     * with text that fails WCAG AA 4.5:1 against the storefront background or
+     * surface. Pages without a theme are never affected.
+     */
+    private function validatePublishedContrast(array $data, ?string $slug): void
+    {
+        if ($slug !== 'home') {
+            return;
+        }
+
+        $root = $data['root'] ?? null;
+        $theme = is_array($root) && is_array($root['props'] ?? null) ? ($root['props']['theme'] ?? null) : null;
+
+        $failures = SitePageTheme::contrastFailures($theme);
+
+        if ($failures === []) {
+            return;
+        }
+
+        $details = implode('; ', array_map(
+            static fn (array $failure): string => sprintf(
+                '%s (%s trên %s): %.2f:1',
+                $failure['label'],
+                $failure['pair'][0],
+                $failure['pair'][1],
+                $failure['ratio'],
+            ),
+            $failures,
+        ));
+
+        throw ValidationException::withMessages([
+            'data.root.props.theme' => [
+                'Bảng màu chưa đủ tương phản để xuất bản, cần tối thiểu 4.5:1. '.$details,
+            ],
+        ]);
+    }
+
+    private function assertIconMediaTypes(mixed $value, Collection $media): void
+    {
+        if (! is_array($value)) {
+            return;
+        }
+
+        foreach ($value as $key => $item) {
+            if ($key === 'iconImage' && is_array($item) && is_int($item['mediaId'] ?? null)) {
+                $mime = strtolower((string) $media->get($item['mediaId'])?->mime_type);
+
+                if (! in_array($mime, self::ICON_MIME_TYPES, true)) {
+                    throw ValidationException::withMessages([
+                        'data' => ['Ảnh icon phải là PNG, JPEG hoặc WebP.'],
+                    ]);
+                }
+            }
+
+            $this->assertIconMediaTypes($item, $media);
         }
     }
 

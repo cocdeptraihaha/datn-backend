@@ -21,4 +21,9 @@ class SitePageController extends Controller
         // được lọt ra endpoint công khai.
         return ApiResponse::item($page);
     }
+
+    public function theme(SitePageService $service): JsonResponse
+    {
+        return ApiResponse::item(['theme' => $service->publishedTheme()]);
+    }
 }
