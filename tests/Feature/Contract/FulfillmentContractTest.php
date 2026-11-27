@@ -64,6 +64,18 @@ class FulfillmentContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.shipping_provider', 'GHN');
     }
 
+    public function test_staff_role_can_update_a_fulfillment(): void
+    {
+        // Nhân viên có quyền `fulfillments.update_status` (config/tenant_permissions.php).
+        $this->actingAsTenantRole('staff');
+        $fulfillment = $this->makeFulfillment();
+
+        $this->putJson($this->adminUrl("admin/fulfillments/{$fulfillment->id}/status"), [
+            'status' => 'shipped',
+            'tracking_number' => 'TRACK-STAFF',
+        ])->assertOk()->assertJsonPath('data.tracking_number', 'TRACK-STAFF');
+    }
+
     public function test_status_is_required_and_the_tracking_fields_are_nullable(): void
     {
         $this->actingAsTenantRole('owner');

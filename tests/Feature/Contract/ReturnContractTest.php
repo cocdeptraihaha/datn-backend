@@ -53,6 +53,13 @@ class ReturnContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.status', 'pending');
         // `images` là accessor append: mảng rỗng vẫn phải hiện diện.
         $response->assertJsonPath('data.images', []);
+
+        // Side effect trên đơn hàng: mất contract này nếu không assert.
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'cancelled',
+            'fulfillment_status' => 'returned',
+        ]);
     }
 
     public function test_return_images_are_resolved_from_media_ids(): void

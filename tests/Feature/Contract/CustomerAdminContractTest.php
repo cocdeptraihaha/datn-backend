@@ -61,6 +61,26 @@ class CustomerAdminContractTest extends TenantApiTestCase
         $this->assertEquals(200000, $row['total_spent']);
     }
 
+    public function test_index_supports_search_and_the_has_orders_filter(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $buyer = $this->makeCustomer('Người mua');
+        $this->makeOrder($buyer, 'ORD-C-SEARCH', 100000);
+        $this->makeCustomer('Không mua');
+
+        // search khớp theo tên
+        $this->getJson($this->adminUrl('admin/customers?search=Người mua'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $buyer->id);
+
+        // has_orders=1 chỉ trả khách đã có đơn
+        $this->getJson($this->adminUrl('admin/customers?has_orders=1'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $buyer->id);
+    }
+
     public function test_show_returns_the_customer_with_stats_and_orders_in_meta(): void
     {
         $this->actingAsTenantRole('owner');
