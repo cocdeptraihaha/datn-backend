@@ -92,6 +92,14 @@ class InvoiceContractTest extends TenantApiTestCase
             ->assertJsonValidationErrors(['invoice_number']);
     }
 
+    public function test_staff_role_cannot_read_invoices(): void
+    {
+        // `invoices.view` không nằm trong quyền của staff.
+        $this->actingAsTenantRole('staff');
+
+        $this->getJson($this->adminUrl('admin/invoices'))->assertForbidden();
+    }
+
     private function createOrder(string $orderNumber): Order
     {
         return Order::create([

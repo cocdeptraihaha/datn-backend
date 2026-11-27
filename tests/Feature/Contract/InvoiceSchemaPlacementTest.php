@@ -3,11 +3,9 @@
 namespace Tests\Feature\Contract;
 
 use App\Models\Invoice;
-use Illuminate\Support\Facades\Schema;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use Tests\Concerns\AssertsJsonShape;
-use Tests\TenantApiTestCase;
+use Tests\TestCase;
 
 /**
  * Hồi quy cho lỗi "bảng invoices chỉ tồn tại ở schema public".
@@ -17,11 +15,12 @@ use Tests\TenantApiTestCase;
  * test trước đây. Hai test dưới đây khoá đúng thứ đã sai:
  *  1. Model Invoice là model tenant (không pin connection central).
  *  2. Có migration trong database/migrations/tenant tạo bảng.
+ *
+ * Không assert Schema::hasTable('invoices'): trên SQLite phẳng nó luôn đúng nhờ
+ * migration central, nên assertion đó không thể fail vì lý do nó tuyên bố.
  */
-class InvoiceSchemaPlacementTest extends TenantApiTestCase
+class InvoiceSchemaPlacementTest extends TestCase
 {
-    use AssertsJsonShape;
-
     public function test_invoice_model_uses_the_tenant_connection(): void
     {
         // Model central phải tự khai báo getConnectionName(); model tenant thì
@@ -56,12 +55,5 @@ class InvoiceSchemaPlacementTest extends TenantApiTestCase
             $createsInvoices,
             'Thiếu migration tenant tạo bảng invoices — endpoint /api/admin/invoices sẽ 500 trên schema-per-tenant.',
         );
-    }
-
-    public function test_the_invoices_table_is_available_inside_a_tenant_context(): void
-    {
-        $this->actingAsTenantRole('owner');
-
-        $this->assertTrue(Schema::hasTable('invoices'));
     }
 }

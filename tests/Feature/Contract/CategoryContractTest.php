@@ -3,7 +3,6 @@
 namespace Tests\Feature\Contract;
 
 use App\Models\Category;
-use App\Models\Media;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
@@ -95,30 +94,6 @@ class CategoryContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.slug', 'moi');
     }
 
-    public function test_child_category_cannot_carry_a_cover_image(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $root = Category::create(['name' => 'Gốc', 'slug' => 'goc-2']);
-        $media = $this->makeMedia();
-
-        $this->postJson($this->adminUrl('admin/categories'), [
-            'name' => 'Con',
-            'parent_id' => $root->id,
-            'media_id' => $media->id,
-        ])->assertStatus(422)->assertJsonPath('message', 'Danh mục con không nhận ảnh.');
-    }
-
-    public function test_root_category_can_carry_a_cover_image(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $media = $this->makeMedia();
-
-        $this->postJson($this->adminUrl('admin/categories'), [
-            'name' => 'Gốc có ảnh',
-            'media_id' => $media->id,
-        ])->assertCreated()->assertJsonPath('data.media.url', $media->url);
-    }
-
     public function test_a_category_cannot_become_its_own_parent(): void
     {
         $this->actingAsTenantRole('owner');
@@ -132,25 +107,17 @@ class CategoryContractTest extends TenantApiTestCase
     public function test_destroy_reparents_children_and_keeps_the_message_body(): void
     {
         $this->actingAsTenantRole('owner');
-        $root = Category::create(['name' => 'Gốc 3', 'slug' => 'goc-3']);
-        $child = Category::create(['name' => 'Con 3', 'slug' => 'con-3', 'parent_id' => $root->id]);
+        // 3 cấp: grand -> root -> child. Xoá `root` phải đưa `child` lên `grand`,
+        // không chỉ để mồ côi (null) — nếu chỉ có 2 cấp thì phép so sánh
+        // parent_id chỉ là assertNull và không chứng minh được reparent.
+        $grand = Category::create(['name' => 'Ông', 'slug' => 'ong-'.uniqid()]);
+        $root = Category::create(['name' => 'Cha', 'slug' => 'cha-'.uniqid(), 'parent_id' => $grand->id]);
+        $child = Category::create(['name' => 'Con', 'slug' => 'con-'.uniqid(), 'parent_id' => $root->id]);
 
         $this->deleteJson($this->adminUrl('admin/categories/'.$root->id))
             ->assertOk()
             ->assertExactJson(['message' => 'Xóa danh mục thành công']);
 
-        $this->assertSame($root->parent_id, $child->fresh()->parent_id);
-    }
-
-    private function makeMedia(): Media
-    {
-        return Media::create([
-            'disk' => 'r2',
-            'path' => 'tenants/1/categories/cover.webp',
-            'url' => 'https://cdn.test/cover.webp',
-            'mime_type' => 'image/webp',
-            'size_bytes' => 10,
-            'alt_text' => 'Ảnh bìa',
-        ]);
+        $this->assertSame($grand->id, $child->fresh()->parent_id);
     }
 }

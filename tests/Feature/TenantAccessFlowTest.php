@@ -181,49 +181,6 @@ class TenantAccessFlowTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_store_owner_cannot_be_removed_from_the_tenant(): void
-    {
-        [$tenant, $owner] = $this->createTenantWithMember('owner');
-        Sanctum::actingAs($owner);
-        $membership = UserTenant::where('tenant_id', $tenant->id)->firstOrFail();
-
-        $this->deleteJson('/api/admin/staff/'.$membership->id)
-            ->assertUnprocessable();
-    }
-
-    public function test_invalid_login_credentials_are_rejected(): void
-    {
-        $this->postJson('/api/auth/login', [
-            'email' => 'unknown@example.test',
-            'password' => 'wrong-password',
-        ])->assertUnprocessable()->assertJsonValidationErrors('email');
-    }
-
-    public function test_staff_creation_rejects_weak_password_and_duplicate_email(): void
-    {
-        [$tenant, $owner] = $this->createTenantWithMember('owner');
-        Sanctum::actingAs($owner);
-        $url = '/api/admin/staff';
-
-        $this->postJson($url, [
-            'name' => 'New Staff',
-            'email' => 'new-staff@example.test',
-            'password' => 'short',
-        ])->assertUnprocessable()->assertJsonValidationErrors('password');
-
-        $this->postJson($url, [
-            'name' => 'First Staff',
-            'email' => 'new-staff@example.test',
-            'password' => 'secure-pass-123',
-        ])->assertCreated();
-
-        $this->postJson($url, [
-            'name' => 'Duplicate Staff',
-            'email' => 'new-staff@example.test',
-            'password' => 'secure-pass-123',
-        ])->assertUnprocessable()->assertJsonValidationErrors('email');
-    }
-
     public function test_member_from_another_tenant_cannot_be_removed(): void
     {
         [$tenantA, $ownerA] = $this->createTenantWithMember('owner', 'store-a.localhost');

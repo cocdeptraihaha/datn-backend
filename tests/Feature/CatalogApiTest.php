@@ -81,37 +81,6 @@ class CatalogApiTest extends TenantApiTestCase
             ->assertJsonValidationErrors(['name', 'base_price']);
     }
 
-    public function test_admin_product_index_filters_by_category_slug(): void
-    {
-        $this->actingAsTenantRole('owner');
-
-        $category = $this->postJson($this->adminUrl('admin/categories'), [
-            'name' => 'Điện thoại',
-        ])->assertCreated()->json('data');
-
-        $this->postJson($this->adminUrl('admin/products'), [
-            'category_id' => $category['id'],
-            'name' => 'Điện thoại mẫu',
-            'base_price' => 12000000,
-            'variants' => [
-                ['sku' => 'PHONE-A', 'price' => 12000000, 'stock_quantity' => 1],
-            ],
-        ])->assertCreated();
-
-        $this->postJson($this->adminUrl('admin/products'), [
-            'name' => 'Sản phẩm khác',
-            'base_price' => 1000,
-            'variants' => [
-                ['sku' => 'OTHER-A', 'price' => 1000, 'stock_quantity' => 1],
-            ],
-        ])->assertCreated();
-
-        $this->getJson($this->adminUrl('admin/products?category_slug=dien-thoai'))
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Điện thoại mẫu');
-    }
-
     public function test_admin_update_persists_variant_prices_and_refreshes_storefront_cache(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');

@@ -133,4 +133,17 @@ class DiscountContractTest extends TenantApiTestCase
         // Giữ nguyên code của chính nó thì phải qua (Rule::unique()->ignore()).
         $this->putJson($this->adminUrl("admin/discounts/{$id}"), ['code' => 'KEEP'])->assertOk();
     }
+
+    public function test_staff_role_cannot_manage_discounts(): void
+    {
+        // `discounts.manage` không nằm trong quyền của staff (config/tenant_permissions.php).
+        $this->actingAsTenantRole('staff');
+
+        $this->getJson($this->adminUrl('admin/discounts'))->assertForbidden();
+        $this->postJson($this->adminUrl('admin/discounts'), [
+            'code' => 'STAFF10',
+            'type' => 'percentage',
+            'value' => 10,
+        ])->assertForbidden();
+    }
 }

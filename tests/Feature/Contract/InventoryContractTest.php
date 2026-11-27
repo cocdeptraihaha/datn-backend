@@ -91,6 +91,28 @@ class InventoryContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.on_hand', 7);
         $response->assertJsonPath('data.available', 7);
         $response->assertJsonPath('data.committed', 0);
+
+        // Sổ cái movement là contract riêng, không suy ra được từ payload.
+        $this->assertDatabaseHas('inventory_movements', [
+            'location_id' => $location->id,
+            'variant_id' => $variant->id,
+            'quantity_delta' => 7,
+            'balance_after' => 7,
+        ]);
+    }
+
+    public function test_staff_role_can_adjust_inventory(): void
+    {
+        // Nhân viên có quyền `inventory.adjust`.
+        $this->actingAsTenantRole('staff');
+        [$location, $variant] = $this->makeLocationAndVariant();
+
+        $this->postJson($this->adminUrl('admin/inventory/adjust'), [
+            'location_id' => $location->id,
+            'variant_id' => $variant->id,
+            'qty' => 3,
+            'type' => 'on_hand',
+        ])->assertOk()->assertJsonPath('data.on_hand', 3);
     }
 
     public function test_committed_adjustment_recomputes_available(): void

@@ -85,6 +85,9 @@ class StaffContractTest extends TenantApiTestCase
             ->assertStatus(422)
             ->assertJsonPath('message', 'The store owner cannot be removed.');
 
+        // Bị từ chối thì membership phải còn nguyên (không side effect).
+        $this->assertDatabaseHas('user_tenants', ['id' => $ownerMembershipId]);
+
         // 200: xoá staff bình thường, body chỉ có message.
         $staffId = $this->postJson($this->adminUrl('admin/staff'), [
             'name' => 'Tạm',

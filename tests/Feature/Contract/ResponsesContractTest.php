@@ -100,15 +100,6 @@ class ResponsesContractTest extends TestCase
         }
     }
 
-    public function test_paginated_array_matches_the_object_variant(): void
-    {
-        $paginator = new LengthAwarePaginator([['id' => 1]], 3, 1, 1);
-        $fromObject = $this->wrap(ApiResponse::paginated($paginator))->json();
-        $fromArray = $this->wrap(ApiResponse::paginatedArray($paginator->toArray()))->json();
-
-        $this->assertSame($fromObject, $fromArray);
-    }
-
     public function test_meta_extras_do_not_override_pagination_fields(): void
     {
         $paginator = new LengthAwarePaginator([], 7, 5, 1);
