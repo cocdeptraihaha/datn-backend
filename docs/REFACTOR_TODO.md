@@ -21,16 +21,20 @@
 - **Đã sửa**: `customer:id,name` ở cả 2 controller; `CustomerSummaryResource` chỉ xuất attribute
   thực sự đã load (tránh một loạt `null` giả); FE đổi sang `customer.name`.
 
-### A2. 🔴 Bảng `invoices` không tồn tại trong schema tenant
-- **Đã kiểm chứng** trên 5 tenant thật: tất cả `invoices=0` (không có bảng), trong khi
-  `GET/POST /api/admin/invoices` là route **tenant-scoped**.
-- Migration `2026_10_12_174844_create_invoices_table.php` nằm ở `database/migrations/` (**central**),
-  không phải `database/migrations/tenant/`.
-- **Ảnh hưởng**: `GET /api/admin/invoices` → 500 (`relation "invoices" does not exist`).
-- **Hướng sửa**: chuyển/thêm migration tạo bảng vào `database/migrations/tenant/`, chạy `tenants:migrate`.
-  Đây là **thay đổi migration** → tách riêng, không gộp vào refactor envelope.
-- **Ghi chú**: schema `public` **có** bảng `invoices`, và test SQLite chạy trên 1 DB phẳng
-  nên test pass — tiếp tục là lỗ hổng che lỗi.
+### A2. ✅ ĐÃ SỬA (commit `f84ff6e`) — Bảng `invoices` không tồn tại trong schema tenant
+- **Nguyên nhân gốc**: `App\Models\Invoice` **không** override `getConnectionName()`,
+  nên nó là model **tenant**. Nhưng migration tạo bảng lại nằm ở `database/migrations/`
+  (**central**) → bảng chỉ tồn tại ở schema `public`.
+- **Đã kiểm chứng** trên 5 tenant thật: tất cả `invoices=0` trước khi sửa;
+  `GET /api/admin/invoices` → 500 `relation "invoices" does not exist`.
+- **Đã sửa**: thêm `database/migrations/tenant/2026_11_26_000002_create_invoices_table.php`
+  (có `Schema::hasTable` guard, cột khớp tuyệt đối bản central, **không** thêm FK cho
+  `order_id` để không đổi tập payload hợp lệ).
+- **Đã chạy**: `php artisan tenants:migrate --force` → cả 5 schema tenant có bảng.
+  Verify end-to-end trên PostgreSQL thật: GET/POST đều chạy, bản ghi hiện trong index.
+- **Regression test**: `InvoiceSchemaPlacementTest` (3 test) — test SQLite che mất lỗi này
+  nên nó kiểm tra model không pin central + có migration tenant, thay vì chỉ dựa vào schema runtime.
+- **Migration central giữ nguyên**: rule deploy cấm drop bảng trong cùng release đổi code.
 
 ### A3. 🟡 Comment trong code sai về `cache.serializable_classes`
 - `TenantProductController.php` và `DashboardController.php` ghi
@@ -119,6 +123,7 @@
 | S19 | Orders + Checkout | `8389857` | `18e0c53` |
 | S20 | Products admin + `ProductVariantService` | `4f9a1c0` | `c730860` |
 | S21 | Storefront products | `09e1c9d` | `51d5e7a` |
+| (fix) | Invoices: migration tenant cho bảng `invoices` (+ fix A2) | `f84ff6e` | — |
 
 ---
 
