@@ -8,6 +8,7 @@ use App\Http\Requests\Tenant\PublishSitePageRequest;
 use App\Http\Requests\Tenant\SaveSitePageDraftRequest;
 use App\Http\Responses\ApiResponse;
 use App\Models\SitePage;
+use App\Services\Tenant\SitePageDiff;
 use App\Services\Tenant\SitePageService;
 use Illuminate\Http\JsonResponse;
 
@@ -74,6 +75,7 @@ class SitePageAdminController extends Controller
             'published_version' => $page->published_version,
             'published_at' => $page->published_at?->toIso8601String(),
             'updated_at' => $page->updated_at?->toIso8601String(),
+            'has_unpublished_changes' => $this->hasUnpublishedChanges($page),
         ];
     }
 
@@ -82,7 +84,31 @@ class SitePageAdminController extends Controller
         return $this->metadata($page) + [
             'draft_data' => $service->hydrateMedia($page->draft_data ?? []),
             'published_at' => $page->published_at?->toIso8601String(),
+            'unpublished_changes' => $this->unpublishedChanges($page),
         ];
+    }
+
+    private function hasUnpublishedChanges(SitePage $page): bool
+    {
+        return SitePageDiff::hasChanges(
+            $page->draft_data,
+            $page->published_data,
+            $page->title,
+            $page->published_title,
+        );
+    }
+
+    /**
+     * @return array<int, array{kind: string, block_id: string|null, block_type: string|null, path: array<int, string>, fields: array<int, string>}>
+     */
+    private function unpublishedChanges(SitePage $page): array
+    {
+        return SitePageDiff::changes(
+            $page->draft_data,
+            $page->published_data,
+            $page->title,
+            $page->published_title,
+        );
     }
 
     private function conflict(SitePageVersionConflict $exception): JsonResponse
