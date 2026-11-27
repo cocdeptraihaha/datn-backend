@@ -80,6 +80,40 @@
 
 ---
 
+## D. Test audit (skill `test-audit`)
+
+Đã chạy **Campaign** trên toàn bộ `tests/`. Kết quả: **262 → 251 test**, 1521 → 1484 assertion,
+−336/+58 dòng (thuần test). Tất cả xanh, Pint sạch.
+
+**Blocker đã gặp**: không có coverage driver (`xdebug`/`pcov` đều không có, `php artisan test --coverage`
+→ "driver not available"). Vì không đo được coverage, mỗi lần xoá đều dựa trên nguyên tắc
+*"name a stronger keeper"* của skill thay vì số liệu coverage delta.
+
+**Đã xoá**: 2 file (`InventoryAndOrderApiTest`, `OperationsApiTest`) + 7 test lẻ
+(CatalogApi ×1, CategoryContract ×2, TenantAccessFlow ×3, + 2 test tautology).
+
+**Đã port trước khi xoá** (không mất contract): order side-effect cancelled/returned,
+staff role cho `fulfillments.update_status` và `inventory.adjust`, staff 403 cho
+discounts/invoices, customer `search`/`has_orders`, owner-membership survives 422.
+
+**Đã sửa một assertion vô nghĩa**: `CategoryContractTest` destroy dùng fixture 2 cấp nên
+`assertSame($root->parent_id, ...)` chỉ là `assertNull` — nay là 3 cấp, thật sự chứng minh reparent.
+
+**Gate**: đã thêm mục "Test rules" vào `AGENTS.md`.
+
+**Còn nên làm (chưa làm)**:
+- `SuperAdminAccessTest::test_invalid_bearer_token_*` gần như trùng `test_unauthenticated_*`
+  (cùng 3 endpoint, cùng 3×401) — chỉ khác token thiếu vs token hỏng; cả hai đều rơi vào
+  cùng guard `auth:sanctum`. Cân nhắc gộp.
+- `MediaApiTest::test_media_can_be_assigned_as_a_product_thumbnail` là subset của
+  `test_product_gallery_supports_multiple_images_and_thumbnail_switch` (chỉ giữ
+  `assertDatabaseHas product_images` là duy nhất).
+- 7 duplicate mức "medium" (assertion trùng nhưng keeper không assert literal message) —
+  xoá được nếu bạn coi message tiếng Việt là không-phải-contract.
+- Cài coverage driver (xdebug/pcov) để lần audit sau có baseline thật.
+
+---
+
 ## C. Việc kỹ thuật đã ghi nhận nhưng chưa xử lý
 
 | # | Việc | Lý do chưa làm |
