@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\Tenant\AdminAccessController;
+use App\Http\Controllers\Api\Tenant\BankHubConnectionController;
 use App\Http\Controllers\Api\Tenant\CustomerController;
 use App\Http\Controllers\Api\Tenant\DashboardController;
 use App\Http\Controllers\Api\Tenant\DiscountController;
@@ -37,6 +38,11 @@ Route::middleware('tenant.permission:staff.manage')->group(function () {
 });
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('tenant.permission:dashboard.view');
+
+Route::middleware('tenant.role:owner')->prefix('payments/sepay-bank-hub')->group(function () {
+    Route::get('/', [BankHubConnectionController::class, 'show']);
+    Route::post('/link', [BankHubConnectionController::class, 'link'])->middleware('throttle:5,1');
+});
 
 Route::middleware('tenant.permission:categories.view')->group(function () {
     Route::get('/categories', [TenantCategoryController::class, 'index']);

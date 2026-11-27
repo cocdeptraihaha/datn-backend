@@ -25,7 +25,7 @@ class PlaceOrderRequest extends FormRequest
             'shipping_address.ward' => 'nullable|string',
             'shipping_address.province_code' => 'nullable|integer',
             'shipping_address.ward_code' => 'nullable|integer',
-            'payment_method' => 'required|string|in:cod,vnpay',
+            'payment_method' => 'required|string|in:cod,banking',
             'bank_code' => 'nullable|string',
             'notes' => 'nullable|string',
         ];

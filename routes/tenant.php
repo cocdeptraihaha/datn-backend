@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\Tenant\BankHubCheckoutController;
 use App\Http\Controllers\Api\Tenant\CustomerAccountController;
 use App\Http\Controllers\Api\Tenant\CustomerAuthController;
 use App\Http\Controllers\Api\Tenant\SitePageController;
@@ -48,6 +49,10 @@ Route::middleware([
         Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware('throttle:checkout');
     });
     Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
+    Route::get('/checkout/sepay-bank-hub', [BankHubCheckoutController::class, 'availability']);
+    Route::get('/checkout/sepay-bank-hub/status', [BankHubCheckoutController::class, 'status']);
+    Route::post('/checkout/sepay-bank-hub/simulate', [BankHubCheckoutController::class, 'simulate'])
+        ->middleware('throttle:bank-hub-simulate');
     Route::post('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
     Route::get('/checkout/vnpay-callback', [TenantCheckoutController::class, 'handleVNPayCallback']);
 

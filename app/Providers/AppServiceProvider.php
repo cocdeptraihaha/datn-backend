@@ -36,6 +36,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->user()?->id ?: $request->ip());
         });
 
+        RateLimiter::for('bank-hub-simulate', function (Request $request) {
+            $token = (string) $request->header('X-Payment-Token');
+
+            return Limit::perMinute(5)->by(hash('sha256', $token.'|'.$request->ip()));
+        });
+
         // Passwordless customer login: cap code emails and verification attempts
         // per email + IP so one address cannot be spammed or brute-forced.
         RateLimiter::for('customer-otp-send', function (Request $request) {

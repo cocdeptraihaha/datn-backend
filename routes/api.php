@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BankHubIpnController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
@@ -11,6 +12,8 @@ use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
 
 // The default `api` middleware group already applies throttle:api.
+
+Route::post('/webhooks/sepay-bank-hub', BankHubIpnController::class);
 
 // Central / Platform API routes
 Route::prefix('auth')->group(function () {

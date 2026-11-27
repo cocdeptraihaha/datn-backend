@@ -11,6 +11,7 @@ use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
+use App\Services\BankHubService;
 use App\Services\VNPayService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -19,14 +20,26 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class TenantCheckoutController extends Controller
 {
-    public function placeOrder(PlaceOrderRequest $request, VNPayService $vnPayService): JsonResponse
+    public function placeOrder(PlaceOrderRequest $request, BankHubService $bankHub): JsonResponse
     {
         $validated = $request->validated();
+        $paymentMethod = $validated['payment_method'];
 
-        $result = DB::transaction(function () use ($validated, $vnPayService) {
+        $connection = null;
+        if ($paymentMethod === 'banking') {
+            $connection = $bankHub->checkoutConnection();
+            if (! $connection) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Cửa hàng chưa sẵn sàng nhận thanh toán qua SePay.'],
+                ]);
+            }
+        }
+
+        $result = DB::transaction(function () use ($validated, $paymentMethod, $connection) {
             $cart = Cart::where('session_id', $validated['session_id'])->lockForUpdate()->first();
             $cart?->load('items.variant.product');
             if (! $cart || $cart->items->isEmpty()) {
@@ -124,21 +137,38 @@ class TenantCheckoutController extends Controller
 
             $order->load('items');
 
-            $paymentUrl = null;
-            if ($validated['payment_method'] === 'vnpay') {
-                $orderInfo = "Thanh toan don hang {$orderNumber}";
-                $paymentUrl = $vnPayService->createPaymentUrl(
-                    $orderNumber,
-                    $grandTotal,
-                    $orderInfo,
-                    request()->ip(),
-                    $validated['bank_code'] ?? null
-                );
+            $bankHubPaymentToken = null;
+
+            if ($paymentMethod === 'banking') {
+                $amountVnd = (int) round((float) $grandTotal);
+                if ($grandTotal <= 0
+                    || abs((float) $grandTotal - $amountVnd) > 0.00001
+                    || $amountVnd > 999999999999) {
+                    throw ValidationException::withMessages([
+                        'payment_method' => ['Tổng tiền đơn hàng phải là số nguyên VND hợp lệ để thanh toán qua SePay.'],
+                    ]);
+                }
+
+                $token = bin2hex(random_bytes(32));
+
+                $order->bankHubPayment()->create([
+                    'token_hash' => hash('sha256', $token),
+                    'transfer_code' => 'BH'.$connection->id.'X'.strtoupper(bin2hex(random_bytes(8))),
+                    'amount_vnd' => $amountVnd,
+                    'account_xid' => $connection->account_xid,
+                    'bank_bin' => $connection->bank_bin,
+                    'bank_name' => $connection->bank_name,
+                    'account_number' => $connection->account_number,
+                    'account_holder' => $connection->account_holder,
+                ]);
+
+                $bankHubPaymentToken = $token;
             }
 
             return [
                 'order' => $order,
-                'payment_url' => $paymentUrl,
+                'payment_url' => null,
+                'bank_hub_payment_token' => $bankHubPaymentToken,
             ];
         });
 
@@ -154,12 +184,19 @@ class TenantCheckoutController extends Controller
             }
         }
 
-        // `payment_url` là thông tin điều hướng, không thuộc ruột đơn hàng.
+        $meta = ['payment_url' => $result['payment_url']];
+        $headers = [];
+        if ($result['bank_hub_payment_token'] !== null) {
+            $meta['bank_hub_payment_token'] = $result['bank_hub_payment_token'];
+            $headers['Cache-Control'] = 'no-store';
+        }
+
         return ApiResponse::entity(
             OrderResource::make($result['order']),
             'Đặt hàng thành công!',
-            ['payment_url' => $result['payment_url']],
+            $meta,
             201,
+            $headers,
         );
     }
 

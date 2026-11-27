@@ -144,7 +144,7 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | `/api/superadmin/*` | platform | Tenant, plan, subscription, user, dashboard |
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
 | `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
-| `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/VNPay, tra cứu đơn |
+| `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/SePay QR, tra cứu đơn; callback VNPay cho đơn cũ |
 | `/api/customer/*` | tenant | OTP login không mật khẩu (`otp/request`, `otp/verify`), `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, gửi review |
 
 Route definitions:
@@ -152,6 +152,15 @@ Route definitions:
 - `routes/api.php`: central auth, admin, superadmin, app install.
 - `routes/admin.php`: merchant admin routes (được load từ `routes/api.php`).
 - `routes/tenant.php`: storefront và customer routes.
+
+## SePay Bank Hub sandbox
+
+Checkout mới nhận `cod` hoặc `banking` (SePay QR). Callback VNPay vẫn phục vụ đơn cũ; không tạo đơn VNPay mới.
+
+- Cấu hình sandbox: `SEPAY_BANK_HUB_ENABLED`, `SEPAY_CLIENT_ID`, `SEPAY_CLIENT_SECRET`, `SEPAY_BANK_HUB_IPN_KEY`.
+- `SEPAY_BANK_HUB_SIMULATION_ENABLED=false` mặc định. Chỉ đặt `true` ở `local`/`testing`/`staging` cùng cấu hình Bank Hub sandbox để bật `POST /api/checkout/sepay-bank-hub/simulate`. Route trả `202`; chỉ IPN provider mới đánh dấu đơn `paid`.
+- `GET /api/checkout/sepay-bank-hub/status` trả thêm `can_simulate` khi đơn đang `pending`, phương thức `banking` và tài khoản nhận hiện tại còn khớp snapshot của đơn.
+- Test Bank Hub dùng `Http::fake`, không gọi provider thật.
 
 ## Media
 

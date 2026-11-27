@@ -35,6 +35,14 @@ return [
         ],
     ],
 
+    'sepay_bank_hub' => [
+        'enabled' => env('SEPAY_BANK_HUB_ENABLED', false),
+        'simulation_enabled' => env('SEPAY_BANK_HUB_SIMULATION_ENABLED', false),
+        'client_id' => env('SEPAY_CLIENT_ID') ?: env('SEPAY_BANK_HUB_CLIENT_ID'),
+        'client_secret' => env('SEPAY_CLIENT_SECRET') ?: env('SEPAY_BANK_HUB_CLIENT_SECRET'),
+        'ipn_key' => env('SEPAY_BANK_HUB_IPN_KEY'),
+    ],
+
     'vnpay' => [
         'tmn_code' => env('VNP_TMN_CODE', ''),
         'hash_secret' => env('VNP_HASH_SECRET', ''),
