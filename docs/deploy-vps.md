@@ -135,13 +135,15 @@ Khởi tạo lần đầu (chỉ khi `.env` đã đúng). Cài dependency trư�
 ```bash
 cd /var/www/datn/backend
 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
-sudo -u deploy php artisan storage:link
-sudo chown -R deploy:www-data storage bootstrap/cache
-sudo find storage -type d -exec chmod 775 {} \;
-sudo find storage -type f -exec chmod 664 {} \;
-sudo -u deploy php artisan migrate --force
-sudo -u deploy php artisan tenants:migrate --force
+sudo chown -R www-data:www-data storage bootstrap/cache
+sudo find storage bootstrap/cache -type d -exec chmod 2770 {} +
+sudo find storage bootstrap/cache -type f -exec chmod 660 {} +
+sudo -u www-data php artisan storage:link
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan tenants:migrate --force
 ```
+
+Lỗi `HTTP /up` trả `500` thường do `www-data` không ghi được `storage/logs`, `storage/framework/cache`, `storage/framework/views`, `bootstrap/cache`. Giữ chủ sở hữu `www-data:www-data`, thư mục `2770`, tệp `660`, rồi reload `php8.3-fpm`.
 
 Chạy Composer bằng user root, ví dụ lần cài đầu trên VPS, thêm tiền tố `COMPOSER_ALLOW_SUPERUSER=1`:
 
@@ -164,48 +166,28 @@ sudo chmod 440 /etc/sudoers.d/datn-deploy
 
 Đổi `php8.3-fpm` cho khớp `VPS_PHP_FPM_SERVICE`. Không cấp thêm quyền sudo khác.
 
-### 2.5. nginx (API only, wildcard subdomain cho tenant)
+### 2.5. nginx (localhost qua SSH tunnel)
+
+Topology dev: backend chỉ nghe nội bộ, frontend local vào qua SSH forward `18000` → VPS `127.0.0.1:80`. Không mở port ra ngoài.
 
 `/etc/nginx/sites-available/datn-api`:
 
 ```nginx
 server {
-    listen 80;
-    server_name example.com *.example.com;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    http2 on;
-    server_name example.com *.example.com;
+    listen 127.0.0.1:80;
+    server_name localhost;
 
     root /var/www/datn/backend/public;
     index index.php;
     client_max_body_size 25m;
 
-    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
-
-    location /api/ {
-        try_files $uri /index.php?$query_string;
-    }
-
-    location = /up {
-        try_files $uri /index.php?$query_string;
-    }
-
-    location /storage/ {
-        try_files $uri =404;
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
     }
 
     location ~ \.php$ {
         include snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/php8.3-fpm.sock;
-    }
-
-    location / {
-        return 404;
     }
 }
 ```
@@ -215,13 +197,7 @@ sudo ln -s /etc/nginx/sites-available/datn-api /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-TLS wildcard bắt buộc dùng DNS-01 challenge, ví dụ Cloudflare:
-
-```bash
-sudo certbot certonly --dns-cloudflare -d example.com -d '*.example.com'
-```
-
-Laravel đã có CORS mặc định cho `api/*` với bearer token, nên frontend local gọi chéo origin được.
+Khi mở domain công khai sau này, thêm `server_name` và TLS riêng. Với dev hiện tại, health URL nội bộ là `http://127.0.0.1/up` với `Host: localhost`.
 
 ### 2.6. Queue worker + scheduler
 
@@ -233,7 +209,7 @@ Description=DATN Laravel queue worker
 After=network.target postgresql.service
 
 [Service]
-User=deploy
+User=www-data
 Group=www-data
 WorkingDirectory=/var/www/datn/backend
 Restart=always
@@ -249,17 +225,22 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now datn-queue
 ```
 
-Cron (user `deploy`):
+Scheduler qua cron của user `www-data`, tệp `/etc/cron.d/datn-scheduler`:
 
 ```cron
-* * * * * cd /var/www/datn/backend && /usr/bin/php artisan schedule:run >> storage/logs/schedule.log 2>&1
+* * * * * www-data cd /var/www/datn/backend && /usr/bin/php artisan schedule:run >> storage/logs/schedule.log 2>&1
+```
+
+```bash
+sudo chown root:root /etc/cron.d/datn-scheduler
+sudo chmod 644 /etc/cron.d/datn-scheduler
 ```
 
 ## 3. Deploy đầu tiên
 
 1. Nhập secrets và variables ở mục 1.
 2. **Actions → Deploy backend → Run workflow**, chọn `mode = check` rồi chạy.
-3. Đọc log `Check VPS readiness`. Log chỉ báo cờ `present`/`missing`/`active`/`yes`/`no`, không in host, user, địa chỉ mạng, tên DB hay giá trị nào. Các cờ gồm `distro_id`/`distro_version`, PHP, Composer, `app_dir`, `git_checkout`, `env_file`, `php_fpm_service`, `nginx`/`nginx_service`, `postgresql_service`, `pgbouncer_service`, `root_or_passwordless_sudo`. Mode `check` chỉ đọc, không cài gói, không đổi app. Nếu app chưa clone, các cờ `app_dir`/`git_checkout`/`env_file` là `missing` và job vẫn đạt, không đổ chẩn đoán hệ thống.
+3. Đọc log `Check VPS readiness`. Log chỉ báo cờ `present`/`missing`/`active`/`ok`/`fail`/`yes`/`no`, không in host, user, địa chỉ mạng, tên DB hay giá trị nào. Các cờ gồm `distro_id`/`distro_version`, PHP, Composer, `app_dir`, `git_checkout`, `env_file`, `vendor_autoload`, `app_health` (curl nội bộ `127.0.0.1/up` với `Host: localhost`), `php_fpm_service`, `nginx`/`nginx_service`, `postgresql_service`, `pgbouncer_service`, `queue_service`, `cron_service`, `scheduler_config`, `root_or_passwordless_sudo`. Mode `check` chỉ đọc, không cài gói, không chạy migration hay đổi app.
 4. Sửa phần còn thiếu cho tới khi `check` đạt.
 5. Chạy lại với `mode = deploy`.
 
@@ -270,7 +251,7 @@ Từ lần sau, push lên `main` tự chạy `Test` → `Deploy`. Deploy thủ c
 ### Job `Test` (chạy khi push hoặc `mode = deploy`)
 
 1. PHP 8.3 + `composer install` + `php artisan test` (SQLite theo `phpunit.xml`).
-2. `./vendor/bin/pint --test`.
+2. `composer lint` (Pint theo `scripts.lint`, đã loại `bootstrap/cache` sinh tự động).
 
 Job `deploy` có `needs: test`, nên không chạy nếu test hoặc Pint fail. Mode `check` **không** chạy job `Test`.
 
@@ -285,6 +266,7 @@ Bước sẵn sàng trước khi đụng Git hay app, dừng ngay với thông b
 # file .env có sẵn trên server (chỉ kiểm tra tồn tại, không đọc)
 # service PHP-FPM đang active
 # quyền reload service: root dùng systemctl, nonroot dùng sudo -n, không sudo tương tác
+# SSH bằng root: xác minh runuser/www-data đọc được php và .env, Artisan chạy qua runuser -u www-data -- php artisan
 # nhánh hiện tại là main, đúng gốc repo
 # origin khớp github.repository (SSH hoặc HTTPS)
 # không có file tracked bẩn
@@ -298,10 +280,11 @@ git fetch --prune origin
 # nếu HEAD chưa bằng commit đã test: chỉ fast-forward tới commit đó
 # từ chối nếu local đang ahead hoặc diverged, không reset, không clean
 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
-php artisan migrate --force
-php artisan tenants:migrate --force
-php artisan optimize
-php artisan queue:restart
+# root: chown -R www-data:www-data storage bootstrap/cache, thư mục 2770, tệp 660
+runuser -u www-data -- php artisan migrate --force
+runuser -u www-data -- php artisan tenants:migrate --force
+runuser -u www-data -- php artisan optimize
+runuser -u www-data -- php artisan queue:restart
 sudo -n /usr/bin/systemctl reload "$VPS_PHP_FPM_SERVICE"
 ```
 

@@ -58,7 +58,7 @@ jobs:
         run: php artisan test
 
       - name: Lint (Pint)
-        run: ./vendor/bin/pint --test app bootstrap config database routes tests
+        run: composer lint
 
   check:
     name: Check VPS readiness
@@ -166,6 +166,36 @@ jobs:
               echo "env_file: present"
             else
               echo "env_file: missing"
+            fi
+
+            if [ -n "$deploy_path" ] && [ -f "$deploy_path/vendor/autoload.php" ]; then
+              echo "vendor_autoload: present"
+            else
+              echo "vendor_autoload: missing"
+            fi
+
+            if [ -n "$deploy_path" ] && [ -d "$deploy_path" ] && curl --max-time 10 --fail --silent --output /dev/null -H 'Host: localhost' http://127.0.0.1/up; then
+              echo "app_health: ok"
+            else
+              echo "app_health: fail"
+            fi
+
+            if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet datn-queue; then
+              echo "queue_service: active"
+            else
+              echo "queue_service: inactive-or-unavailable"
+            fi
+
+            if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet cron; then
+              echo "cron_service: active"
+            else
+              echo "cron_service: inactive-or-unavailable"
+            fi
+
+            if [ -f /etc/cron.d/datn-scheduler ]; then
+              echo "scheduler_config: present"
+            else
+              echo "scheduler_config: missing"
             fi
 
             if [ -n "$service" ] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$service"; then
@@ -375,11 +405,20 @@ jobs:
               exit 1
             fi
 
+            artisan_cmd=(php artisan)
+
             if [ "$(id -u)" -eq 0 ]; then
               export COMPOSER_ALLOW_SUPERUSER=1
-            fi
-
-            if [ "$(id -u)" -ne 0 ]; then
+              if ! command -v runuser >/dev/null 2>&1 || ! runuser -u www-data -- true >/dev/null 2>&1; then
+                echo "runuser or www-data user is unavailable" >&2
+                exit 1
+              fi
+              if ! runuser -u www-data -- php -v >/dev/null 2>&1 || ! runuser -u www-data -- test -r "$deploy_path/.env"; then
+                echo "www-data cannot read php or the application .env" >&2
+                exit 1
+              fi
+              artisan_cmd=(runuser -u www-data -- php artisan)
+            else
               if ! command -v sudo >/dev/null 2>&1; then
                 echo "permission to reload php-fpm service is missing" >&2
                 exit 1
@@ -416,10 +455,17 @@ jobs:
             fi
 
             composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
-            php artisan migrate --force
-            php artisan tenants:migrate --force
-            php artisan optimize
-            php artisan queue:restart
+
+            if [ "$(id -u)" -eq 0 ]; then
+              chown -R www-data:www-data storage bootstrap/cache
+              find storage bootstrap/cache -type d -exec chmod 2770 {} +
+              find storage bootstrap/cache -type f -exec chmod 660 {} +
+            fi
+
+            "${artisan_cmd[@]}" migrate --force
+            "${artisan_cmd[@]}" tenants:migrate --force
+            "${artisan_cmd[@]}" optimize
+            "${artisan_cmd[@]}" queue:restart
             reload_service
 
             if [ -n "${VPS_HEALTHCHECK_URL:-}" ]; then
