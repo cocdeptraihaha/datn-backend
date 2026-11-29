@@ -271,6 +271,21 @@ class SitePageApiTest extends TenantApiTestCase
             ->assertJsonPath('data.published_data.content.0.props.title', 'Bản nháp mới');
     }
 
+    public function test_admin_index_returns_a_data_list_the_pages_screen_can_read(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->page('about');
+
+        $response = $this->getJson($this->adminUrl('admin/site-pages'))->assertOk();
+
+        // FE đọc list qua unwrapList: phải là `data: [...]`, không phải `pages`.
+        $this->assertArrayHasKey('data', $response->json());
+        $this->assertArrayNotHasKey('pages', $response->json());
+        $response->assertJsonCount(1, 'data');
+        $response->assertJsonPath('data.0.slug', 'about');
+        $response->assertJsonPath('data.0.draft_version', 1);
+    }
+
     private function page(string $slug, array $overrides = []): SitePage
     {
         return SitePage::create(array_merge([

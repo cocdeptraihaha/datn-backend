@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Mail\StaffInvitationMail;
 use App\Models\User;
 use App\Models\UserTenant;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -38,28 +40,36 @@ class TenantAccessFlowTest extends TestCase
             ->assertJsonPath('data.id', $user->id);
     }
 
-    public function test_owner_can_list_members_and_create_a_staff_account(): void
+    public function test_owner_can_list_members_and_invite_a_staff_account(): void
     {
         [$tenant, $owner] = $this->createTenantWithMember('owner');
+        Mail::fake();
         Sanctum::actingAs($owner);
 
         $this->getJson('/api/admin/staff')
             ->assertOk()
             ->assertJsonPath('data.0.role', 'owner');
 
-        $this->postJson('/api/admin/staff', [
+        $response = $this->postJson('/api/admin/staff/invitations', [
             'name' => 'Store Staff',
             'email' => 'staff@example.test',
-            'password' => 'secure-pass-123',
+            'groups' => ['orders'],
         ])
             ->assertCreated()
-            ->assertJsonPath('data.role', 'staff')
-            ->assertJsonPath('data.user.email', 'staff@example.test');
+            ->assertJsonPath('data.email', 'staff@example.test')
+            ->assertJsonPath('data.status', 'pending');
 
-        $this->assertDatabaseHas('user_tenants', [
+        $this->assertArrayNotHasKey('token', $response->json('data'));
+        $this->assertArrayNotHasKey('token_hash', $response->json('data'));
+
+        // Lời mời chờ chấp nhận: chưa tạo tài khoản hay membership.
+        $this->assertDatabaseMissing('user_tenants', [
             'tenant_id' => $tenant->id,
             'role' => 'staff',
         ], config('tenancy.database.central_connection'));
+        $this->assertDatabaseMissing('users', ['email' => 'staff@example.test']);
+
+        Mail::assertQueued(StaffInvitationMail::class, fn (StaffInvitationMail $mail) => $mail->email === 'staff@example.test');
     }
 
     public function test_staff_cannot_manage_members_or_access_revenue_dashboard(): void
@@ -88,20 +98,20 @@ class TenantAccessFlowTest extends TestCase
         $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
 
         $this->getJson($url)->assertUnauthorized();
-        $this->postJson($url, [
+        $this->postJson($url.'/invitations', [
             'name' => 'Unauthorized Staff',
             'email' => 'unauthorized-staff@example.test',
-            'password' => 'secure-pass-123',
+            'groups' => ['orders'],
         ])->assertUnauthorized();
         $this->deleteJson($url.'/'.$membership->id)->assertUnauthorized();
 
         $this->withToken('invalid-sanctum-token')
             ->getJson($url)
             ->assertUnauthorized();
-        $this->postJson($url, [
+        $this->postJson($url.'/invitations', [
             'name' => 'Invalid Token Staff',
             'email' => 'invalid-token-staff@example.test',
-            'password' => 'secure-pass-123',
+            'groups' => ['orders'],
         ])->assertUnauthorized();
         $this->deleteJson($url.'/'.$membership->id)->assertUnauthorized();
 
@@ -130,10 +140,10 @@ class TenantAccessFlowTest extends TestCase
         Sanctum::actingAs($staff);
         $url = '/api/admin/staff';
 
-        $this->postJson($url, [
+        $this->postJson($url.'/invitations', [
             'name' => 'Forbidden Staff',
             'email' => 'forbidden-staff@example.test',
-            'password' => 'secure-pass-123',
+            'groups' => ['orders'],
         ])->assertForbidden();
 
         $this->deleteJson($url.'/'.$targetMembership->id)->assertForbidden();

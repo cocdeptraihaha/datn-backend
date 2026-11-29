@@ -1,122 +1,117 @@
-# Hướng Dẫn Đọc Hiểu Mã Nguồn Đồ Án E-Commerce Multi-Tenant (Mô Hình MVC)
+# Hướng dẫn đọc hiểu mã nguồn (MVC phân tán + multi-tenant schema-per-tenant)
 
-Tài liệu hướng dẫn lộ trình đọc hiểu code theo mô hình kiến trúc **MVC (Model - View - Controller)** kết hợp **Multi-Tenant Database Isolation**, phục vụ bảo vệ đồ án tốt nghiệp.
+Tài liệu tự chứa cho repo `backend/`. Giúp người đọc lần theo luồng request từ View (Next.js) qua Controller tới Model/DB và hiểu ranh giới tenant, phục vụ bảo vệ đồ án. Các đường dẫn dưới đây đã đối chiếu checkout ngày 2026-11-28.
+
+Tài liệu liên quan: `backend/ROADMAP.md` (trạng thái và hạng mục còn mở), `backend/docs/database_schema.md` (schema thực tế), `backend/docs/refactor-conventions.md` (envelope `{data, meta}`).
 
 ---
 
-## 1. Phân Tích Mô Hình MVC Trong Hệ Thống
+## 1. Mô hình tổng thể
 
-Hệ thống triển khai theo mô hình **MVC phân tán (Distributed MVC Architecture)**:
+Laravel là **Model + Controller**, trả JSON REST cho hai View Next.js và dùng Blade/Filament cho cổng quản trị nền tảng.
 
 ```
-                                  [ VIEW LAYER ]
-   ┌─────────────────────────────────────┬─────────────────────────────────────┐
-   │         Next.js Frontend            │      Laravel Blade / Web View       │
-   │  - Storefront: Khách hàng mua sắm   │  - Super Admin Dashboard (Central)  │
-   │  - Tenant Admin: Chủ cửa hàng (SaaS)│  - Quản trị toàn bộ tenant & system │
-   └──────────────────┬──────────────────┴──────────────────┬──────────────────┘
-                      │ REST API (JSON)                     │ Server-Side Rendered
-                      ▼                                     ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                            [ CONTROLLER LAYER ]                              │
-│  - Central Controllers (App\Http\Controllers\Api\AuthController)             │
-│  - Tenant Controllers (TenantProductController, TenantAdminController, ...)  │
-│  - Middleware Pipeline: Tenant Resolution, RBAC, Auth Sanctum                │
-└──────────────────────────────────────┬───────────────────────────────────────┘
-                                       │
-                                       ▼
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                              [ MODEL LAYER ]                                 │
-│  ┌───────────────────────────────────┬────────────────────────────────────┐  │
-│  │     Central Models (public)       │      Tenant Models (tenant_*)      │  │
-│  │  - Tenant, Domain                 │  - Product, Category               │  │
-│  │  - User, UserTenant (RBAC)        │  - ProductVariant, Attribute (EAV) │  │
-│  │  - PersonalAccessToken            │  - Inventory, Cart, Order          │  │
-│  └───────────────────────────────────┴────────────────────────────────────┘  │
-│  - Database Isolation: PostgreSQL Schema-per-Tenant + Redis Cache/Queue      │
-└──────────────────────────────────────────────────────────────────────────────┘
+                       [ VIEW ]
+   Next.js storefront + merchant admin        Laravel Blade + Filament
+   (frontend/src/app/(storefront), (app))     (backend/resources/views, backend/app/Filament)
+                       │ REST JSON                          │ server-rendered
+                       ▼                                    ▼
+                    [ CONTROLLER + MIDDLEWARE ]  (backend/routes, app/Http)
+   routes/tenant.php  → storefront/customer theo domain
+   routes/api.php     → central (auth, subscription) + merchant admin + superadmin + webhook
+   routes/admin.php   → merchant admin (nạp trong api.php dưới nhóm admin)
+   Middleware: host.scope, auth:sanctum, token.actor, InitializeTenancy*,
+               tenant.role, tenant.permission, idempotency, customer.auth
+                       ▼
+                    [ MODEL / DB ]
+   Central (public): Tenant, Domain, User, UserTenant, Plan, Subscription,
+                     StaffInvitation, BankHubConnection, CustomerAccount, Invoice...
+   Tenant (tenant_*): Category, Product, ProductVariant, Cart, Order, SitePage,
+                     BankHubPayment, Inventory*, ...
 ```
 
-### Chi tiết 3 tầng MVC:
+Ba tầng host được tách bằng middleware `host.scope` (`EnsureHostScope`):
 
-1. **Model (Mô hình dữ liệu & Nghiệp vụ cốt lõi)**:
-   - **Central Models** (`app/Models/Tenant.php`, `User.php`, `UserTenant.php`): Quản lý người dùng nền tảng, định tuyến domain và phân quyền tenant.
-   - **Tenant Business Models** (`app/Models/Product.php`, `Category.php`, `ProductVariant.php`, `Attribute.php`,...): Chứa toàn bộ logic nghiệp vụ E-Commerce, quan hệ EAV và cô lập dữ liệu theo từng Schema riêng biệt.
-2. **View (Giao diện hiển thị người dùng)**:
-   - **Frontend Next.js (App Router)**: Đóng vai trò View cho **Tenant Storefront** (khách mua hàng xem sản phẩm, giỏ hàng, đặt hàng) và **Tenant Admin** (chủ shop quản lý kho, sản phẩm, đơn hàng).
-   - **Laravel Blade / Views (`resources/views/`)**: Đóng vai trò View cho **Super Admin** (Quản trị viên nền tảng theo dõi danh sách tenant, cấu hình hệ thống, thống kê doanh thu toàn sàn).
-3. **Controller (Điều phối luồng & Xử lý request)**:
-   - Tiếp nhận request từ cả View Next.js (qua REST API) và View Blade.
-   - Gọi Middleware phân giải Tenant (`InitializeTenancyByDomain`), xác thực (`auth:sanctum`), phân quyền (`tenant.role`).
-   - Tương tác với Model và trả về dữ liệu (JSON cho Next.js hoặc View Response cho Super Admin).
-   - Tổ chức Controller:
-     - `app/Http/Controllers/Api/AuthController.php` (Central)
-     - `app/Http/Controllers/Api/Tenant/TenantProductController.php` (Tenant Catalog)
-     - `app/Http/Controllers/Api/Tenant/TenantAdminController.php` (Tenant Dashboard)
-     - `app/Http/Controllers/Api/Tenant/TenantInfoController.php` (Tenant Info)
+- **root** (`localhost` / `<root-domain>`): auth merchant, tạo cửa hàng, `/admin` merchant.
+- **platform** (`platform.<root-domain>`): superadmin API + Filament.
+- **tenant** (`<shop>.<root-domain>`): storefront và customer.
 
 ---
 
-## 2. Lộ Trình 5 Bước Đọc Hiểu Code (Theo Luồng MVC)
+## 2. Lộ trình đọc theo luồng request
 
-### Bước 1: Khởi Động Multi-Tenancy Engine (Core Resolution)
-Đọc cách Controller và Middleware nhận diện ngữ cảnh tenant trước khi chạm vào Model:
-1. `backend/config/tenancy.php`: Cấu hình driver database, middleware pipeline, tiền tố schema.
-2. `backend/app/Providers/TenancyServiceProvider.php`: Khai báo event hooks tự động tạo/xóa schema dữ liệu khi tạo/xóa tenant.
-3. `backend/app/Models/Tenant.php`: Model trung tâm đại diện cho từng Store.
+### Bước 1 — Khởi động multi-tenancy
 
-### Bước 2: Tầng Model & Thiết Kế Cơ Sở Dữ Liệu (Central vs Tenant Models)
-Nắm vững cấu trúc Model và phân chia Schema:
-1. **Central Models & Migrations (`backend/database/migrations/`):**
-   - `Tenant`, `Domain`: Quản lý store và mapping domain.
-   - `User`, `UserTenant`: Tài khoản và phân quyền đa store (`owner`, `admin`, `staff`).
-   - `PersonalAccessToken`: Quản lý phiên đăng nhập Sanctum.
-2. **Tenant Models & Migrations (`backend/database/migrations/tenant/`):**
-   - Catalog & EAV Models: `Category`, `Product`, `ProductVariant`, `Attribute`, `AttributeValue`, `VariantAttributeValue`.
-   - Inventory & Order Models: `Inventory`, `Cart`, `CartItem`, `Order`, `OrderItem`.
+1. `config/tenancy.php`: driver database, middleware pipeline, `root_domain`, `platform_domain`, `central_domains`.
+2. `app/Providers/TenancyServiceProvider.php`: event hooks tạo/migrate/seed schema khi tạo tenant; đăng ký route tenant.
+3. `app/Models/Tenant.php`: đại diện mỗi cửa hàng.
 
-### Bước 3: Tầng Controller & Phân Luồng Định Tuyến (Routing & Middleware)
-Xem cách Controller điều phối request giữa Central và Tenant:
-1. **Central API Routes (`backend/routes/api.php`):**
-   - `AuthController`: Đăng ký, đăng nhập, khởi tạo Store mới (`POST /api/auth/stores`).
-2. **Tenant API Routes (`backend/routes/tenant.php`):**
-   - `InitializeTenancyByDomain` + `PreventAccessFromCentralDomains`.
-   - `TenantInfoController`: Lấy thông tin store (`GET /api/tenant-info`).
-   - `TenantProductController`: Lấy catalog (`GET /api/products`).
-   - `TenantAdminController`: Quản trị store (`GET /api/admin/dashboard`) bảo vệ bởi `tenant.role:owner,admin`.
-3. **Super Admin Web Routes (`backend/routes/web.php`):**
-   - Quản trị nền tảng dành cho Super Admin (kết nối trực tiếp Controller với Blade Views).
+### Bước 2 — Định tuyến
 
-### Bước 4: Tầng View (Next.js cho Tenant & Blade cho Super Admin)
-1. **Next.js View (`frontend/src/`):**
-   - `src/app/(storefront)`: View hiển thị danh mục, chi tiết sản phẩm, giỏ hàng cho khách mua.
-   - `src/app/(admin)`: View Dashboard cho chủ cửa hàng (Tenant Merchant).
-   - `src/middleware.ts`: Phân giải subdomain chuyển hướng đúng View.
-2. **Laravel Blade View (`backend/resources/views/`):**
-   - Quản trị Super Admin hệ thống trung tâm.
+1. `routes/tenant.php`: storefront/customer. Middleware theo thứ tự: `api`, `UseRequestedTenantHost`, `InitializeTenancyByDomain`, `PreventAccessFromCentralDomains`. `UseRequestedTenantHost` cho phép storefront gửi header `X-Tenant-Host` khi API base vẫn là env.
+2. `routes/api.php`: central (`/api/auth/*`, `/api/subscription/*`), merchant admin (`/api/admin/*` nạp từ `routes/admin.php` qua `InitializeTenancyForAdmin`), superadmin (`/api/superadmin/*`, host `platform`), webhook `POST /api/webhooks/sepay-bank-hub`.
+3. `routes/web.php`: trang Blade tối thiểu (`/`, tải PDF hóa đơn nền tảng). Cổng quản trị nền tảng thực tế là **Filament**, không phải trang Blade tự dựng: `app/Providers/Filament/SuperadminPanelProvider.php` và `app/Filament/**` (Tenants, Plans, Users, Apps, PlatformInvoices, SystemSettings).
 
-### Bước 5: Đọc Test Cases Kiểm Chứng Toàn Diện
-1. `backend/tests/Feature/TenantResolutionTest.php`: Kiểm tra phân giải đúng Model/Schema theo domain.
-2. `backend/tests/Feature/CentralAuthAndRbacTest.php`: Kiểm tra Controller Auth và phân quyền User - Tenant.
-3. `backend/tests/Feature/TenantCatalogEavTest.php`: Kiểm tra Model Catalog EAV và cô lập dữ liệu tuyệt đối giữa các tenant.
+### Bước 3 — Middleware và phân quyền
+
+- `EnsureHostScope` (`host.scope:admin|platform|auth`): sai host trả 404.
+- `InitializeTenancyForAdmin`: resolve tenant từ `X-Tenant-Id` hoặc membership, khởi tạo/đóng tenancy quanh request; chạy **trước** route model binding (đã chỉnh thứ tự trong `bootstrap/app.php`).
+- `CheckTenantRole` (`tenant.role`) và `CheckTenantPermission` (`tenant.permission`): dùng lại membership đã resolve.
+- `RestrictTokenActor` (`token.actor:merchant|customer`) và `AuthenticateCustomer` (`customer.auth`): tách actor merchant/customer.
+- `IdempotencyMiddleware`: chống gửi lặp checkout.
+- Quyền theo role nằm ở `config/tenant_permissions.php` (`owner`/`admin` = `*`; `staff` allowlist; `staff_groups` cho lời mời nhân viên).
+
+### Bước 4 — Model và DB (central vs tenant)
+
+1. Central (`database/migrations/`): `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `StaffInvitation`, `BankHubConnection`, `CustomerAccount`, `Invoice`, `PlatformInvoice`, `App`/`AppInstallation`.
+2. Tenant (`database/migrations/tenant/`): `Category`, `Product`, `ProductVariant`, `Attribute`, `AttributeValue`, `VariantAttributeValue`, `Media`, `ProductImage`, `Customer`, `Cart`, `CartItem`, `Order`, `OrderItem`, `Location`, `InventoryLevel`, `InventoryMovement`, `InventoryReservation`, `StockTransfer`, `Fulfillment`, `OrderReturn`, `Discount`, `CustomerSegment`, `Review`, `ReviewImage`, `SitePage`, `BankHubPayment`, `Webhook`.
+3. Bảng nào thuộc central phải `getConnectionName()` về central; model tenant để mặc định để đọc trên connection tenant. Chi tiết cột/xem `backend/docs/database_schema.md`.
+
+### Bước 5 — View (Next.js và Filament)
+
+1. Storefront và merchant admin: `frontend/src/app/(storefront)/[store]/…` và `frontend/src/app/(app)/…` (admin, auth, superadmin), gọi API qua `frontend/src/lib/`. `frontend/src/middleware.ts` rewrite host tenant.
+2. Cổng nền tảng: Filament (`app/Filament/**`) cùng Blade tối thiểu (`resources/views`).
 
 ---
 
-## 3. Các Câu Hỏi Trọng Tâm Khi Phản Biện ĐATN
+## 3. Câu hỏi trọng tâm khi phản biện
 
-| Câu hỏi | Điểm mấu chốt để trả lời | File code dẫn chứng |
-|---------|--------------------------|---------------------|
-| **1. Hệ thống áp dụng mô hình kiến trúc gì?** | Mô hình **MVC phân tán**: Controller & Model nằm ở Laravel Backend, View phân tách thành Next.js (cho Tenant & Khách) và Blade Views (cho Super Admin). | `backend/README.md`, `frontend/README.md` |
-| **2. View của khách và chủ shop hoạt động thế nào?** | View xây dựng bằng Next.js App Router, nhận diện subdomain qua Next.js Middleware và giao tiếp với Controller qua REST API kèm header `Host`. | `frontend/src/middleware.ts`, `backend/routes/tenant.php` |
-| **3. View của Super Admin nằm ở đâu?** | View của Super Admin quản trị nền tảng đặt tại Laravel (Blade template) kết nối trực tiếp Central Controller. | `backend/routes/web.php`, `backend/resources/views/` |
-| **4. Tầng Model xử lý bài toán đa ngành hàng ra sao?** | Áp dụng mô hình EAV (Entity - Attribute - Value) trên Model `Product`, `ProductVariant`, `Attribute` giúp lưu linh hoạt mọi biến thể mà không cần sửa schema. | `backend/database/migrations/tenant/2026_01_01_000001_create_catalog_tables.php` |
-| **5. Làm thế nào để đảm bảo cô lập dữ liệu giữa các View của tenant?** | Middleware Controller tự động chuyển `search_path` sang schema riêng của từng tenant, ngăn chặn tuyệt đối rò rỉ dữ liệu giữa các store. | `backend/tests/Feature/TenantCatalogEavTest.php` |
+| Câu hỏi | Điểm mấu chốt | File dẫn chứng |
+|---|---|---|
+| **1. Kiến trúc gì?** | MVC phân tán: Model + Controller ở Laravel; View tách Next.js (storefront/merchant) và Filament (nền tảng). | `backend/routes/{tenant,api,admin}.php`, `backend/app/Providers/Filament/SuperadminPanelProvider.php` |
+| **2. View khách/chủ shop hoạt động thế nào?** | Next.js App Router; middleware rewrite host tenant; gọi REST API kèm header `Host`/`X-Tenant-Host`. | `frontend/src/middleware.ts`, `backend/routes/tenant.php`, `backend/app/Http/Middleware/UseRequestedTenantHost.php` |
+| **3. View Super Admin ở đâu?** | Filament panel bind `platform_domain`; resources `app/Filament/Resources/**`, widgets `app/Filament/Widgets/**`. | `backend/app/Providers/Filament/SuperadminPanelProvider.php`, `backend/app/Filament/**` |
+| **4. Đa ngành hàng dùng mô hình gì?** | EAV cho biến thể: `attributes`/`attribute_values`/`variant_attribute_values` + `product_variants`; thông số động lưu `products.specs` (json). Không cần thêm cột khi thêm ngành. | `backend/database/migrations/tenant/2026_01_01_000001_create_tenant_schema.php` |
+| **5. Cô lập dữ liệu tenant ra sao?** | Schema-per-tenant; middleware chuyển `search_path` sang schema từng tenant; mọi bảng tenant-local không có `tenant_id`/FK central. Bằng chứng runtime ở ROADMAP (SQLite tách file; PostgreSQL schema còn mở). | `backend/app/Http/Middleware/InitializeTenancyForAdmin.php`, `backend/tests/Feature/TenantDatabaseIsolationTest.php` |
+| **6. Phân quyền và actor?** | Role tenant (`owner/admin/staff`) + `token.actor` tách merchant/customer + `tenant.permission`. | `backend/config/tenant_permissions.php`, `backend/app/Http/Middleware/{CheckTenantPermission,CheckTenantRole,RestrictTokenActor}.php` |
+| **7. Puck lưu và xuất bản thế nào?** | `site_pages` tách `draft_data`/`published_data`; autosave `expected_version` → 409; public chỉ đọc published, media hydrate theo `mediaId`. | `backend/app/Services/Tenant/SitePageService.php`, `backend/app/Http/Controllers/Api/Tenant/{SitePageAdminController,SitePageController}.php` |
+| **8. Thanh toán sandbox?** | Snapshot nhận tiền cùng đơn (`bank_hub_payments`); IPN xác thực rồi đối chiếu tài khoản/mã/số tiền trước khi `paid`. | `backend/app/Http/Controllers/Api/BankHubIpnController.php`, `backend/app/Services/BankHubService.php` |
 
 ---
 
-## 4. Lệnh Kiểm Chứng & Chạy Thử
+## 4. Test đọc kèm (đúng tên file hiện có)
 
-Tại thư mục `backend/`:
+- Định tuyến/tenant: `backend/tests/Feature/HostSeparationTest.php`, `backend/tests/Feature/TenantAccessFlowTest.php`, `backend/tests/Feature/TenantDatabaseIsolationTest.php`.
+- Catalog: `backend/tests/Feature/CatalogApiTest.php`.
+- Giỏ và checkout: `backend/tests/Feature/CheckoutCartFlowTest.php`, `backend/tests/Feature/Contract/CartContractTest.php`, `backend/tests/Feature/Contract/OrderContractTest.php`.
+- Puck: `backend/tests/Feature/SitePageApiTest.php`, `backend/tests/Feature/SitePageAccessTest.php`.
+- Nhân viên/thư mời: `backend/tests/Feature/StaffInvitationFlowTest.php`, `backend/tests/Feature/Contract/StaffContractTest.php`.
+- Bank Hub: `backend/tests/Feature/BankHubCheckoutTest.php`.
+- Super Admin: `backend/tests/Feature/SuperAdminAccessTest.php`, `backend/tests/Feature/Contract/SuperAdminContractTest.php`.
+- Hợp đồng theo module: `backend/tests/Feature/Contract/*ContractTest.php`.
+
+Test backend mặc định dùng SQLite. Riêng `TenantDatabaseIsolationTest` dùng các file SQLite tách biệt để chứng minh ranh giới hành vi — **không** chứng minh PostgreSQL `search_path`; phép kiểm PostgreSQL thật nằm trong ROADMAP.
+
+---
+
+## 5. Lệnh kiểm chứng
+
+Tại `backend/`:
+
 ```bash
-php artisan test
+composer test          # hoặc: php artisan test
+composer lint          # Pint theo phạm vi trong composer.json
+php artisan test --filter=SitePage
 ```
+
+Đọc thêm `backend/ROADMAP.md` để biết phép kiểm nào đã đạt và hạng mục nào còn mở (PostgreSQL hai chiều, checkout đồng thời, coverage, p95).

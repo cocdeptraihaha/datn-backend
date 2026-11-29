@@ -40,14 +40,14 @@ class HostSeparationTest extends TestCase
 
         $this->getJson('http://localhost/api/admin/access-context')
             ->assertOk()
-            ->assertJsonCount(2, 'stores')
-            ->assertJsonPath('stores.0.id', $tenantA->id)
-            ->assertJsonPath('stores.0.domain', 'store-a.localhost')
-            ->assertJsonPath('stores.0.role', 'owner')
-            ->assertJsonPath('stores.1.id', $tenantB->id)
-            ->assertJsonPath('stores.1.name', 'Cửa hàng B')
-            ->assertJsonPath('stores.1.domain', 'store-b.localhost')
-            ->assertJsonPath('stores.1.role', 'staff');
+            ->assertJsonCount(2, 'data.stores')
+            ->assertJsonPath('data.stores.0.id', $tenantA->id)
+            ->assertJsonPath('data.stores.0.domain', 'store-a.localhost')
+            ->assertJsonPath('data.stores.0.role', 'owner')
+            ->assertJsonPath('data.stores.1.id', $tenantB->id)
+            ->assertJsonPath('data.stores.1.name', 'Cửa hàng B')
+            ->assertJsonPath('data.stores.1.domain', 'store-b.localhost')
+            ->assertJsonPath('data.stores.1.role', 'staff');
     }
 
     public function test_tenant_host_rejects_merchant_admin_api(): void
@@ -86,7 +86,7 @@ class HostSeparationTest extends TestCase
         $this->withHeader('X-Tenant-Id', $tenantA->id)
             ->getJson('http://localhost/api/admin/access-context')
             ->assertOk()
-            ->assertJsonPath('tenant', $tenantA->id);
+            ->assertJsonPath('data.tenant', $tenantA->id);
     }
 
     public function test_merchant_auth_is_rejected_on_tenant_and_platform_registration_hosts(): void

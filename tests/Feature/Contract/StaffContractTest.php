@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Contract;
 
+use App\Models\User;
+use App\Models\UserTenant;
+use Illuminate\Support\Facades\Mail;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
@@ -14,6 +17,8 @@ class StaffContractTest extends TenantApiTestCase
         'user_id',
         'tenant_id',
         'role',
+        'permissions',
+        'groups',
         'created_at',
         'updated_at',
         'user',
@@ -28,56 +33,44 @@ class StaffContractTest extends TenantApiTestCase
         $this->assertEnvelope($response);
         $this->assertJsonListKeys($response, self::STAFF_KEYS);
         $response->assertJsonPath('data.0.role', 'owner');
+
+        // `is_super_admin` phải là boolean thật, không phải 0/1 hay "0".
+        $this->assertIsBool($response->json('data.0.user.is_super_admin'));
+
+        // Membership cũ chưa gán nhóm trả null (dùng allowlist theo role),
+        // khác với [] là phạm vi tường minh rỗng.
+        $this->assertNull($response->json('data.0.permissions'));
+        $this->assertNull($response->json('data.0.groups'));
     }
 
-    public function test_store_returns_the_membership_inside_data(): void
+    public function test_direct_account_creation_route_is_retired(): void
     {
         $this->actingAsTenantRole('owner');
 
-        $response = $this->postJson($this->adminUrl('admin/staff'), [
+        // Tài khoản chỉ được tạo qua lời mời; POST trực tiếp đã bị gỡ khỏi route.
+        $this->postJson($this->adminUrl('admin/staff'), [
             'name' => 'Nhân viên',
             'email' => 'nhanvien@example.test',
             'password' => 'secure-pass-123',
-        ])->assertCreated();
-
-        $response->assertJsonPath('message', 'Staff account created successfully.');
-        $this->assertJsonKeys($response, self::STAFF_KEYS);
-        $response->assertJsonPath('data.role', 'staff');
-        $response->assertJsonPath('data.user.email', 'nhanvien@example.test');
-        // `is_super_admin` phải là boolean thật.
-        $response->assertJsonPath('data.user.is_super_admin', false);
+        ])->assertStatus(405);
     }
 
-    public function test_store_rejects_a_duplicate_email_across_the_central_users(): void
+    public function test_invitation_rejects_an_email_that_is_already_a_store_member(): void
     {
-        $this->actingAsTenantRole('owner');
+        [, $owner] = $this->actingAsTenantRole('owner');
+        Mail::fake();
 
-        $payload = [
-            'name' => 'Trùng',
-            'email' => 'trung@example.test',
-            'password' => 'secure-pass-123',
-        ];
-
-        $this->postJson($this->adminUrl('admin/staff'), $payload)->assertCreated();
-        $this->postJson($this->adminUrl('admin/staff'), $payload)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['email']);
+        // Không thể thêm trùng một người đã là thành viên của cửa hàng.
+        $this->postJson($this->adminUrl('admin/staff/invitations'), [
+            'name' => 'Trùng thành viên',
+            'email' => $owner->email,
+            'groups' => ['orders'],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['email']);
     }
 
-    public function test_store_rejects_a_weak_password(): void
+    public function test_destroy_keeps_owner_rejection_and_staff_removal(): void
     {
-        $this->actingAsTenantRole('owner');
-
-        $this->postJson($this->adminUrl('admin/staff'), [
-            'name' => 'Yếu',
-            'email' => 'yeu@example.test',
-            'password' => 'short',
-        ])->assertUnprocessable()->assertJsonValidationErrors(['password']);
-    }
-
-    public function test_destroy_keeps_its_three_distinct_status_codes(): void
-    {
-        $this->actingAsTenantRole('owner');
+        [$tenant] = $this->actingAsTenantRole('owner');
 
         // 422: không thể xoá owner.
         $ownerMembershipId = $this->getJson($this->adminUrl('admin/staff'))->json('data.0.id');
@@ -89,15 +82,17 @@ class StaffContractTest extends TenantApiTestCase
         $this->assertDatabaseHas('user_tenants', ['id' => $ownerMembershipId]);
 
         // 200: xoá staff bình thường, body chỉ có message.
-        $staffId = $this->postJson($this->adminUrl('admin/staff'), [
-            'name' => 'Tạm',
-            'email' => 'tam@example.test',
-            'password' => 'secure-pass-123',
-        ])->json('data.id');
+        $staff = UserTenant::create([
+            'user_id' => User::factory()->create()->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'staff',
+        ]);
 
-        $this->deleteJson($this->adminUrl('admin/staff/'.$staffId))
+        $this->deleteJson($this->adminUrl('admin/staff/'.$staff->id))
             ->assertOk()
             ->assertExactJson(['message' => 'Member removed from this store.']);
+
+        $this->assertDatabaseMissing('user_tenants', ['id' => $staff->id]);
     }
 
     public function test_staff_cannot_manage_members(): void
@@ -105,10 +100,10 @@ class StaffContractTest extends TenantApiTestCase
         $this->actingAsTenantRole('staff');
 
         $this->getJson($this->adminUrl('admin/staff'))->assertForbidden();
-        $this->postJson($this->adminUrl('admin/staff'), [
+        $this->postJson($this->adminUrl('admin/staff/invitations'), [
             'name' => 'X',
             'email' => 'x@example.test',
-            'password' => 'secure-pass-123',
+            'groups' => ['orders'],
         ])->assertForbidden();
     }
 }

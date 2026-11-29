@@ -26,7 +26,7 @@ class SitePageAccessTest extends TenantApiTestCase
 
             $this->getJson($this->adminUrl('admin/access-context'))
                 ->assertOk()
-                ->assertJsonPath('role', $role);
+                ->assertJsonPath('data.role', $role);
 
             $this->getJson($this->adminUrl('admin/site-pages'))
                 ->assertOk()

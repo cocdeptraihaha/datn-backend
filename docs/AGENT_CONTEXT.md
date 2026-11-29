@@ -131,7 +131,7 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 - `<shop>.localhost`: storefront/customer only; admin API trả 404.
 - `EnsureHostScope` (`admin`/`platform`/`auth`) và `InitializeTenancyForAdmin` (resolve bằng `X-Tenant-Id` hoặc membership đầu tiên).
 - `routes/admin.php` tách khỏi `routes/tenant.php`, load bởi `routes/api.php`.
-- `GET /api/admin/access-context` trả `tenant`, `name`, `domain`, `role`, `permissions`, `stores`.
+- `GET /api/admin/access-context` trả `{ data: { tenant, name, domain, role, permissions, stores } }` (dạng C, `ApiResponse::item`).
 - Filament panel bind `config('tenancy.platform_domain')`.
 
 ## 3. Contract cho frontend

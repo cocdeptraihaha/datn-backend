@@ -145,6 +145,9 @@ php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
 | `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
 | `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/SePay QR, tra cứu đơn; callback VNPay cho đơn cũ |
+| `/api/checkout/sepay-bank-hub`, `/api/checkout/sepay-bank-hub/status` | tenant | Điều kiện hiển thị SePay QR và trạng thái thanh toán theo token của đơn |
+| `/api/admin/payments/sepay-bank-hub/*` | root | Chủ shop liên kết tài khoản ngân hàng sandbox |
+| `/api/webhooks/sepay-bank-hub` | API công khai | Nhận IPN báo giao dịch từ SePay Bank Hub sandbox |
 | `/api/customer/*` | tenant | OTP login không mật khẩu (`otp/request`, `otp/verify`), `me`, logout, logout-all, đơn hàng, địa chỉ mặc định, hồ sơ, gửi review |
 
 Route definitions:
@@ -152,6 +155,15 @@ Route definitions:
 - `routes/api.php`: central auth, admin, superadmin, app install.
 - `routes/admin.php`: merchant admin routes (được load từ `routes/api.php`).
 - `routes/tenant.php`: storefront và customer routes.
+
+### Định dạng response
+
+Mọi endpoint resource trả envelope `{ data, meta }`: `data` là list hoặc entity,
+`meta` chứa phân trang và các thông tin phụ (`tenant`, `status_counts`,
+`locations`, `summary`, `payment_url`, `token`, `session_id`, ...).
+Một số payload **giao thức** giữ phẳng (webhook, VNPay callback, 409 conflict,
+`customer/otp/verify`) — xem chi tiết và luật viết Resource trong
+[`docs/refactor-conventions.md`](docs/refactor-conventions.md).
 
 ## SePay Bank Hub sandbox
 

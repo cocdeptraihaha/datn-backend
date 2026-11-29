@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: deploy-backend
   cancel-in-progress: false
@@ -13,8 +16,11 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -41,13 +47,19 @@ jobs:
       - name: Run tests
         run: php artisan test
 
+      - name: Lint (Pint)
+        run: ./vendor/bin/pint --test app bootstrap config database routes tests
+
   deploy:
     name: Deploy to VPS
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
     steps:
       - name: SSH deploy
-        uses: appleboy/ssh-action@v1.2.0
+        # Pin theo commit SHA (tag v1.2.0) để tránh tag bị di chuyển.
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}

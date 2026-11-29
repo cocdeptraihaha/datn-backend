@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class StaffInvitation extends Model
+{
+    public function getConnectionName()
+    {
+        return config('tenancy.database.central_connection', config('database.default'));
+    }
+
+    protected $fillable = [
+        'tenant_id',
+        'email',
+        'name',
+        'permissions',
+        'token_hash',
+        'invited_by',
+        'accepted_user_id',
+        'expires_at',
+        'accepted_at',
+        'revoked_at',
+        'last_sent_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'permissions' => 'array',
+            'expires_at' => 'datetime',
+            'accepted_at' => 'datetime',
+            'revoked_at' => 'datetime',
+            'last_sent_at' => 'datetime',
+        ];
+    }
+
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
+    }
+
+    public function invitedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'invited_by');
+    }
+
+    public function acceptedUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'accepted_user_id');
+    }
+
+    public function isOutstanding(): bool
+    {
+        return $this->accepted_at === null
+            && $this->revoked_at === null
+            && $this->expires_at !== null
+            && ! $this->expires_at->isPast();
+    }
+}

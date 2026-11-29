@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\AdjustInventoryRequest;
 use App\Http\Requests\Tenant\ListInventoryLevelsRequest;
 use App\Http\Resources\InventoryLevelResource;
+use App\Http\Resources\LocationResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\InventoryLevel;
+use App\Models\Location;
 use App\Services\InventoryService;
 use Illuminate\Http\JsonResponse;
 
@@ -61,6 +63,9 @@ class InventoryController extends Controller
         return ApiResponse::paginated(
             $query->paginate((int) $request->get('per_page', 15))
                 ->through(fn (InventoryLevel $level) => InventoryLevelResource::make($level)->resolve()),
+            // FE cần danh sách kho cho dropdown lọc; đặt trong `meta` để không
+            // trộn dữ liệu phân trang.
+            ['locations' => LocationResource::collection(Location::orderBy('name')->get())->resolve()],
         );
     }
 }

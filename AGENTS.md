@@ -76,3 +76,7 @@ test-support lines below roughly half of all tracked lines
 (`git ls-files`, counted separately for `tests/` and `app/`).
 
 Gate: `composer test` and `composer lint` must both pass.
+
+## DATN shared project memory
+
+When this checkout is inside DATN, read the [vault handbook](../Obsidian/00-Bat-dau/Bo-nho-agent.md) and follow the workspace [AGENTS.md](../AGENTS.md); when cloning only this repo, read [docs/AGENT_CONTEXT.md](docs/AGENT_CONTEXT.md).

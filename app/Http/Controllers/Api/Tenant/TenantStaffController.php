@@ -3,15 +3,13 @@
 namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\StoreStaffRequest;
+use App\Http\Requests\Tenant\UpdateStaffMemberRequest;
 use App\Http\Resources\StaffResource;
 use App\Http\Responses\ApiResponse;
-use App\Models\User;
 use App\Models\UserTenant;
+use App\Support\StaffPermissionCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 
 class TenantStaffController extends Controller
 {
@@ -26,33 +24,21 @@ class TenantStaffController extends Controller
         return ApiResponse::collection(StaffResource::collection($memberships)->resolve());
     }
 
-    public function store(StoreStaffRequest $request): JsonResponse
+    public function update(UpdateStaffMemberRequest $request, UserTenant $staff): JsonResponse
     {
-        $validated = $request->validated();
-        $centralConnection = config('tenancy.database.central_connection', config('database.default'));
+        abort_unless((string) $staff->tenant_id === (string) tenant('id'), 404);
 
-        $membership = DB::connection($centralConnection)
-            ->transaction(function () use ($validated, $centralConnection) {
-                $user = User::on($centralConnection)->create([
-                    'name' => $validated['name'],
-                    'email' => $validated['email'],
-                    'password' => Hash::make($validated['password']),
-                ]);
+        if ($staff->role !== 'staff') {
+            return response()->json(['message' => 'Chỉ có thể cập nhật quyền cho nhân viên.'], 422);
+        }
 
-                $membership = UserTenant::create([
-                    'user_id' => $user->id,
-                    'tenant_id' => tenant('id'),
-                    'role' => 'staff',
-                ]);
-
-                return $membership->load('user:id,name,email,is_super_admin');
-            });
+        $staff->update([
+            'permissions' => StaffPermissionCatalog::permissionsForGroups($request->validated()['groups']),
+        ]);
 
         return ApiResponse::entity(
-            StaffResource::make($membership),
-            'Staff account created successfully.',
-            [],
-            201,
+            StaffResource::make($staff->load('user:id,name,email,is_super_admin')),
+            'Đã cập nhật quyền nhân viên.',
         );
     }
 

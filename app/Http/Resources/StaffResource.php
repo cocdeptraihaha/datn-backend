@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\UserTenant;
+use App\Support\StaffPermissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -21,6 +22,9 @@ class StaffResource extends JsonResource
             'user_id' => $this->user_id,
             'tenant_id' => $this->tenant_id,
             'role' => $this->role,
+            // NULL = membership cũ dùng quyền theo role; mảng = phạm vi tường minh.
+            'permissions' => $this->permissions,
+            'groups' => StaffPermissionCatalog::groupsForPermissions($this->permissions),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
             'user' => $this->whenLoaded('user', fn () => $this->user

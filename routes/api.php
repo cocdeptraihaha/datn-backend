@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BankHubIpnController;
+use App\Http\Controllers\Api\StaffInvitationAcceptanceController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
@@ -21,6 +22,9 @@ Route::prefix('auth')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/password/forgot', [AuthController::class, 'forgotPassword']);
         Route::post('/password/reset', [AuthController::class, 'resetPassword']);
+
+        // Chấp nhận lời mời nhân viên bằng POST; mở link không tạo membership.
+        Route::post('/staff-invitations/accept', StaffInvitationAcceptanceController::class);
     });
 
     Route::middleware('host.scope:admin')->group(function () {

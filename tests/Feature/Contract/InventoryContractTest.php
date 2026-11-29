@@ -53,6 +53,21 @@ class InventoryContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.0.variant.sku', $variant->sku);
     }
 
+    public function test_levels_puts_the_location_list_in_meta_for_the_filter_dropdown(): void
+    {
+        $this->actingAsTenantRole('owner');
+        [$location] = $this->makeLocationAndVariant('alpha');
+        $this->makeLocationAndVariant('beta');
+
+        $response = $this->getJson($this->adminUrl('admin/inventory/levels'))->assertOk();
+
+        // Dropdown lọc kho đọc meta.locations, không phải một list riêng.
+        $this->assertJsonListKeys($response, ['id', 'name', 'code', 'address', 'province_id', 'district_id', 'is_fulfillment', 'is_default', 'is_active', 'created_at', 'updated_at'], 'meta.locations');
+        $response->assertJsonCount(2, 'meta.locations');
+        // Sắp theo tên để dropdown ổn định giữa các lần tải.
+        $this->assertContains($location->id, array_column($response->json('meta.locations'), 'id'));
+    }
+
     public function test_levels_can_be_filtered_by_location_and_variant(): void
     {
         $this->actingAsTenantRole('owner');

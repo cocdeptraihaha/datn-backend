@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\Tenant\TenantAttributeController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
 use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantStaffController;
+use App\Http\Controllers\Api\Tenant\TenantStaffInvitationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/access-context', [AdminAccessController::class, 'show']);
@@ -33,7 +34,14 @@ Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->
 
 Route::middleware('tenant.permission:staff.manage')->group(function () {
     Route::get('/staff', [TenantStaffController::class, 'index']);
-    Route::post('/staff', [TenantStaffController::class, 'store']);
+
+    // Đặt các route literal trước `/staff/{staff}` để không bị model binding nuốt.
+    Route::get('/staff/invitations', [TenantStaffInvitationController::class, 'index']);
+    Route::post('/staff/invitations', [TenantStaffInvitationController::class, 'store']);
+    Route::post('/staff/invitations/{invitation}/resend', [TenantStaffInvitationController::class, 'resend']);
+    Route::delete('/staff/invitations/{invitation}', [TenantStaffInvitationController::class, 'revoke']);
+
+    Route::put('/staff/{staff}', [TenantStaffController::class, 'update']);
     Route::delete('/staff/{staff}', [TenantStaffController::class, 'destroy']);
 });
 

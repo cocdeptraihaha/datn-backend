@@ -20,7 +20,9 @@ class DashboardController extends Controller
         $tenantId = tenant('id');
 
         // ponytail: 1-hour cache. Add per-user/force-refresh parameter when needed.
-        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v2";
+        // v3: thêm customer_trend/status_counts/recent_orders — bump để không
+        // trả payload cache cũ thiếu field.
+        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v3";
 
         $data = Cache::remember($cacheKey, 3600, function () {
             $now = Carbon::now();
@@ -87,6 +89,53 @@ class DashboardController extends Controller
                 }
             }
 
+            // Khách hàng mới theo ngày, cùng cửa sổ 30 ngày như doanh thu.
+            $customerTrendData = Customer::select(
+                DB::raw('DATE(created_at) as date'),
+                DB::raw('COUNT(id) as total')
+            )
+                ->where('created_at', '>=', $thirtyDaysAgo)
+                ->groupBy('date')
+                ->orderBy('date')
+                ->get()
+                ->keyBy('date');
+
+            $customerTrend = [];
+
+            if ($customerTrendData->isNotEmpty()) {
+                for ($i = 29; $i >= 0; $i--) {
+                    $dateStr = $now->copy()->subDays($i)->format('Y-m-d');
+                    $customerTrend[] = [
+                        'date' => $dateStr,
+                        'total' => $customerTrendData->has($dateStr) ? (int) $customerTrendData[$dateStr]->total : 0,
+                    ];
+                }
+            }
+
+            // Store-wide order counts, not filtered by the trend window.
+            $statusCounts = [
+                'open' => Order::where('status', 'open')->count(),
+                'confirmed' => Order::where('status', 'confirmed')->count(),
+                'completed' => Order::where('status', 'completed')->count(),
+                'cancelled' => Order::where('status', 'cancelled')->count(),
+            ];
+
+            // Cache plain arrays: the cache store only accepts allowlisted classes.
+            $recentOrders = Order::query()
+                ->latest('created_at')
+                ->limit(5)
+                ->get()
+                ->map(fn (Order $order) => [
+                    'id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'customer_name' => $order->customer_name,
+                    'payment_method' => $order->payment_method,
+                    'grand_total' => $order->grand_total,
+                    'status' => $order->status,
+                    'created_at' => $order->created_at?->toIso8601String(),
+                ])
+                ->all();
+
             return [
                 'kpis' => [
                     'total_revenue' => [
@@ -107,6 +156,9 @@ class DashboardController extends Controller
                     ],
                 ],
                 'revenue_trend' => $revenueTrend,
+                'customer_trend' => $customerTrend,
+                'status_counts' => $statusCounts,
+                'recent_orders' => $recentOrders,
                 'top_products' => $topProducts,
             ];
         });

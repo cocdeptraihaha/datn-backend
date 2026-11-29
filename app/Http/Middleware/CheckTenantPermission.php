@@ -42,7 +42,9 @@ class CheckTenantPermission
             return response()->json(['message' => 'Forbidden: You do not belong to this store.'], 403);
         }
 
-        $granted = config('tenant_permissions.'.$membership->role, []);
+        // Dùng chung một nguồn với access-context để biên quyền của staff
+        // đã được gán tường minh áp dụng đồng nhất cho mọi API.
+        $granted = $membership->effectivePermissions();
         $allowed = in_array('*', $granted, true)
             || array_diff($permissions, $granted) === [];
 

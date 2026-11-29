@@ -49,12 +49,11 @@
 - FE cũng đọc `product_name`/`sku`/`location_name` — **backend chưa bao giờ trả** 3 field này.
   Đã đổi sang `variant.sku` / `location.name` (thật sự có trong Resource).
 
-### A5. 🟡 `/admin/inventory/levels` không trả danh sách `locations`
-- FE cần dropdown chọn kho, đọc `data.locations`, nhưng backend **không gửi**.
+### A5. ✅ ĐÃ SỬA — `/admin/inventory/levels` không trả danh sách `locations`
+- FE cần dropdown chọn kho, đọc `meta.locations`, nhưng backend **không gửi**.
   → dropdown luôn rỗng, chỉ lọc được "tất cả".
-- **Chưa sửa** (sẽ là thay đổi hành vi/thêm dữ liệu). Hướng: thêm `meta.locations`
-  = danh sách `LocationResource` trong `InventoryController::levels`. FE đã đọc `unwrapMeta().locations`
-  nên chỉ cần bổ sung backend là chạy.
+- **Đã sửa**: `InventoryController::levels` thêm `meta.locations`
+  (`LocationResource`, sắp theo `name`). Khoá bằng `InventoryContractTest`.
 
 ### A6. 🟡 `InventoryService::adjustInventory` cho phép số dư âm
 - `qty` nhận số âm và `available = on_hand - committed` có thể âm, không có guard.
@@ -122,7 +121,7 @@ discounts/invoices, customer `search`/`has_orders`, owner-membership survives 42
 | C2 | **`routes/api.php` chưa Pint-sạch** (`statement_indentation`) | Lỗi có sẵn từ trước, nhưng file đang chứa route webhook BankHub (WIP). Pint sửa indent sẽ trộn vào WIP. Format sau khi BankHub được commit. |
 | C3 | **`config/services.php`** có block `sepay_bank_hub` (WIP) | Không commit cùng style pass. |
 | C4 | **`app/Models/Order.php`** có quan hệ `bankHubPayment()` (WIP) | Không commit cùng style pass. |
-| C5 | **`DashboardController`** vẫn trả payload phẳng `{tenant, kpis, ...}` | Chưa bọc `{data}` vì FE đọc thẳng `data.kpis`. Cần bước riêng khi chạm admin dashboard. |
+| C5 | **`DashboardController`** vẫn trả payload phẳng `{tenant, kpis, ...}` | Cố ý giữ phẳng (dạng C) vì FE đọc thẳng `data.kpis`. Đã bổ sung 3 nhóm còn thiếu (`customer_trend`, `status_counts`, `recent_orders`) và bump cache key `v3`. |
 | C6 | **S0.3 route binding alignment** | `route:list` hiển thị placeholder nên URI trong danh sách route đổi; lợi ích chỉ thẩm mỹ. Chỉ áp implicit binding ở nơi tên route đã khớp. |
 | C7 | Frontend `adminRows`/`adminPageInfo` chưa gom sang `apiEnvelope.ts` | Chúng đã tương thích `{data, meta}`; gom là refactor thuần, không cấp thiết. |
 

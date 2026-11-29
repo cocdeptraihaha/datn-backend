@@ -217,6 +217,19 @@ Repo `datn-backend` → Settings → Secrets and variables → Actions:
 | `VPS_SSH_KEY` | private key tạo ở mục 1.1 |
 | `VPS_PORT` | `22` (bỏ trống cũng được, workflow mặc định 22) |
 
+Quy tắc chống lộ secret:
+
+- Đặt secrets ở **Environment `production`** (Settings → Environments) thay vì repo-level, bật Required reviewers cho environment, và giới hạn deployment branch `main`.
+- Bật branch protection cho `main`: bắt buộc PR + job `Test` pass trước khi merge (workflow có quyền deploy nên thay đổi workflow cũng phải qua review).
+- Không bao giờ `echo`, `env`, `cat .env` hay bật `set -x` với giá trị secret trong workflow/script — log SSH được đẩy về GitHub Actions.
+- Không đưa secret vào `script` chạy trên VPS; script chỉ đọc `.env` sẵn có trên server.
+- Trên VPS đặt `APP_DEBUG=false` để stack trace không in DB password/APP_KEY ra log deploy.
+- `git remote` trên VPS dùng SSH deploy key (mục 1.2), không dùng HTTPS kèm token — token có thể lộ trong thông báo lỗi `git pull` (output chạy trên VPS vẫn về log Actions).
+- GitHub chỉ mask đúng giá trị secret gốc; giá trị bị biến đổi (base64, cắt chuỗi) sẽ không được mask.
+- Action bên thứ ba phải pin commit SHA (workflow hiện pin `appleboy/ssh-action` v1.2.0 theo SHA); nâng version bằng tay.
+- Xoay vòng SSH key định kỳ và ngay khi nghi lộ; giữ `deploy` user chỉ có sudo đúng 1 lệnh reload `php8.3-fpm`.
+- Bật secret scanning + push protection của GitHub cho repo.
+
 ## 3. Workflow làm gì
 
 Push lên `main`:
