@@ -1,51 +1,87 @@
 # Deploy backend lên VPS (GitHub Actions)
 
 Mô hình hiện tại: **chỉ backend + PostgreSQL + PgBouncer trên VPS**, frontend Next.js chạy local.
-Pipeline nằm ở `.github/workflows/deploy.yml`: push lên `main` → chạy test → SSH vào VPS deploy.
+Pipeline nằm ở `.github/workflows/deploy.yml`.
 
-Thay các placeholder khi làm thật:
+- Push lên `main` → chạy `Test` (test + Pint) → `Deploy to VPS` **chỉ khi** variable `VPS_AUTO_DEPLOY == true`. Mặc định tắt cho tới khi VPS sẵn sàng.
+- Chạy tay **Actions → Deploy backend → Run workflow**, chọn `mode`:
+  - `check` (mặc định): chỉ SSH kiểm tra trạng thái, **không đổi gì** trên app.
+  - `deploy`: chạy `Test` rồi deploy ngay, chỉ cho nhánh `main`.
 
-| Placeholder | Ý nghĩa |
-|---|---|
-| `<vps-ip>` | IP VPS |
-| `example.com` | domain chính (root domain) |
-| `/var/www/datn/backend` | thư mục code trên VPS |
-| `deploy` | user SSH deploy |
-| `php8.3-fpm` | service PHP-FPM (đổi nếu VPS dùng bản khác) |
+Codex chỉ bật `VPS_AUTO_DEPLOY` sau khi `mode = check` xác nhận VPS đã sẵn sàng. Trước đó, push lên `main` chỉ chạy `Test`.
 
-## 1. Chuẩn bị VPS (một lần)
+Workflow chỉ dùng **repository secrets** (hoặc environment secrets của environment `production`). Không cần bật reviewer hay branch protection bắt buộc để chạy. Nên bật khi repo mở rộng, nhưng không bắt buộc.
 
-Ubuntu 24.04, chạy bằng user có sudo:
+## 1. GitHub secrets và variables
+
+Vào **Settings → Secrets and variables → Actions**.
+
+Tab **Secrets** → **New repository secret**. Nhập trực tiếp trên GitHub, không gửi qua chat hay file:
+
+| Secret | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `VPS_HOST` | Có | IP hoặc domain VPS |
+| `VPS_USER` | Có | user SSH, ví dụ `deploy` |
+| `VPS_PASSWORD` | Một trong hai | mật khẩu SSH của `VPS_USER` |
+| `VPS_SSH_KEY` | Một trong hai | nội dung private key (thay cho `VPS_PASSWORD`) |
+| `VPS_PORT` | Không | cổng SSH, mặc định `22` |
+| `VPS_SSH_PASSPHRASE` | Không | passphrase của private key nếu có |
+| `VPS_HOST_FINGERPRINT` | Không | fingerprint host key để chặn MITM, ví dụ `SHA256:...` |
+
+Cần **ít nhất một** trong `VPS_PASSWORD` hoặc `VPS_SSH_KEY`. Workflow kiểm tra sớm và báo tên secret thiếu, không in giá trị.
+
+Tab **Variables** (tùy chọn):
+
+| Variable | Mặc định | Ý nghĩa |
+|---|---|---|
+| `VPS_DEPLOY_PATH` | `/var/www/datn/backend` | thư mục code, phải tuyệt đối |
+| `VPS_PHP_FPM_SERVICE` | `php8.3-fpm` | tên service reload |
+| `VPS_HEALTHCHECK_URL` | trống | URL `/up` để probe sau deploy, phải là root host, không query string, ví dụ `https://example.com/up` |
+| `VPS_AUTO_DEPLOY` | tắt | đặt `true` để push lên `main` tự deploy. Codex bật sau khi `check` xác nhận VPS sẵn sàng |
+
+## 2. Chuẩn bị VPS (một lần)
+
+Ubuntu 24.04, chạy bằng user có sudo. Lệnh cài runtime (gói `php8.3-pgsql` cung cấp extension `pdo_pgsql`):
 
 ```bash
 sudo apt update
 sudo apt install -y nginx git composer \
   php8.3-fpm php8.3-cli php8.3-mbstring php8.3-xml php8.3-curl \
-  php8.3-zip php8.3-pgsql php8.3-bcmath php8.3-gd php8.3-intl \
-  postgresql pgbouncer
+  php8.3-zip php8.3-pgsql php8.3-bcmath php8.3-gd php8.3-intl
+```
 
-# user deploy (không cần mật khẩu đăng nhập, chỉ SSH key)
+**Dùng lại PostgreSQL và PgBouncer có sẵn**, không cài lại, không tạo cluster mới. Kiểm tra trước:
+
+```bash
+sudo systemctl status postgresql pgbouncer --no-pager
+```
+
+User deploy và thư mục code:
+
+```bash
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG www-data deploy
-
 sudo mkdir -p /var/www/datn
 sudo chown deploy:www-data /var/www/datn
 ```
 
-> PostgreSQL + PgBouncer trên cùng máy: bắt buộc `pool_mode = session` và `default_pool_size >= 2 x số request đồng thời tối đa` (mỗi request Laravel giữ 2 connection: central + tenant). Chi tiết sự cố và số đo: `context.md`.
+> PostgreSQL + PgBouncer cùng máy: giữ `pool_mode = session` và `default_pool_size >= 2 x số request đồng thời tối đa` (mỗi request Laravel giữ 2 connection: central + tenant). Chi tiết sự cố và số đo: `context.md`.
 
-### 1.1. Key SSH cho GitHub Actions
+### 2.1. SSH cho GitHub Actions
 
-Trên máy local tạo keypair chỉ dùng cho CI:
+Chọn **một** cách xác thực. Cách key (khuyến nghị):
 
 ```powershell
 ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\datn_vps_deploy -C "github-actions-datn"
 ```
 
-- Nội dung `datn_vps_deploy.pub` → thêm vào `/home/deploy/.ssh/authorized_keys` trên VPS.
-- Nội dung `datn_vps_deploy` (private key) → GitHub secret `VPS_SSH_KEY`.
+- `datn_vps_deploy.pub` → thêm vào `/home/deploy/.ssh/authorized_keys` trên VPS.
+- `datn_vps_deploy` (private key) → secret `VPS_SSH_KEY`.
+- Nếu key có passphrase, lưu passphrase vào secret `VPS_SSH_PASSPHRASE`.
 
-### 1.2. Clone repo trên VPS
+Cách mật khẩu: đặt `VPS_PASSWORD`, bỏ trống `VPS_SSH_KEY`. Server phải cho `VPS_USER` đăng nhập bằng mật khẩu qua SSH.
+
+### 2.2. Clone repo trên VPS
 
 Repo private thì tạo **Deploy key read-only** trong GitHub repo, gắn cho user `deploy`:
 
@@ -63,9 +99,11 @@ EOF'
 sudo -u deploy git clone git@github.com:<org>/datn-backend.git /var/www/datn/backend
 ```
 
-### 1.3. `.env` production
+`VPS_DEPLOY_PATH` phải trỏ đúng thư mục clone này và là gốc của một Git work tree trên nhánh `main`.
 
-Tạo `/var/www/datn/backend/.env` (không commit), tối thiểu:
+### 2.3. `.env` production (nhập trên VPS)
+
+Tạo `/var/www/datn/backend/.env` trực tiếp trên VPS bằng editor. Không commit, không đưa vào secret, workflow chỉ **kiểm tra file tồn tại**, không đọc nội dung. Tối thiểu:
 
 ```dotenv
 APP_NAME=DATN
@@ -90,23 +128,24 @@ TENANCY_SCHEMA_CHECK=cached
 QUEUE_CONNECTION=database
 ```
 
+`APP_KEY` cho app dùng chung DB đang chạy **lấy từ app hiện tại**, nhập riêng trên VPS, không tạo lại. Chỉ chạy `key:generate` cho app hoàn toàn mới, chưa có dữ liệu mã hóa nào.
+
+Khởi tạo lần đầu (chỉ khi `.env` đã đúng). Cài dependency trước mọi lệnh Artisan:
+
 ```bash
 cd /var/www/datn/backend
-sudo -u deploy php artisan key:generate
+composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
 sudo -u deploy php artisan storage:link
 sudo chown -R deploy:www-data storage bootstrap/cache
 sudo find storage -type d -exec chmod 775 {} \;
 sudo find storage -type f -exec chmod 664 {} \;
-```
-
-Chạy central migration + tenant migration lần đầu (sau khi backup):
-
-```bash
 sudo -u deploy php artisan migrate --force
 sudo -u deploy php artisan tenants:migrate --force
 ```
 
-### 1.4. Quyền reload PHP-FPM cho deploy user
+### 2.4. Quyền reload PHP-FPM cho deploy user
+
+Nếu SSH bằng user không phải root, workflow chạy `sudo -n /usr/bin/systemctl reload <service>` (không hỏi mật khẩu). User `deploy` cần đúng một quyền này:
 
 ```bash
 echo 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.3-fpm' \
@@ -114,7 +153,9 @@ echo 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.3-fpm' \
 sudo chmod 440 /etc/sudoers.d/datn-deploy
 ```
 
-### 1.5. nginx (API only, wildcard subdomain cho tenant)
+Đổi `php8.3-fpm` cho khớp `VPS_PHP_FPM_SERVICE`. Không cấp thêm quyền sudo khác.
+
+### 2.5. nginx (API only, wildcard subdomain cho tenant)
 
 `/etc/nginx/sites-available/datn-api`:
 
@@ -145,7 +186,6 @@ server {
         try_files $uri /index.php?$query_string;
     }
 
-    # file media upload (storage:link)
     location /storage/ {
         try_files $uri =404;
     }
@@ -156,7 +196,7 @@ server {
     }
 
     location / {
-        return 404; # backend chỉ phục vụ API; frontend deploy sau
+        return 404;
     }
 }
 ```
@@ -174,7 +214,7 @@ sudo certbot certonly --dns-cloudflare -d example.com -d '*.example.com'
 
 Laravel đã có CORS mặc định cho `api/*` với bearer token, nên frontend local gọi chéo origin được.
 
-### 1.6. Queue worker + scheduler
+### 2.6. Queue worker + scheduler
 
 `/etc/systemd/system/datn-queue.service`:
 
@@ -206,93 +246,98 @@ Cron (user `deploy`):
 * * * * * cd /var/www/datn/backend && /usr/bin/php artisan schedule:run >> storage/logs/schedule.log 2>&1
 ```
 
-## 2. GitHub secrets
+## 3. Deploy đầu tiên
 
-Repo `datn-backend` → Settings → Secrets and variables → Actions:
+1. Nhập secrets và variables ở mục 1.
+2. **Actions → Deploy backend → Run workflow**, chọn `mode = check` rồi chạy.
+3. Đọc log `Check VPS readiness`. Log chỉ báo cờ `present`/`missing`/`active`/`yes`/`no`, không in host, user, địa chỉ mạng, tên DB hay giá trị nào. Các cờ gồm `distro_id`/`distro_version`, PHP, Composer, `app_dir`, `git_checkout`, `env_file`, `php_fpm_service`, `nginx`/`nginx_service`, `postgresql_service`, `pgbouncer_service`, `root_or_passwordless_sudo`. Mode `check` chỉ đọc, không cài gói, không đổi app. Nếu app chưa clone, các cờ `app_dir`/`git_checkout`/`env_file` là `missing` và job vẫn đạt, không đổ chẩn đoán hệ thống.
+4. Sửa phần còn thiếu cho tới khi `check` đạt.
+5. Chạy lại với `mode = deploy`.
 
-| Secret | Giá trị |
-|---|---|
-| `VPS_HOST` | `<vps-ip>` hoặc domain |
-| `VPS_USER` | `deploy` |
-| `VPS_SSH_KEY` | private key tạo ở mục 1.1 |
-| `VPS_PORT` | `22` (bỏ trống cũng được, workflow mặc định 22) |
+Từ lần sau, push lên `main` tự chạy `Test` → `Deploy`. Deploy thủ công với `mode = deploy` giữ nguyên gate `Test`.
 
-Quy tắc chống lộ secret:
+## 4. Workflow làm gì
 
-- Đặt secrets ở **Environment `production`** (Settings → Environments) thay vì repo-level, bật Required reviewers cho environment, và giới hạn deployment branch `main`.
-- Bật branch protection cho `main`: bắt buộc PR + job `Test` pass trước khi merge (workflow có quyền deploy nên thay đổi workflow cũng phải qua review).
-- Không bao giờ `echo`, `env`, `cat .env` hay bật `set -x` với giá trị secret trong workflow/script — log SSH được đẩy về GitHub Actions.
-- Không đưa secret vào `script` chạy trên VPS; script chỉ đọc `.env` sẵn có trên server.
-- Trên VPS đặt `APP_DEBUG=false` để stack trace không in DB password/APP_KEY ra log deploy.
-- `git remote` trên VPS dùng SSH deploy key (mục 1.2), không dùng HTTPS kèm token — token có thể lộ trong thông báo lỗi `git pull` (output chạy trên VPS vẫn về log Actions).
-- GitHub chỉ mask đúng giá trị secret gốc; giá trị bị biến đổi (base64, cắt chuỗi) sẽ không được mask.
-- Action bên thứ ba phải pin commit SHA (workflow hiện pin `appleboy/ssh-action` v1.2.0 theo SHA); nâng version bằng tay.
-- Xoay vòng SSH key định kỳ và ngay khi nghi lộ; giữ `deploy` user chỉ có sudo đúng 1 lệnh reload `php8.3-fpm`.
-- Bật secret scanning + push protection của GitHub cho repo.
+### Job `Test` (chạy khi push hoặc `mode = deploy`)
 
-## 3. Workflow làm gì
+1. PHP 8.3 + `composer install` + `php artisan test` (SQLite theo `phpunit.xml`).
+2. `./vendor/bin/pint --test`.
 
-Push lên `main`:
+Job `deploy` có `needs: test`, nên không chạy nếu test hoặc Pint fail. Mode `check` **không** chạy job `Test`.
 
-1. **Test**: PHP 8.3 + `composer install` + `php artisan test` (SQLite in-memory theo `phpunit.xml`).
-2. **Deploy** (chỉ khi test pass, qua `appleboy/ssh-action`):
-   ```bash
-   cd /var/www/datn/backend
-   git pull --ff-only origin main
-   composer install --no-dev --optimize-autoloader
-   php artisan migrate --force
-   php artisan tenants:migrate --force
-   php artisan optimize
-   php artisan queue:restart
-   sudo systemctl reload php8.3-fpm
-   ```
+### Job `Deploy to VPS`
 
-Muốn deploy không tự chạy migration: xoá 2 dòng `migrate`/`tenants:migrate` khỏi workflow.
+Kiểm tra secret và biến sớm với lỗi chung, dễ xử lý. Deploy thủ công chỉ cho nhánh `main`. Sau đó SSH và làm đúng thứ tự.
 
-## 4. Migration tự động: nên hay không
+Bước sẵn sàng trước khi đụng Git hay app, dừng ngay với thông báo chung nếu thiếu:
 
-Khuyến nghị: **bật, nhưng có điều kiện**:
+```bash
+# PHP >= 8.3, composer, extension pdo_pgsql
+# file .env có sẵn trên server (chỉ kiểm tra tồn tại, không đọc)
+# service PHP-FPM đang active
+# quyền reload service: root dùng systemctl, nonroot dùng sudo -n, không sudo tương tác
+# nhánh hiện tại là main, đúng gốc repo
+# origin khớp github.repository (SSH hoặc HTTPS)
+# không có file tracked bẩn
+```
 
-- Luôn có backup trước deploy:
+Chỉ sau khi qua bước trên mới cập nhật code và deploy:
+
+```bash
+git fetch --prune origin
+# từ chối nếu commit đã test không có sau fetch
+# nếu HEAD chưa bằng commit đã test: chỉ fast-forward tới commit đó
+# từ chối nếu local đang ahead hoặc diverged, không reset, không clean
+composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+php artisan migrate --force
+php artisan tenants:migrate --force
+php artisan optimize
+php artisan queue:restart
+sudo -n /usr/bin/systemctl reload "$VPS_PHP_FPM_SERVICE"
+```
+
+Sau đó, nếu có `VPS_HEALTHCHECK_URL`, probe `curl -fsS` tới URL đó và fail nếu không đạt.
+
+Đặc điểm an toàn:
+
+- Deploy **đúng commit đã qua test** (`github.sha`), không reset/clean, nên giữ nguyên `.env`, `APP_KEY`, PostgreSQL/PgBouncer và `storage`.
+- `VPS_DEPLOY_PATH` phải tuyệt đối và trùng gốc Git work tree. `VPS_PHP_FPM_SERVICE` chỉ nhận chữ, số, `.`, `_`, `-`.
+- Giá trị biến được truyền qua `envs` và luôn quote trong script, không nội suy trực tiếp biểu thức vào shell. Shell dùng `set -euo pipefail` và `script_stop: true` để lỗi dừng ngay.
+- `concurrency` nhóm `deploy-backend`, `cancel-in-progress: false` để các lần deploy không chồng lấn.
+- Không `echo`, không `env`, không `cat .env`, không `set -x` với giá trị secret. Không in host, user, địa chỉ mạng hay Git remote.
+
+## 5. Vận hành và rollback
+
+- Migration phải **tương thích code cũ** (thêm cột nullable/default, không drop/rename trong cùng lần deploy) để nếu lỗi giữa chừng, code cũ vẫn chạy.
+- `tenants:migrate` lặp qua **tất cả tenant**, nên khi nhiều tenant chạy ngoài giờ cao điểm.
+- Backup trước deploy (dùng PostgreSQL có sẵn):
   ```bash
   sudo -u postgres pg_dump -Fc <db-name> > /var/backups/datn-$(date +%F-%H%M).dump
   ```
-  Đặt cron backup hằng ngày, giữ 7 bản:
-  ```cron
-  0 2 * * * sudo -u postgres pg_dump -Fc <db-name> > /var/backups/datn-$(date +\%F).dump
-  0 3 * * * find /var/backups -name 'datn-*.dump' -mtime +7 -delete
+- Rollback code bằng **revert commit đã review**, rồi để pipeline test và deploy forward như bình thường. Workflow chỉ fast-forward tới commit đã test, nên không reset hay trỏ về commit cũ trên VPS.
+- Migration phải tương thích ngược để revert commit đủ để code cũ chạy an toàn.
+- Nếu dữ liệu hỏng, lập **kế hoạch phục hồi DB riêng**, xác nhận trước khi chạy. Bản dump ở trên là điểm khôi phục, không phải lệnh chạy tự động trong rollback.
+- Kiểm tra sau deploy:
+  ```bash
+  curl -fsS https://example.com/up
+  sudo systemctl status datn-queue --no-pager | head
+  sudo tail -n 50 /var/www/datn/backend/storage/logs/laravel.log
   ```
-- Migration phải **tương thích code cũ** (thêm cột nullable/default; không drop/rename trong cùng lần deploy) để nếu deploy lỗi giữa chừng, code cũ vẫn chạy.
-- `tenants:migrate` lặp qua **tất cả tenant**; khi số tenant nhiều, chạy ngoài giờ cao điểm.
-- Workflow dùng `script_stop: true` + `set -e`: migration fail thì các bước sau (optimize, reload) không chạy.
-- Lần deploy đầu nên chạy tay từng bước trên VPS để chắc `.env`/quyền đúng, sau đó mới bật pipeline.
 
-Rollback khi migration hỏng:
+## 6. Frontend local trỏ về API trên VPS
 
-```bash
-cd /var/www/datn/backend
-sudo -u deploy git reset --hard <commit-truoc-do>
-sudo -u postgres pg_restore -d <db-name> --clean --if-exists /var/backups/<file>.dump
-sudo -u deploy php artisan optimize
-sudo systemctl reload php8.3-fpm
-```
-
-## 5. Frontend local trỏ về API trên VPS
-
-Frontend dùng `NEXT_PUBLIC_API_BASE_URL` (fallback `:8000` cho dev). Trong `frontend/.env.local`:
+Frontend chạy local, backend trên VPS. Trong `frontend/.env.local`:
 
 ```dotenv
 NEXT_PUBLIC_API_BASE_URL=https://example.com/api
+BACKEND_API_URL=https://example.com/api
 ```
 
-Khởi động lại `npm run dev` sau khi sửa env.
+- `NEXT_PUBLIC_API_BASE_URL` dùng cho browser.
+- `BACKEND_API_URL` dùng cho SSR (site pages), phải là URL tuyệt đối.
 
-Lưu ý multi-tenant: các API **admin** xác định tenant bằng `X-Tenant-Id` + user nên gọi chéo host được. API **storefront của khách** xác định tenant theo `Host`, nên khi test local với backend VPS phải map host tenant (DNS/hosts) về đúng domain; cách gọn nhất là deploy frontend lên cùng VPS sau này.
+Khởi động lại `npm run dev` sau khi sửa env. Không đặt hai biến này trong `.env` của backend VPS.
 
-## 6. Kiểm tra sau deploy
+Khớp host là bắt buộc vì `EnsureHostScope` kiểm tra `Host` thật của request. API admin chỉ nhận đúng `TENANCY_ROOT_DOMAIN` (hoặc `127.0.0.1`), API platform chỉ nhận `TENANCY_PLATFORM_DOMAIN`. Header `X-Tenant-Id` chọn cửa hàng nhưng **không** vượt qua kiểm tra host. Với storefront, `X-Tenant-Host` chỉ nhận domain đã đăng ký dưới root domain cấu hình của backend.
 
-```bash
-curl -fsS https://example.com/up
-sudo systemctl status datn-queue --no-pager | head
-sudo tail -n 50 /var/www/datn/backend/storage/logs/laravel.log
-```
+Vì vậy frontend local phải dùng đúng host/domain backend chấp nhận, hoặc map qua DNS/`hosts` hay SSH tunnel khớp domain đó. Chỉ báo end-to-end thành công khi host alignment đã đúng. Phạm vi được duyệt là backend only, frontend giữ local.

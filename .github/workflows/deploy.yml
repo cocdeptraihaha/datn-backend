@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run mode: check only, or deploy'
+        type: choice
+        options:
+          - check
+          - deploy
+        default: check
+        required: true
 
 permissions:
   contents: read
@@ -15,6 +24,7 @@ concurrency:
 jobs:
   test:
     name: Test
+    if: github.event_name == 'push' || github.event.inputs.mode == 'deploy'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -50,30 +60,369 @@ jobs:
       - name: Lint (Pint)
         run: ./vendor/bin/pint --test app bootstrap config database routes tests
 
+  check:
+    name: Check VPS readiness
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+      VPS_PHP_FPM_SERVICE: ${{ vars.VPS_PHP_FPM_SERVICE || 'php8.3-fpm' }}
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -eu
+          missing=""
+          [ -n "${VPS_HOST:-}" ] || missing="$missing VPS_HOST"
+          [ -n "${VPS_USER:-}" ] || missing="$missing VPS_USER"
+          if [ -z "${VPS_SSH_KEY:-}" ] && [ -z "${VPS_PASSWORD:-}" ]; then
+            missing="$missing VPS_SSH_KEY-or-VPS_PASSWORD"
+          fi
+          if [ -n "$missing" ]; then
+            echo "Missing required repository secrets:$missing" >&2
+            echo "Add them in GitHub Settings > Secrets and variables > Actions > New repository secret." >&2
+            exit 1
+          fi
+          echo "Required deployment secrets are present."
+
+      - name: Validate deployment variables
+        env:
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+          VPS_PHP_FPM_SERVICE: ${{ vars.VPS_PHP_FPM_SERVICE || 'php8.3-fpm' }}
+        run: |
+          set -eu
+          case "$VPS_DEPLOY_PATH" in
+            /?*) ;;
+            *) echo "VPS_DEPLOY_PATH must be an absolute path" >&2; exit 1 ;;
+          esac
+          case "$VPS_DEPLOY_PATH" in
+            *[!A-Za-z0-9._/-]*) echo "VPS_DEPLOY_PATH contains unsupported characters" >&2; exit 1 ;;
+          esac
+          case "$VPS_PHP_FPM_SERVICE" in
+            ''|*[!A-Za-z0-9._-]*) echo "VPS_PHP_FPM_SERVICE is missing or has unsupported characters" >&2; exit 1 ;;
+          esac
+          echo "Deployment variables are valid."
+
+      - name: SSH readiness check
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: VPS_DEPLOY_PATH,VPS_PHP_FPM_SERVICE
+          script_stop: true
+          command_timeout: 5m
+          script: |
+            set -uo pipefail
+
+            deploy_path="${VPS_DEPLOY_PATH:-}"
+            service="${VPS_PHP_FPM_SERVICE:-}"
+
+            if [ -r /etc/os-release ]; then
+              # shellcheck disable=SC1091
+              . /etc/os-release
+              echo "distro_id: ${ID:-unknown}"
+              echo "distro_version: ${VERSION_ID:-unknown}"
+            else
+              echo "distro_id: unknown"
+              echo "distro_version: unknown"
+            fi
+
+            if command -v php >/dev/null 2>&1; then
+              php_version="$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;' 2>/dev/null || echo unknown)"
+              echo "php: ${php_version}"
+            else
+              echo "php: unavailable"
+            fi
+
+            if command -v composer >/dev/null 2>&1; then
+              echo "composer: available"
+            else
+              echo "composer: unavailable"
+            fi
+
+            if [ -n "$deploy_path" ] && [ -d "$deploy_path" ]; then
+              echo "app_dir: present"
+            else
+              echo "app_dir: missing"
+            fi
+
+            if [ -d "$deploy_path/.git" ]; then
+              echo "git_checkout: present"
+            else
+              echo "git_checkout: missing"
+            fi
+
+            if [ -n "$deploy_path" ] && [ -f "$deploy_path/.env" ]; then
+              echo "env_file: present"
+            else
+              echo "env_file: missing"
+            fi
+
+            if [ -n "$service" ] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$service"; then
+              echo "php_fpm_service: active"
+            else
+              echo "php_fpm_service: inactive-or-unavailable"
+            fi
+
+            if command -v nginx >/dev/null 2>&1; then
+              echo "nginx: installed"
+            else
+              echo "nginx: missing"
+            fi
+
+            if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
+              echo "nginx_service: active"
+            else
+              echo "nginx_service: inactive-or-unavailable"
+            fi
+
+            if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet postgresql; then
+              echo "postgresql_service: active"
+            else
+              echo "postgresql_service: inactive-or-unavailable"
+            fi
+
+            if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
+              echo "pgbouncer_service: active"
+            else
+              echo "pgbouncer_service: inactive-or-unavailable"
+            fi
+
+            if [ "$(id -u 2>/dev/null || echo 1)" -eq 0 ]; then
+              echo "root_or_passwordless_sudo: yes"
+            elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+              echo "root_or_passwordless_sudo: yes"
+            else
+              echo "root_or_passwordless_sudo: no"
+            fi
+
+            echo "readiness check finished (no changes applied)"
+
   deploy:
     name: Deploy to VPS
     needs: test
+    # Push deploys only after setup: Codex enables VPS_AUTO_DEPLOY once VPS readiness is verified.
+    if: github.event.inputs.mode == 'deploy' || (github.event_name == 'push' && vars.VPS_AUTO_DEPLOY == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
+    env:
+      VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+      VPS_PHP_FPM_SERVICE: ${{ vars.VPS_PHP_FPM_SERVICE || 'php8.3-fpm' }}
+      VPS_HEALTHCHECK_URL: ${{ vars.VPS_HEALTHCHECK_URL }}
+      DEPLOY_SHA: ${{ github.sha }}
+      EXPECTED_REPO: ${{ github.repository }}
+      EVENT_NAME: ${{ github.event_name }}
+      GIT_REF_NAME: ${{ github.ref_name }}
     steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -eu
+          missing=""
+          [ -n "${VPS_HOST:-}" ] || missing="$missing VPS_HOST"
+          [ -n "${VPS_USER:-}" ] || missing="$missing VPS_USER"
+          if [ -z "${VPS_SSH_KEY:-}" ] && [ -z "${VPS_PASSWORD:-}" ]; then
+            missing="$missing VPS_SSH_KEY-or-VPS_PASSWORD"
+          fi
+          if [ -n "$missing" ]; then
+            echo "Missing required repository secrets:$missing" >&2
+            echo "Add them in GitHub Settings > Secrets and variables > Actions > New repository secret." >&2
+            exit 1
+          fi
+          echo "Required deployment secrets are present."
+
+      - name: Validate deployment variables
+        env:
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+          VPS_PHP_FPM_SERVICE: ${{ vars.VPS_PHP_FPM_SERVICE || 'php8.3-fpm' }}
+          VPS_HEALTHCHECK_URL: ${{ vars.VPS_HEALTHCHECK_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          case "$VPS_DEPLOY_PATH" in
+            /?*) ;;
+            *) echo "VPS_DEPLOY_PATH must be an absolute path" >&2; exit 1 ;;
+          esac
+          case "$VPS_DEPLOY_PATH" in
+            *[!A-Za-z0-9._/-]*) echo "VPS_DEPLOY_PATH contains unsupported characters" >&2; exit 1 ;;
+          esac
+          case "$VPS_PHP_FPM_SERVICE" in
+            ''|*[!A-Za-z0-9._-]*) echo "VPS_PHP_FPM_SERVICE is missing or has unsupported characters" >&2; exit 1 ;;
+          esac
+          if [ -n "${VPS_HEALTHCHECK_URL:-}" ]; then
+            case "$VPS_HEALTHCHECK_URL" in
+              http://*|https://*) ;;
+              *) echo "VPS_HEALTHCHECK_URL must start with http:// or https://" >&2; exit 1 ;;
+            esac
+            case "$VPS_HEALTHCHECK_URL" in
+              *[!A-Za-z0-9._:/-]*) echo "VPS_HEALTHCHECK_URL contains unsupported characters (no query string)" >&2; exit 1 ;;
+            esac
+          fi
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${GIT_REF_NAME:-}" != "main" ]; then
+            echo "manual deploy is only allowed from the main branch" >&2
+            exit 1
+          fi
+          echo "Deployment variables are valid."
+
       - name: SSH deploy
         # Pin theo commit SHA (tag v1.2.0) để tránh tag bị di chuyển.
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
           key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          envs: VPS_DEPLOY_PATH,VPS_PHP_FPM_SERVICE,VPS_HEALTHCHECK_URL,DEPLOY_SHA,EXPECTED_REPO
           script_stop: true
-          command_timeout: 15m
+          command_timeout: 20m
           script: |
             set -euo pipefail
-            cd /var/www/datn/backend
-            git pull --ff-only origin main
+
+            deploy_path="${VPS_DEPLOY_PATH:-}"
+            service="${VPS_PHP_FPM_SERVICE:-}"
+            target="${DEPLOY_SHA:-}"
+            expected_repo="${EXPECTED_REPO:-}"
+
+            case "$deploy_path" in
+              /?*) ;;
+              *) echo "deploy path must be absolute" >&2; exit 1 ;;
+            esac
+            case "$deploy_path" in
+              *[!A-Za-z0-9._/-]*) echo "deploy path contains unsupported characters" >&2; exit 1 ;;
+            esac
+            case "$service" in
+              ''|*[!A-Za-z0-9._-]*) echo "php-fpm service name is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$target" in
+              ''|*[!A-Za-z0-9]*) echo "target commit is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$expected_repo" in
+              ''|*[!A-Za-z0-9._/-]*) echo "expected repository is missing or unsupported" >&2; exit 1 ;;
+            esac
+
+            cd "$deploy_path"
+
+            if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+              echo "deploy path is not a git work tree" >&2
+              exit 1
+            fi
+
+            prefix="$(git rev-parse --show-prefix)"
+            if [ -n "$prefix" ]; then
+              echo "deploy path is not the repository root" >&2
+              exit 1
+            fi
+
+            branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)"
+            if [ "$branch" != "main" ]; then
+              echo "checkout is not on branch main" >&2
+              exit 1
+            fi
+
+            origin_url="$(git config --get remote.origin.url 2>/dev/null || true)"
+            case "$origin_url" in
+              "git@github.com:${expected_repo}.git"|"https://github.com/${expected_repo}.git"|"https://github.com/${expected_repo}"|"ssh://git@github.com/${expected_repo}.git") ;;
+              *) echo "origin remote does not match the expected repository" >&2; exit 1 ;;
+            esac
+
+            dirty="$(git status --porcelain --untracked-files=no)"
+            if [ -n "$dirty" ]; then
+              echo "tracked files have uncommitted changes; refusing to deploy" >&2
+              exit 1
+            fi
+
+            if ! command -v php >/dev/null 2>&1; then
+              echo "php is not available" >&2
+              exit 1
+            fi
+            if ! php -r 'exit(version_compare(PHP_VERSION, "8.3.0", ">=") ? 0 : 1);' >/dev/null 2>&1; then
+              echo "php 8.3 or newer is required" >&2
+              exit 1
+            fi
+            if ! php -r 'exit(extension_loaded("pdo_pgsql") ? 0 : 1);' >/dev/null 2>&1; then
+              echo "php pdo_pgsql extension is required" >&2
+              exit 1
+            fi
+            if ! command -v composer >/dev/null 2>&1; then
+              echo "composer is not available" >&2
+              exit 1
+            fi
+            if [ ! -f "$deploy_path/.env" ]; then
+              echo "application .env file is missing on the server" >&2
+              exit 1
+            fi
+            if ! command -v systemctl >/dev/null 2>&1 || ! systemctl is-active --quiet "$service"; then
+              echo "php-fpm service is not active" >&2
+              exit 1
+            fi
+
+            if [ "$(id -u)" -ne 0 ]; then
+              if ! command -v sudo >/dev/null 2>&1; then
+                echo "permission to reload php-fpm service is missing" >&2
+                exit 1
+              fi
+              if ! sudo -n -l /usr/bin/systemctl reload "$service" >/dev/null 2>&1; then
+                echo "permission to reload php-fpm service is missing" >&2
+                exit 1
+              fi
+            fi
+
+            reload_service() {
+              if [ "$(id -u)" -eq 0 ]; then
+                systemctl reload "$service"
+              else
+                sudo -n /usr/bin/systemctl reload "$service"
+              fi
+            }
+
+            git fetch --quiet --prune origin
+
+            if ! git cat-file -e "${target}^{commit}" 2>/dev/null; then
+              echo "tested commit is not available after fetch; refusing to deploy" >&2
+              exit 1
+            fi
+
+            current="$(git rev-parse HEAD)"
+            if [ "$current" != "$target" ]; then
+              if git merge-base --is-ancestor "$current" "$target"; then
+                git merge --ff-only "$target"
+              else
+                echo "local checkout is ahead of or diverged from the tested commit; refusing to deploy" >&2
+                exit 1
+              fi
+            fi
+
             composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
             php artisan migrate --force
             php artisan tenants:migrate --force
             php artisan optimize
             php artisan queue:restart
-            sudo /usr/bin/systemctl reload php8.3-fpm
+            reload_service
+
+            if [ -n "${VPS_HEALTHCHECK_URL:-}" ]; then
+              if curl -fsS --max-time 15 "$VPS_HEALTHCHECK_URL" >/dev/null 2>&1; then
+                echo "healthcheck: ok"
+              else
+                echo "healthcheck: failed" >&2
+                exit 1
+              fi
+            fi
