@@ -119,7 +119,6 @@ jobs:
           fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
           port: ${{ secrets.VPS_PORT || 22 }}
           envs: VPS_DEPLOY_PATH,VPS_PHP_FPM_SERVICE
-          script_stop: true
           command_timeout: 5m
           script: |
             set -uo pipefail
@@ -322,7 +321,6 @@ jobs:
           fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
           port: ${{ secrets.VPS_PORT || 22 }}
           envs: VPS_DEPLOY_PATH,VPS_PHP_FPM_SERVICE,VPS_HEALTHCHECK_URL,DEPLOY_SHA,EXPECTED_REPO
-          script_stop: true
           command_timeout: 20m
           script: |
             set -euo pipefail

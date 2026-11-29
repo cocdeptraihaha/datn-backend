@@ -294,7 +294,7 @@ Sau đó, nếu có `VPS_HEALTHCHECK_URL`, probe `curl -fsS` tới URL đó và 
 
 - Deploy **đúng commit đã qua test** (`github.sha`), không reset/clean, nên giữ nguyên `.env`, `APP_KEY`, PostgreSQL/PgBouncer và `storage`.
 - `VPS_DEPLOY_PATH` phải tuyệt đối và trùng gốc Git work tree. `VPS_PHP_FPM_SERVICE` chỉ nhận chữ, số, `.`, `_`, `-`.
-- Giá trị biến được truyền qua `envs` và luôn quote trong script, không nội suy trực tiếp biểu thức vào shell. Shell dùng `set -euo pipefail` và `script_stop: true` để lỗi dừng ngay.
+- Giá trị biến được truyền qua `envs` và luôn quote trong script, không nội suy trực tiếp biểu thức vào shell. Shell dùng `set -euo pipefail` để lỗi dừng ngay. Không dùng `script_stop` vì bản drone-ssh của action tách từng dòng và chèn kiểm tra trạng thái, làm hỏng cú pháp Bash nhiều dòng như `case`/hàm.
 - `concurrency` nhóm `deploy-backend`, `cancel-in-progress: false` để các lần deploy không chồng lấn.
 - Không `echo`, không `env`, không `cat .env`, không `set -x` với giá trị secret. Không in host, user, địa chỉ mạng hay Git remote.
 
