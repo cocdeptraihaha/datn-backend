@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Tenant\FulfillmentController;
 use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\LocationController;
+use App\Http\Controllers\Api\Tenant\ProductSpecTemplateController;
 use App\Http\Controllers\Api\Tenant\ReturnController;
 use App\Http\Controllers\Api\Tenant\SitePageAdminController;
 use App\Http\Controllers\Api\Tenant\TenantAdminOrderController;
@@ -79,8 +80,10 @@ Route::middleware('tenant.permission:attributes.manage')->group(function () {
 Route::middleware('tenant.permission:products.view')->group(function () {
     Route::get('/products', [TenantAdminProductController::class, 'index']);
     Route::get('/products/{product}', [TenantAdminProductController::class, 'show']);
+    Route::get('/product-spec-templates', [ProductSpecTemplateController::class, 'index']);
 });
 Route::middleware('tenant.permission:products.create')->post('/products', [TenantAdminProductController::class, 'store']);
+Route::post('/product-spec-templates', [ProductSpecTemplateController::class, 'store']);
 Route::middleware('tenant.permission:products.update')->group(function () {
     Route::put('/products/{product}', [TenantAdminProductController::class, 'update']);
     Route::patch('/products/{product}', [TenantAdminProductController::class, 'update']);
@@ -91,6 +94,8 @@ Route::middleware('tenant.permission:products.update')->group(function () {
     Route::delete('/products/{id}/images/{imageId}', [TenantMediaController::class, 'destroyProductImage']);
 });
 Route::middleware('tenant.permission:products.delete')->group(function () {
+    Route::delete('/product-spec-templates/{template}', [ProductSpecTemplateController::class, 'destroy'])
+        ->whereNumber('template');
     Route::delete('/products/{product}', [TenantAdminProductController::class, 'destroy']);
     Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
 });
