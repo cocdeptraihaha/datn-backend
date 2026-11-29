@@ -1,0 +1,49 @@
+test: prune tests that duplicate a stronger contract test
+
+Test-audit pass over tests/. Every deletion below names a retained keeper that
+asserts the same contract more completely, so no regression detection is lost.
+
+Deleted wholesale:
+- InventoryAndOrderApiTest: 3 of its 4 tests re-asserted InventoryContractTest
+  and OrderContractTest verbatim. The one unique assertion (the
+  inventory_movements audit row, plus staff access to inventory.adjust) was
+  ported into InventoryContractTest first.
+- OperationsApiTest: its discount, invoice and return assertions all had
+  keepers; the two contracts it held alone - the cancelled/returned order side
+  effect and staff denial on discounts/invoices - were ported first.
+
+Deleted individual tests (source -> keeper):
+- CatalogApiTest::test_admin_product_index_filters_by_category_slug
+    -> ProductAdminContractTest::test_index_filters_by_category_slug
+- CategoryContractTest::test_child_category_cannot_carry_a_cover_image
+  and ::test_root_category_can_carry_a_cover_image
+    -> CatalogApiTest::test_only_root_categories_accept_a_cover_image
+       (the keeper also covers the child-without-media branch and the public
+       projection, so the contract test was the weaker of the pair)
+- TenantAccessFlowTest::test_store_owner_cannot_be_removed_from_the_tenant
+    -> StaffContractTest::test_destroy_keeps_its_three_distinct_status_codes
+       (keeper now also asserts the membership survives the 422)
+- TenantAccessFlowTest::test_invalid_login_credentials_are_rejected
+    -> AuthSubscriptionContractTest::test_login_keeps_the_422_on_the_email_key
+- TenantAccessFlowTest::test_staff_creation_rejects_weak_password_and_duplicate_email
+    -> StaffContractTest::test_store_rejects_a_weak_password
+       and ::test_store_rejects_a_duplicate_email_across_the_central_users
+
+Assertions that could never fail, removed:
+- ResponsesContractTest::test_paginated_array_matches_the_object_variant compared
+  paginated() against paginatedArray($p->toArray()) - and paginated() is
+  implemented as a call to exactly that, so the assertion was a tautology.
+- InvoiceSchemaPlacementTest::test_the_invoices_table_is_available_inside_a_tenant_context
+  asserted Schema::hasTable('invoices'), which is already true in the flat
+  SQLite test database because of the central migration - it passed even with
+  the tenant migration deleted, so it could not guard what it claimed.
+
+Also fixed while touching it: CategoryContractTest's destroy test used a
+two-level fixture, so its final assertion reduced to assertNull(); it is now a
+three-level fixture that actually proves the child is reparented to the
+grandparent.
+
+Suite: 262 -> 251 tests, 1521 -> 1484 assertions, all green. Pint clean.
+No coverage driver is installed in this environment (no xdebug/pcov), so
+retention was decided by naming a stronger keeper for each deletion rather
+than by a coverage delta.
