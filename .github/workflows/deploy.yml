@@ -375,6 +375,10 @@ jobs:
               exit 1
             fi
 
+            if [ "$(id -u)" -eq 0 ]; then
+              export COMPOSER_ALLOW_SUPERUSER=1
+            fi
+
             if [ "$(id -u)" -ne 0 ]; then
               if ! command -v sudo >/dev/null 2>&1; then
                 echo "permission to reload php-fpm service is missing" >&2

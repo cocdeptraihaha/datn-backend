@@ -143,6 +143,15 @@ sudo -u deploy php artisan migrate --force
 sudo -u deploy php artisan tenants:migrate --force
 ```
 
+Chạy Composer bằng user root, ví dụ lần cài đầu trên VPS, thêm tiền tố `COMPOSER_ALLOW_SUPERUSER=1`:
+
+```bash
+cd /var/www/datn/backend
+COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+```
+
+Đây là provisioning có chủ đích của chủ dự án. Workflow tự đặt `COMPOSER_ALLOW_SUPERUSER=1` khi SSH bằng root, còn user thường giữ nguyên hành vi.
+
 ### 2.4. Quyền reload PHP-FPM cho deploy user
 
 Nếu SSH bằng user không phải root, workflow chạy `sudo -n /usr/bin/systemctl reload <service>` (không hỏi mật khẩu). User `deploy` cần đúng một quyền này:
@@ -326,18 +335,24 @@ Sau đó, nếu có `VPS_HEALTHCHECK_URL`, probe `curl -fsS` tới URL đó và 
 
 ## 6. Frontend local trỏ về API trên VPS
 
-Frontend chạy local, backend trên VPS. Trong `frontend/.env.local`:
+Product Owner chọn frontend local và backend trên VPS qua SSH tunnel. Lần chạy `mode = check` xác nhận máy dùng Ubuntu 24.04 và PHP 8.3.
+
+- Backend `.env` trên VPS dùng `TENANCY_ROOT_DOMAIN=localhost`, `TENANCY_PLATFORM_DOMAIN=platform.localhost`, `APP_URL=http://localhost:18000`, `FRONTEND_URL=http://localhost:3000`.
+- SSH forward cổng local `18000` tới `127.0.0.1:80` trên VPS.
+- `APP_KEY` dùng lại từ app có DB hiện hữu, nhập riêng trên VPS, không tạo lại.
+
+Trong `frontend/.env.local`:
 
 ```dotenv
-NEXT_PUBLIC_API_BASE_URL=https://example.com/api
-BACKEND_API_URL=https://example.com/api
+NEXT_PUBLIC_API_BASE_URL=http://localhost:18000/api
+BACKEND_API_URL=http://localhost:18000/api
 ```
 
 - `NEXT_PUBLIC_API_BASE_URL` dùng cho browser.
 - `BACKEND_API_URL` dùng cho SSR (site pages), phải là URL tuyệt đối.
 
-Khởi động lại `npm run dev` sau khi sửa env. Không đặt hai biến này trong `.env` của backend VPS.
+Địa chỉ SSH (host, user, port) nhập riêng trong terminal của bạn, không ghi vào tài liệu. SSH tunnel phải đang chạy mỗi khi frontend gọi API. Khởi động lại `npm run dev` sau khi sửa env, không đặt hai biến này trong `.env` của backend VPS.
 
 Khớp host là bắt buộc vì `EnsureHostScope` kiểm tra `Host` thật của request. API admin chỉ nhận đúng `TENANCY_ROOT_DOMAIN` (hoặc `127.0.0.1`), API platform chỉ nhận `TENANCY_PLATFORM_DOMAIN`. Header `X-Tenant-Id` chọn cửa hàng nhưng **không** vượt qua kiểm tra host. Với storefront, `X-Tenant-Host` chỉ nhận domain đã đăng ký dưới root domain cấu hình của backend.
 
-Vì vậy frontend local phải dùng đúng host/domain backend chấp nhận, hoặc map qua DNS/`hosts` hay SSH tunnel khớp domain đó. Chỉ báo end-to-end thành công khi host alignment đã đúng. Phạm vi được duyệt là backend only, frontend giữ local.
+Vì vậy frontend local phải dùng đúng host/domain backend chấp nhận, hoặc map qua DNS/`hosts` hay SSH tunnel khớp domain đó. Chỉ báo end-to-end thành công khi host alignment đã đúng. Kiểm tra `check` mới xác nhận runtime VPS, **chưa** chứng minh E2E trên `platform.localhost`. Phạm vi được duyệt là backend only, frontend giữ local.
