@@ -288,7 +288,7 @@ runuser -u www-data -- php artisan queue:restart
 sudo -n /usr/bin/systemctl reload "$VPS_PHP_FPM_SERVICE"
 ```
 
-Sau đó, nếu có `VPS_HEALTHCHECK_URL`, probe `curl -fsS` tới URL đó và fail nếu không đạt.
+Sau đó, nếu có `VPS_HEALTHCHECK_URL`, probe bằng `curl --ipv4 --noproxy '*'`, thử tối đa 3 lần cách 2 giây để chờ FPM khởi động. Chỉ in mã HTTP (`healthcheck_http: <mã>`), không in URL. Lỗi HTTP hoặc hết lượt thử thì exit 1.
 
 Đặc điểm an toàn:
 

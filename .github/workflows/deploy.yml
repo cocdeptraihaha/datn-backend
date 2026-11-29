@@ -173,7 +173,7 @@ jobs:
               echo "vendor_autoload: missing"
             fi
 
-            if [ -n "$deploy_path" ] && [ -d "$deploy_path" ] && curl --max-time 10 --fail --silent --output /dev/null -H 'Host: localhost' http://127.0.0.1/up; then
+            if [ -n "$deploy_path" ] && [ -d "$deploy_path" ] && curl --ipv4 --noproxy '*' --max-time 10 --fail --silent --output /dev/null -H 'Host: localhost' http://127.0.0.1/up; then
               echo "app_health: ok"
             else
               echo "app_health: fail"
@@ -467,10 +467,23 @@ jobs:
             reload_service
 
             if [ -n "${VPS_HEALTHCHECK_URL:-}" ]; then
-              if curl -fsS --max-time 15 "$VPS_HEALTHCHECK_URL" >/dev/null 2>&1; then
-                echo "healthcheck: ok"
-              else
-                echo "healthcheck: failed" >&2
+              attempts=3
+              delay=2
+              attempt=1
+              code=""
+              while [ "$attempt" -le "$attempts" ]; do
+                if code="$(curl --ipv4 --noproxy '*' --silent --show-error --fail --max-time 15 --output /dev/null --write-out '%{http_code}' "$VPS_HEALTHCHECK_URL" 2>/dev/null)"; then
+                  break
+                fi
+                code=""
+                if [ "$attempt" -lt "$attempts" ]; then
+                  sleep "$delay"
+                fi
+                attempt=$((attempt + 1))
+              done
+              if [ -z "$code" ]; then
+                echo "healthcheck_http: failed" >&2
                 exit 1
               fi
+              echo "healthcheck_http: $code"
             fi
