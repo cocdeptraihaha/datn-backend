@@ -58,12 +58,15 @@ class TenantProductController extends Controller
                 $query->latest();
             }
 
-            // Cache a plain array: the configured cache store refuses to
-            // unserialize PHP objects (config('cache.serializable_classes') is
-            // a 3-class allowlist that does not include Product/Resource).
-            // Resources are resolved INSIDE the closure for the same reason.
+            // Cache only pure JSON-compatible arrays. The configured cache
+            // store refuses to unserialize PHP objects
+            // (config('cache.serializable_classes') is a 3-class allowlist
+            // that does not include Product/Resource), and a top-level
+            // resolve() still leaves nested resources and timestamps as
+            // objects. normalizeProduct() JSON round-trips the resource so
+            // cold and warm responses are identical.
             return $query->paginate($request->input('per_page', 12))
-                ->through(fn (Product $product) => ProductResource::make($product)->resolve())
+                ->through(fn (Product $product) => $this->normalizeProduct($product))
                 ->toArray();
         });
 
@@ -78,7 +81,7 @@ class TenantProductController extends Controller
         $cacheKey = StorefrontCache::productKey($identifier);
 
         $product = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($identifier) {
-            return ProductResource::make(
+            return $this->normalizeProduct(
                 Product::query()
                     ->where('is_active', true)
                     ->where(function ($q) use ($identifier) {
@@ -97,9 +100,23 @@ class TenantProductController extends Controller
                         },
                     ])
                     ->firstOrFail()
-            )->resolve();
+            );
         });
 
         return ApiResponse::entity($product, null, ['tenant' => tenant('id')]);
+    }
+
+    /**
+     * Convert a product resource into a plain array with no objects left at
+     * any depth, so it can be safely serialized by the cache store.
+     */
+    private function normalizeProduct(Product $product): array
+    {
+        return json_decode(
+            json_encode(ProductResource::make($product)->resolve(), JSON_THROW_ON_ERROR),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
     }
 }

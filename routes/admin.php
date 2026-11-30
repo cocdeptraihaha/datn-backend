@@ -85,6 +85,7 @@ Route::middleware('tenant.permission:products.view')->group(function () {
 Route::middleware('tenant.permission:products.create')->post('/products', [TenantAdminProductController::class, 'store']);
 Route::post('/product-spec-templates', [ProductSpecTemplateController::class, 'store']);
 Route::middleware('tenant.permission:products.update')->group(function () {
+    Route::patch('/product-spec-templates/{template}', [ProductSpecTemplateController::class, 'update'])->whereNumber('template');
     Route::put('/products/{product}', [TenantAdminProductController::class, 'update']);
     Route::patch('/products/{product}', [TenantAdminProductController::class, 'update']);
     Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);

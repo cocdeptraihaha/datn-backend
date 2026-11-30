@@ -80,6 +80,49 @@ class ProductSpecTemplateController extends Controller
     }
 
     /**
+     * Cập nhật mẫu thông số sản phẩm.
+     */
+    public function update(Request $request, string $template): JsonResponse
+    {
+        $id = filter_var($template, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        abort_if($id === false, 404);
+
+        abort_unless(Schema::hasTable(self::TABLE), 503, 'Bảng mẫu thông số sản phẩm chưa được khởi tạo.');
+
+        $existing = ProductSpecTemplate::query()->find($id, ['id', 'name', 'fields']);
+
+        abort_if($existing === null, 404);
+
+        $validated = $this->validatedPayload($request);
+        $nameKey = Str::lower($validated['name']);
+
+        if (ProductSpecTemplate::query()->whereKeyNot($id)->where('name_key', $nameKey)->exists()) {
+            throw ValidationException::withMessages([
+                'name' => 'Tên mẫu này đã tồn tại.',
+            ]);
+        }
+
+        try {
+            $existing->fill([
+                'name' => $validated['name'],
+                'name_key' => $nameKey,
+                'fields' => $validated['fields'],
+            ])->save();
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages([
+                'name' => 'Tên mẫu này đã tồn tại.',
+            ]);
+        }
+
+        $updated = ProductSpecTemplate::query()->find($id, ['id', 'name', 'fields']);
+
+        abort_if($updated === null, 404);
+
+        return ApiResponse::item($this->payload($updated), 200);
+    }
+
+    /**
      * Xóa mẫu thông số sản phẩm.
      */
     public function destroy(string $template): Response
