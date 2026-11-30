@@ -255,7 +255,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->postJson($url, $body, $headers)->assertNotFound();
     }
 
-    public function test_sandbox_simulation_gate_blocks_disabled_production_and_allows_retry(): void
+    public function test_sandbox_simulation_gate_follows_the_config_flag_and_allows_retry(): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole();
         $connection = BankHubConnection::create([
@@ -289,10 +289,11 @@ class BankHubCheckoutTest extends TenantApiTestCase
 
         config(['services.sepay_bank_hub.simulation_enabled' => true]);
         $this->app['env'] = 'production';
-        $this->postJson($url, $body, $headers)->assertNotFound();
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), $headers)
+            ->assertOk()->assertJsonPath('data.can_simulate', true);
+        $this->postJson($url, $body, $headers)->assertStatus(502);
         $this->app['env'] = 'testing';
 
-        $this->postJson($url, $body, $headers)->assertStatus(502);
         $this->postJson($url, $body, $headers)
             ->assertStatus(202)->assertJsonPath('data.duplicate', false);
 

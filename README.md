@@ -170,7 +170,7 @@ Một số payload **giao thức** giữ phẳng (webhook, VNPay callback, 409 c
 Checkout mới nhận `cod` hoặc `banking` (SePay QR). Callback VNPay vẫn phục vụ đơn cũ; không tạo đơn VNPay mới.
 
 - Cấu hình sandbox: `SEPAY_BANK_HUB_ENABLED`, `SEPAY_CLIENT_ID`, `SEPAY_CLIENT_SECRET`, `SEPAY_BANK_HUB_IPN_KEY`.
-- `SEPAY_BANK_HUB_SIMULATION_ENABLED=false` mặc định. Chỉ đặt `true` ở `local`/`testing`/`staging` cùng cấu hình Bank Hub sandbox để bật `POST /api/checkout/sepay-bank-hub/simulate`. Route trả `202`; chỉ IPN provider mới đánh dấu đơn `paid`.
+- `SEPAY_BANK_HUB_SIMULATION_ENABLED=false` mặc định. Đặt `true` (bất kỳ môi trường, kèm cấu hình Bank Hub sandbox) để bật nút mô phỏng và `POST /api/checkout/sepay-bank-hub/simulate`. Route vẫn chỉ hoạt động với base URL sandbox và Bank Hub đang bật. Route trả `202`; chỉ IPN provider mới đánh dấu đơn `paid`.
 - `GET /api/checkout/sepay-bank-hub/status` trả thêm `can_simulate` khi đơn đang `pending`, phương thức `banking` và tài khoản nhận hiện tại còn khớp snapshot của đơn.
 - Test Bank Hub dùng `Http::fake`, không gọi provider thật.
 

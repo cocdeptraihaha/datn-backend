@@ -29,7 +29,6 @@ class BankHubService
     public function simulationEnabled(): bool
     {
         return config('services.sepay_bank_hub.simulation_enabled') === true
-            && app()->environment(['local', 'testing', 'staging'])
             && self::BASE_URL === 'https://bankhub-api-sandbox.sepay.vn/v1'
             && $this->enabled();
     }
