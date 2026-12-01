@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -25,6 +26,15 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'status',
             'features_override',
         ];
+    }
+
+    /**
+     * Chỉ các tenant đã được gán (đang hoạt động hoặc tạm ngưng).
+     * Tenant pool/provisioning chưa được gán nên bị loại theo status.
+     */
+    public function scopeAssigned(Builder $query): Builder
+    {
+        return $query->whereIn('status', ['active', 'suspended']);
     }
 
     public function userTenants(): HasMany

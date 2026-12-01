@@ -22,7 +22,7 @@ class SuperAdminTenantController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Tenant::with(['domains', 'users', 'activeSubscription.plan']);
+        $query = Tenant::assigned()->with(['domains', 'users', 'activeSubscription.plan']);
 
         if ($request->filled('search')) {
             $search = $request->input('search');

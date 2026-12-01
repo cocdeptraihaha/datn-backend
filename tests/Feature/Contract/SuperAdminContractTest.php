@@ -45,7 +45,12 @@ class SuperAdminContractTest extends TestCase
 
     public function test_tenants_index_is_paginated_and_keeps_the_tenant_shape(): void
     {
-        $this->makeTenant(['id' => 'shopone', 'status' => 'active']);
+        $this->makeTenant(['id' => 'shopone', 'status' => 'active', 'created_at' => now()->subMinute()]);
+        $this->makeTenant(['id' => 'poolclaimed', 'status' => 'active', 'created_at' => now()->subMinutes(2)]);
+        $this->makeTenant(['id' => 'shopsusp', 'status' => 'suspended', 'created_at' => now()->subMinutes(3)]);
+        // Fixture chưa được gán: không được xuất hiện trong danh sách/tổng số.
+        $this->makeTenant(['id' => 'poolwait', 'status' => 'pool', 'created_at' => now()->subMinutes(4)]);
+        $this->makeTenant(['id' => 'provwait', 'status' => 'provisioning', 'created_at' => now()->subMinutes(5)]);
 
         $response = $this->getJson($this->url('tenants'))->assertOk();
 
@@ -56,8 +61,12 @@ class SuperAdminContractTest extends TestCase
         foreach (['id', 'created_at', 'updated_at', 'data', 'status', 'features_override', 'domains', 'users', 'active_subscription'] as $key) {
             $this->assertArrayHasKey($key, $first, "tenant thiếu key [{$key}]");
         }
-        $response->assertJsonPath('meta.total', 1);
-        $response->assertJsonPath('data.0.id', 'shopone');
+        // Tổng số và danh sách chỉ tính tenant đã được gán.
+        $response->assertJsonPath('meta.total', 3);
+        $ids = collect($response->json('data'))->pluck('id')->all();
+        $this->assertSame(['shopone', 'poolclaimed', 'shopsusp'], $ids);
+        $this->assertNotContains('poolwait', $ids);
+        $this->assertNotContains('provwait', $ids);
     }
 
     public function test_tenant_show_puts_stats_in_meta(): void
@@ -180,6 +189,40 @@ class SuperAdminContractTest extends TestCase
 
     public function test_dashboard_is_a_single_data_object_with_named_groups(): void
     {
+        $base = now()->toImmutable();
+
+        $shopone = $this->makeTenant(['id' => 'shopone', 'status' => 'active']);
+        $poolclaimed = $this->makeTenant(['id' => 'poolclaimed', 'status' => 'active']);
+        $shopsusp = $this->makeTenant(['id' => 'shopsusp', 'status' => 'suspended']);
+        $this->makeTenant(['id' => 'poolwait', 'status' => 'pool']);
+        $this->makeTenant(['id' => 'provwait', 'status' => 'provisioning']);
+        // Tenant claim từ pool: created_at cũ nhưng domain gán gần đây,
+        // nên danh sách phải xếp theo mốc gán domain thay vì created_at của tenant.
+        $shopold = $this->makeTenant(['id' => 'shopold', 'status' => 'active']);
+
+        foreach ([
+            $shopone->getKey() => $base->subMinute(),
+            $poolclaimed->getKey() => $base->subMinutes(2),
+            $shopsusp->getKey() => $base->subMinutes(3),
+            $shopold->getKey() => $base->subMinutes(10),
+        ] as $id => $createdAt) {
+            Tenant::query()->whereKey($id)->toBase()->update(['created_at' => $createdAt]);
+        }
+
+        Event::fakeFor(function () use ($shopold, $base) {
+            $first = $shopold->domains()->create(['domain' => 'shopold-first.localhost']);
+            $first->newQuery()->whereKey($first->getKey())->toBase()->update([
+                'created_at' => $base->subSeconds(90),
+                'updated_at' => $base->subSeconds(90),
+            ]);
+            // Domain thứ hai mới hơn: mốc dùng phải là domain sớm nhất (90s), không phải 10s.
+            $latest = $shopold->domains()->create(['domain' => 'shopold-latest.localhost']);
+            $latest->newQuery()->whereKey($latest->getKey())->toBase()->update([
+                'created_at' => $base->subSeconds(10),
+                'updated_at' => $base->subSeconds(10),
+            ]);
+        });
+
         $response = $this->getJson($this->url('dashboard'))->assertOk();
 
         $this->assertEnvelope($response);
@@ -192,5 +235,15 @@ class SuperAdminContractTest extends TestCase
                 ],
             ],
         ]);
+
+        // Chỉ tenant đã được gán mới vào tổng số và danh sách gần đây.
+        $response->assertJsonPath('data.metrics.total_tenants', 4);
+        $response->assertJsonPath('data.metrics.active_tenants', 3);
+        $response->assertJsonPath('data.metrics.suspended_tenants', 1);
+
+        // shopold lên trước poolclaimed nhờ domain sớm nhất (90s); tenant không có
+        // domain vẫn hiện diện và giữ thứ tự theo created_at của tenant.
+        $recentIds = collect($response->json('data.recent_tenants'))->pluck('id')->all();
+        $this->assertSame(['shopone', 'shopold', 'poolclaimed', 'shopsusp'], $recentIds);
     }
 }

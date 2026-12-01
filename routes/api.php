@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\StaffInvitationAcceptanceController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
+use App\Http\Controllers\Api\SuperAdmin\SuperAdminSubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminTenantController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminUserController;
 use App\Http\Middleware\InitializeTenancyForAdmin;
@@ -71,6 +72,7 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     Route::get('/tenants/{id}', [SuperAdminTenantController::class, 'show']);
     Route::put('/tenants/{id}/status', [SuperAdminTenantController::class, 'updateStatus']);
     Route::post('/tenants/{id}/subscription', [SuperAdminTenantController::class, 'updateSubscription']);
+    Route::get('/subscriptions', [SuperAdminSubscriptionController::class, 'index']);
 
     // SaaS Plans
     Route::apiResource('plans', SuperAdminPlanController::class);

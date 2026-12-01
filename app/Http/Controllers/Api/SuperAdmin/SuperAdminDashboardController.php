@@ -17,20 +17,41 @@ class SuperAdminDashboardController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $totalTenants = Tenant::count();
+        $totalTenants = Tenant::assigned()->count();
         $activeTenants = Tenant::where('status', 'active')->count();
         $suspendedTenants = Tenant::where('status', 'suspended')->count();
         $totalUsers = User::count();
         $totalSuperAdmins = User::where('is_super_admin', true)->count();
         $totalPlans = Plan::count();
-        $activeSubscriptions = Subscription::where('status', 'active')->count();
 
-        $recentTenants = Tenant::with(['domains', 'users', 'activeSubscription.plan'])
-            ->latest('created_at')
+        $activeSubscriptionCounts = Subscription::query()
+            ->fromSub(
+                Subscription::query()
+                    ->selectRaw('max(id) as id')
+                    ->where('status', 'active')
+                    ->whereIn('tenant_id', Tenant::assigned()->select('id'))
+                    ->groupBy('tenant_id'),
+                'latest_active_subscriptions'
+            )
+            ->join('subscriptions', 'subscriptions.id', '=', 'latest_active_subscriptions.id')
+            ->selectRaw('subscriptions.plan_id, count(*) as aggregate')
+            ->groupBy('subscriptions.plan_id')
+            ->pluck('aggregate', 'plan_id');
+
+        $recentTenants = Tenant::assigned()->with(['domains', 'users', 'activeSubscription.plan'])
+            ->orderByRaw('coalesce((select min(domains.created_at) from domains where domains.tenant_id = tenants.id), tenants.created_at) desc')
+            ->orderByDesc('tenants.created_at')
+            ->orderBy('tenants.id')
             ->limit(5)
             ->get();
 
-        $planBreakdown = Plan::withCount('subscriptions')->get(['id', 'name', 'slug', 'price', 'subscriptions_count']);
+        $planBreakdown = Plan::query()->get(['id', 'name', 'slug', 'price']);
+
+        $planBreakdown->each(function (Plan $plan) use ($activeSubscriptionCounts) {
+            $plan->subscriptions_count = (int) $activeSubscriptionCounts->get($plan->id, 0);
+        });
+
+        $activeSubscriptions = (int) $planBreakdown->sum('subscriptions_count');
 
         // Dashboard là payload dựng tay, không phải một entity — dạng C.
         return ApiResponse::item([
