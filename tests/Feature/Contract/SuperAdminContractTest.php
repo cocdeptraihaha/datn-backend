@@ -3,8 +3,10 @@
 namespace Tests\Feature\Contract;
 
 use App\Models\Plan;
+use App\Models\PlatformInvoice;
 use App\Models\Tenant;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -226,7 +228,7 @@ class SuperAdminContractTest extends TestCase
         $response = $this->getJson($this->url('dashboard'))->assertOk();
 
         $this->assertEnvelope($response);
-        $this->assertJsonKeys($response, ['metrics', 'recent_tenants', 'plan_breakdown']);
+        $this->assertJsonKeys($response, ['metrics', 'recent_tenants', 'plan_breakdown', 'plan_fees']);
         $response->assertJsonStructure([
             'data' => [
                 'metrics' => [
@@ -245,5 +247,54 @@ class SuperAdminContractTest extends TestCase
         // domain vẫn hiện diện và giữ thứ tự theo created_at của tenant.
         $recentIds = collect($response->json('data.recent_tenants'))->pluck('id')->all();
         $this->assertSame(['shopone', 'shopold', 'poolclaimed', 'shopsusp'], $recentIds);
+    }
+
+    public function test_dashboard_plan_fees_returns_six_vietnam_months(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-05 17:00:00', 'UTC'), function (): void {
+            $tenant = $this->makeTenant();
+            $rows = [
+                ['JUN-OUT', 'paid', '2026-06-30 16:59:59', 999.00],
+                ['JUL', 'paid', '2026-06-30 17:00:00', 100.10],
+                ['AUG', 'paid', '2026-07-31 17:00:00', 200.20],
+                ['SEP-A', 'paid', '2026-09-15 03:00:00', 300.30],
+                ['SEP-B', 'paid', '2026-09-20 03:00:00', -100.10],
+                ['NOV-A', 'paid', '2026-11-30 16:59:59', 700.70],
+                ['NOV-B', 'paid', '2026-11-10 00:00:00', -50.25],
+                ['DEC-A', 'paid', '2026-12-01 00:00:00', 10.25],
+                ['DEC-B', 'paid', '2026-12-04 05:00:00', 5.50],
+                ['DEC-CUTOFF', 'paid', '2026-12-05 17:00:00', 4.25],
+                ['DEC-FUTURE', 'paid', '2026-12-05 17:00:01', 999.00],
+                ['PENDING', 'pending', '2026-10-10 00:00:00', 400.40],
+                ['FAILED', 'failed', '2026-10-11 00:00:00', 500.50],
+                ['NULL', 'paid', null, 600.60],
+                ['DELETED', 'paid', '2026-10-12 00:00:00', 800.80],
+            ];
+
+            foreach ($rows as [$suffix, $status, $paidAt, $amount]) {
+                $invoice = PlatformInvoice::create([
+                    'tenant_id' => $tenant->id,
+                    'invoice_number' => 'ADMIN012-'.$suffix,
+                    'status' => $status,
+                    'paid_at' => $paidAt,
+                    'amount' => $amount,
+                ]);
+
+                if ($suffix === 'DELETED') {
+                    $invoice->delete();
+                }
+            }
+
+            $months = $this->getJson($this->url('dashboard'))->assertOk()->json('data.plan_fees.months');
+            $this->assertSame(
+                ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'],
+                array_column($months, 'month')
+            );
+
+            $expected = [100.10, 200.20, 200.20, 0.0, 650.45, 20.0];
+            foreach ($expected as $index => $amount) {
+                $this->assertEqualsWithDelta($amount, $months[$index]['amount'], 0.0001);
+            }
+        });
     }
 }

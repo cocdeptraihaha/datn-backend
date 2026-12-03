@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Tenant\FulfillmentController;
 use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\LocationController;
+use App\Http\Controllers\Api\Tenant\OrderNotificationController;
 use App\Http\Controllers\Api\Tenant\ProductSpecTemplateController;
 use App\Http\Controllers\Api\Tenant\ReturnController;
 use App\Http\Controllers\Api\Tenant\SitePageAdminController;
@@ -107,6 +108,9 @@ Route::put('/reviews/{id}/status', [TenantAdminReviewController::class, 'updateS
 Route::middleware('tenant.permission:orders.view')->group(function () {
     Route::get('/orders', [TenantAdminOrderController::class, 'index']);
     Route::get('/orders/{id}', [TenantAdminOrderController::class, 'show']);
+    Route::get('/order-notifications', [OrderNotificationController::class, 'index']);
+    Route::get('/order-notifications/{id}', [OrderNotificationController::class, 'show'])->whereNumber('id');
+    Route::put('/order-notifications/{id}/read', [OrderNotificationController::class, 'read'])->whereNumber('id');
 });
 Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
 

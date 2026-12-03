@@ -8,6 +8,9 @@ use App\Models\Location;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\User;
+use App\Models\UserTenant;
+use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
@@ -46,6 +49,12 @@ class OrderContractTest extends TenantApiTestCase
         // Tiền là chuỗi decimal:2.
         $response->assertJsonPath('data.subtotal', '200000.00');
         $response->assertJsonPath('data.grand_total', '200000.00');
+
+        $this->getJson($this->adminUrl('admin/order-notifications'))
+            ->assertOk()
+            ->assertJsonPath('meta.unread_count', 1)
+            ->assertJsonPath('data.0.id', $response->json('data.id'))
+            ->assertJsonPath('data.0.customer_name', 'Khách');
     }
 
     public function test_empty_cart_keeps_its_422_message_body(): void
@@ -116,6 +125,57 @@ class OrderContractTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('data.order_number', 'ORD-ADM-3')
             ->assertJsonPath('data.uses_bank_hub', false);
+    }
+
+    public function test_order_notifications_paginate_and_keep_read_state_per_account(): void
+    {
+        [$tenant] = $this->actingAsTenantRole('owner');
+        $this->makeOrder('ORD-NOTICE-1');
+        $latest = $this->makeOrder('ORD-NOTICE-2');
+        $list = $this->adminUrl('admin/order-notifications');
+        $detail = $list.'/'.$latest->id;
+
+        $response = $this->getJson($list.'?per_page=1')->assertOk()
+            ->assertJsonPath('meta.unread_count', 2)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $latest->id)
+            ->assertJsonPath('data.0.read_at', null);
+        $this->assertJsonListKeys($response, ['id', 'order_number', 'customer_name', 'created_at', 'grand_total', 'read_at']);
+
+        $this->freezeTime(function () use ($detail): void {
+            $this->putJson($detail.'/read')->assertNoContent();
+        });
+        $firstRead = $this->getJson($detail)->assertOk()->json('data.read_at');
+        $this->assertIsString($firstRead);
+        $this->travel(1)->minute();
+        $this->putJson($detail.'/read')->assertNoContent();
+        $this->travelBack();
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.read_at', $firstRead);
+        $this->getJson($list.'?per_page=1&page=2')->assertOk()
+            ->assertJsonPath('meta.unread_count', 1)
+            ->assertJsonPath('data.0.order_number', 'ORD-NOTICE-1');
+
+        $staff = User::factory()->create();
+        UserTenant::create(['user_id' => $staff->id, 'tenant_id' => $tenant->id, 'role' => 'staff', 'permissions' => ['orders.view']]);
+        Sanctum::actingAs($staff);
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.read_at', null);
+        $this->getJson($list)->assertOk()->assertJsonPath('meta.unread_count', 2);
+        $this->putJson($list.'/999999/read')->assertNotFound();
+        $this->getJson($list.'?per_page=51')->assertUnprocessable()->assertJsonValidationErrors('per_page');
+    }
+
+    public function test_notification_routes_require_order_permission_and_tenant_membership(): void
+    {
+        [$tenant, $staff] = $this->actingAsTenantRole('staff');
+        $order = $this->makeOrder('ORD-NOTICE-PROTECTED');
+        UserTenant::query()->where('user_id', $staff->id)->where('tenant_id', $tenant->id)->update(['permissions' => '[]']);
+        $list = $this->adminUrl('admin/order-notifications');
+        $this->getJson($list)->assertForbidden();
+        $this->getJson($list.'/'.$order->id)->assertForbidden();
+        $this->putJson($list.'/'.$order->id.'/read')->assertForbidden();
+
+        $this->actingAsTenantRole('owner');
+        $this->withHeader('X-Tenant-Id', $tenant->id)->getJson($list)->assertForbidden();
     }
 
     public function test_admin_status_update_returns_the_order_in_data(): void

@@ -7,6 +7,7 @@ use App\Http\Resources\PlanResource;
 use App\Http\Resources\TenantResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
+use App\Models\PlatformInvoice;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
@@ -66,6 +67,42 @@ class SuperAdminDashboardController extends Controller
             ],
             'recent_tenants' => TenantResource::collection($recentTenants)->resolve(),
             'plan_breakdown' => PlanResource::collection($planBreakdown)->resolve(),
+            'plan_fees' => ['months' => $this->planFees()],
         ]);
+    }
+
+    private function planFees(): array
+    {
+        $now = now('Asia/Ho_Chi_Minh')->toImmutable();
+        $first = $now->startOfMonth()->subMonths(5);
+        $selects = $bindings = $labels = [];
+
+        foreach (range(0, 5) as $index) {
+            $month = $first->addMonths($index);
+            $labels[$index] = $month->format('Y-m');
+            $alias = 'plan_fee_sum_'.$index;
+            $selects[] = "SUM(CASE WHEN paid_at >= ? AND paid_at < ? THEN amount ELSE 0 END) AS {$alias}";
+            $bindings[] = $month->utc()->toDateTimeString();
+            $bindings[] = $month->addMonth()->utc()->toDateTimeString();
+        }
+
+        $row = PlatformInvoice::query()
+            ->where('status', 'paid')
+            ->whereNotNull('paid_at')
+            ->where('paid_at', '>=', $first->utc()->toDateTimeString())
+            ->where('paid_at', '<=', $now->utc()->toDateTimeString())
+            ->selectRaw(implode(', ', $selects), $bindings)
+            ->toBase()
+            ->first();
+
+        $months = [];
+        foreach ($labels as $index => $label) {
+            $months[] = [
+                'month' => $label,
+                'amount' => round((float) ($row?->{'plan_fee_sum_'.$index} ?? 0), 2),
+            ];
+        }
+
+        return $months;
     }
 }
