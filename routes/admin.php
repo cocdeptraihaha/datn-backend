@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\LocationController;
 use App\Http\Controllers\Api\Tenant\OrderNotificationController;
+use App\Http\Controllers\Api\Tenant\PaymentReconciliationController;
 use App\Http\Controllers\Api\Tenant\ProductSpecTemplateController;
 use App\Http\Controllers\Api\Tenant\ReturnController;
 use App\Http\Controllers\Api\Tenant\SitePageAdminController;
@@ -120,6 +121,11 @@ Route::post('/orders/{id}/cod/collection', [TenantAdminOrderController::class, '
     ->middleware('tenant.permission:orders.update_status');
 Route::post('/orders/{id}/cod/remittance', [TenantAdminOrderController::class, 'recordCodRemittance'])
     ->middleware('tenant.role:owner,admin');
+
+// Payment reconciliation exceptions are sensitive: only order viewers can list
+// them, and the resource never exposes a foreign account number or raw content.
+Route::get('/payment-reconciliations', [PaymentReconciliationController::class, 'index'])
+    ->middleware('tenant.permission:orders.view');
 
 Route::get('/media', [TenantMediaController::class, 'index'])->middleware('tenant.permission:media.view');
 Route::middleware('tenant.permission:media.upload')->group(function () {
