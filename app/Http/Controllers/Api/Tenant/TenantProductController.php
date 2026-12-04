@@ -7,6 +7,7 @@ use App\Http\Resources\ProductResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\InventoryService;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\Cache;
 
 class TenantProductController extends Controller
 {
+    public function __construct(private readonly InventoryService $inventory) {}
+
     public function index(Request $request): JsonResponse
     {
         $cacheKey = StorefrontCache::indexKey(md5(json_encode($request->all())));
@@ -66,9 +69,15 @@ class TenantProductController extends Controller
             // objects. normalizeProduct() JSON round-trips the resource so
             // cold and warm responses are identical.
             return $query->paginate($request->input('per_page', 12))
-                ->through(fn (Product $product) => $this->normalizeProduct($product))
+                ->through(fn (Product $product) => $this->normalizeProduct($product, withAvailability: false))
                 ->toArray();
         });
+
+        // Availability changes on every order, so it is never cached with the
+        // catalog; it is overlaid on each response from the authoritative levels.
+        foreach ($products['data'] as $index => $product) {
+            $products['data'][$index] = $this->withAvailability($product);
+        }
 
         return ApiResponse::paginatedArray($products, [
             'tenant' => tenant('id'),
@@ -103,6 +112,8 @@ class TenantProductController extends Controller
             );
         });
 
+        $product = $this->withAvailability($product);
+
         return ApiResponse::entity($product, null, ['tenant' => tenant('id')]);
     }
 
@@ -110,13 +121,42 @@ class TenantProductController extends Controller
      * Convert a product resource into a plain array with no objects left at
      * any depth, so it can be safely serialized by the cache store.
      */
-    private function normalizeProduct(Product $product): array
+    private function normalizeProduct(Product $product, bool $withAvailability = true): array
     {
-        return json_decode(
+        $payload = json_decode(
             json_encode(ProductResource::make($product)->resolve(), JSON_THROW_ON_ERROR),
             true,
             512,
             JSON_THROW_ON_ERROR
         );
+
+        return $withAvailability ? $this->withAvailability($payload) : $payload;
+    }
+
+    /**
+     * Overlay the authoritative available quantity onto a product payload.
+     *
+     * Storefront availability must be the same number the cart and merchant
+     * enforce (active inventory levels), not a second source of truth.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withAvailability(array $payload): array
+    {
+        $variantIds = array_map(fn (array $variant): int => (int) $variant['id'], $payload['variants'] ?? []);
+
+        if ($variantIds === []) {
+            return $payload;
+        }
+
+        $available = $this->inventory->availableForMany($variantIds);
+
+        foreach ($payload['variants'] as $index => $variant) {
+            $payload['variants'][$index]['stock_quantity'] = $available[$variant['id']] ?? 0;
+            $payload['variants'][$index]['available'] = $available[$variant['id']] ?? 0;
+        }
+
+        return $payload;
     }
 }

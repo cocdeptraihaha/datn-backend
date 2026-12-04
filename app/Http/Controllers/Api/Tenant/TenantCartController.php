@@ -10,6 +10,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\ProductVariant;
+use App\Services\InventoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -20,6 +21,8 @@ class TenantCartController extends Controller
         'items.variant.product.thumbnail.media',
         'items.variant.attributeValues.attribute',
     ];
+
+    public function __construct(private readonly InventoryService $inventory) {}
 
     private function getOrCreateCart(Request $request): Cart
     {
@@ -48,9 +51,11 @@ class TenantCartController extends Controller
         $validated = $request->validated();
 
         $variant = ProductVariant::findOrFail($validated['variant_id']);
-        if ($variant->stock_quantity < $validated['quantity']) {
+        $available = $this->inventory->availableFor((int) $variant->id);
+
+        if ($available < $validated['quantity']) {
             return response()->json([
-                'message' => 'Số lượng tồn kho không đủ (còn '.$variant->stock_quantity.' sản phẩm)',
+                'message' => 'Số lượng tồn kho không đủ (còn '.$available.' sản phẩm)',
             ], 422);
         }
 
@@ -63,9 +68,9 @@ class TenantCartController extends Controller
 
         $newQty = ($item->exists ? $item->quantity : 0) + $validated['quantity'];
 
-        if ($variant->stock_quantity < $newQty) {
+        if ($available < $newQty) {
             return response()->json([
-                'message' => 'Tổng số lượng vượt quá tồn kho (còn '.$variant->stock_quantity.' sản phẩm)',
+                'message' => 'Tổng số lượng vượt quá tồn kho (còn '.$available.' sản phẩm)',
             ], 422);
         }
 
@@ -89,9 +94,11 @@ class TenantCartController extends Controller
         $item = CartItem::where('cart_id', $cart->id)->where('id', $itemId)->firstOrFail();
 
         $variant = $item->variant;
-        if ($variant->stock_quantity < $validated['quantity']) {
+        $available = $this->inventory->availableFor((int) $variant->id);
+
+        if ($available < $validated['quantity']) {
             return response()->json([
-                'message' => 'Số lượng tồn kho không đủ (còn '.$variant->stock_quantity.' sản phẩm)',
+                'message' => 'Số lượng tồn kho không đủ (còn '.$available.' sản phẩm)',
             ], 422);
         }
 
