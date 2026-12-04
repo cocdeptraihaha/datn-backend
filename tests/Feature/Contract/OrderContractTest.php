@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Models\UserTenant;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
@@ -24,6 +25,10 @@ class OrderContractTest extends TenantApiTestCase
         'payment_method', 'subtotal', 'discount_total', 'shipping_total',
         'grand_total', 'shipping_address', 'notes', 'created_at', 'updated_at',
         'items',
+    ];
+
+    private const NOTIFICATION_KEYS = [
+        'id', 'order_number', 'customer_name', 'created_at', 'grand_total', 'read_at', 'is_unread',
     ];
 
     public function test_checkout_returns_the_order_in_data_and_the_payment_url_in_meta(): void
@@ -54,7 +59,8 @@ class OrderContractTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('meta.unread_count', 1)
             ->assertJsonPath('data.0.id', $response->json('data.id'))
-            ->assertJsonPath('data.0.customer_name', 'Khách');
+            ->assertJsonPath('data.0.customer_name', 'Khách')
+            ->assertJsonPath('data.0.is_unread', true);
     }
 
     public function test_empty_cart_keeps_its_422_message_body(): void
@@ -139,8 +145,9 @@ class OrderContractTest extends TenantApiTestCase
             ->assertJsonPath('meta.unread_count', 2)
             ->assertJsonPath('meta.total', 2)
             ->assertJsonPath('data.0.id', $latest->id)
-            ->assertJsonPath('data.0.read_at', null);
-        $this->assertJsonListKeys($response, ['id', 'order_number', 'customer_name', 'created_at', 'grand_total', 'read_at']);
+            ->assertJsonPath('data.0.read_at', null)
+            ->assertJsonPath('data.0.is_unread', true);
+        $this->assertJsonListKeys($response, self::NOTIFICATION_KEYS);
 
         $this->freezeTime(function () use ($detail): void {
             $this->putJson($detail.'/read')->assertNoContent();
@@ -158,7 +165,7 @@ class OrderContractTest extends TenantApiTestCase
         $staff = User::factory()->create();
         UserTenant::create(['user_id' => $staff->id, 'tenant_id' => $tenant->id, 'role' => 'staff', 'permissions' => ['orders.view']]);
         Sanctum::actingAs($staff);
-        $this->getJson($detail)->assertOk()->assertJsonPath('data.read_at', null);
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.read_at', null)->assertJsonPath('data.is_unread', true);
         $this->getJson($list)->assertOk()->assertJsonPath('meta.unread_count', 2);
         $this->putJson($list.'/999999/read')->assertNotFound();
         $this->getJson($list.'?per_page=51')->assertUnprocessable()->assertJsonValidationErrors('per_page');
@@ -176,6 +183,73 @@ class OrderContractTest extends TenantApiTestCase
 
         $this->actingAsTenantRole('owner');
         $this->withHeader('X-Tenant-Id', $tenant->id)->getJson($list)->assertForbidden();
+    }
+
+    public function test_notifications_retain_history_but_only_orders_after_cutoff_are_unread(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $history = $this->makeOrder('ORD-CUT-HISTORY');
+        $this->setNotificationCutoff((int) $history->id);
+        $current = $this->makeOrder('ORD-CUT-CURRENT');
+
+        $list = $this->adminUrl('admin/order-notifications');
+
+        $response = $this->getJson($list)->assertOk()
+            ->assertJsonPath('meta.unread_count', 1)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $current->id)
+            ->assertJsonPath('data.0.is_unread', true)
+            ->assertJsonPath('data.1.id', $history->id)
+            ->assertJsonPath('data.1.is_unread', false);
+
+        $this->getJson($list.'/'.$history->id)->assertOk()
+            ->assertJsonPath('data.is_unread', false)
+            ->assertJsonPath('data.read_at', null);
+
+        // Pre-cutoff reads are no-ops: no row is persisted and the order stays historical.
+        $this->putJson($list.'/'.$history->id.'/read')->assertNoContent();
+        $this->assertDatabaseMissing('order_notification_reads', [
+            'order_id' => $history->id,
+        ]);
+        $this->getJson($list)->assertOk()->assertJsonPath('meta.unread_count', 1);
+        $this->getJson($list.'/'.$history->id)->assertOk()->assertJsonPath('data.is_unread', false);
+
+        // Post-cutoff reads are idempotent and drop the unread count.
+        $this->putJson($list.'/'.$current->id.'/read')->assertNoContent();
+        $this->putJson($list.'/'.$current->id.'/read')->assertNoContent();
+        $this->assertSame(1, DB::table('order_notification_reads')->where('order_id', $current->id)->count());
+        $this->getJson($list)->assertOk()->assertJsonPath('meta.unread_count', 0);
+        $this->getJson($list.'/'.$current->id)->assertOk()->assertJsonPath('data.is_unread', false);
+    }
+
+    public function test_notification_unread_state_is_scoped_per_account_around_cutoff(): void
+    {
+        [$tenant] = $this->actingAsTenantRole('owner');
+        $history = $this->makeOrder('ORD-ISO-HISTORY');
+        $this->setNotificationCutoff((int) $history->id);
+        $current = $this->makeOrder('ORD-ISO-CURRENT');
+
+        $list = $this->adminUrl('admin/order-notifications');
+
+        $this->putJson($list.'/'.$current->id.'/read')->assertNoContent();
+        $this->getJson($list)->assertOk()
+            ->assertJsonPath('meta.unread_count', 0)
+            ->assertJsonPath('data.0.id', $current->id)
+            ->assertJsonPath('data.0.is_unread', false);
+
+        $staff = User::factory()->create();
+        UserTenant::create(['user_id' => $staff->id, 'tenant_id' => $tenant->id, 'role' => 'staff', 'permissions' => ['orders.view']]);
+        Sanctum::actingAs($staff);
+
+        $response = $this->getJson($list)->assertOk()
+            ->assertJsonPath('meta.unread_count', 1);
+        $byId = collect($response->json('data'))->keyBy('id');
+        $this->assertFalse($byId[$history->id]['is_unread']);
+        $this->assertTrue($byId[$current->id]['is_unread']);
+
+        $this->getJson($list.'/'.$current->id)->assertOk()->assertJsonPath('data.is_unread', true);
+        $this->putJson($list.'/'.$current->id.'/read')->assertNoContent();
+        $this->assertSame(2, DB::table('order_notification_reads')->where('order_id', $current->id)->count());
     }
 
     public function test_admin_status_update_returns_the_order_in_data(): void
@@ -241,6 +315,11 @@ class OrderContractTest extends TenantApiTestCase
 
         $this->assertArrayHasKey('success', $response->json());
         $this->assertArrayNotHasKey('data', $response->json());
+    }
+
+    private function setNotificationCutoff(int $cutoff): void
+    {
+        DB::table('order_notification_settings')->update(['cutoff_order_id' => $cutoff]);
     }
 
     private function makeVariant(int $stock): ProductVariant

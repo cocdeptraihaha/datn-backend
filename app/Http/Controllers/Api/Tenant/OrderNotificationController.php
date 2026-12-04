@@ -21,25 +21,38 @@ class OrderNotificationController extends Controller
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
         ]);
 
-        $query = $this->inboxQuery((int) $request->user()->getAuthIdentifier());
-        $unreadCount = (clone $query)->whereNull('reads.read_at')->count();
+        $cutoff = $this->cutoff();
+        $userId = (int) $request->user()->getAuthIdentifier();
+        $query = $this->inboxQuery($userId);
+
+        $unreadCount = (clone $query)
+            ->where('orders.id', '>', $cutoff)
+            ->whereNull('reads.read_at')
+            ->count();
+
         $notifications = $query->orderByDesc('orders.id')
             ->paginate((int) ($validated['per_page'] ?? 15))
-            ->through(fn (Order $order) => $this->notification($order));
+            ->through(fn (Order $order) => $this->notification($order, $cutoff));
 
         return ApiResponse::paginated($notifications, ['unread_count' => $unreadCount]);
     }
 
     public function show(Request $request, int $id): JsonResponse
     {
-        $order = $this->inboxQuery((int) $request->user()->getAuthIdentifier())->findOrFail($id);
+        $cutoff = $this->cutoff();
+        $userId = (int) $request->user()->getAuthIdentifier();
+        $order = $this->inboxQuery($userId)->findOrFail($id);
 
-        return ApiResponse::item($this->notification($order));
+        return ApiResponse::item($this->notification($order, $cutoff));
     }
 
     public function read(Request $request, int $id): Response
     {
         $order = Order::query()->findOrFail($id, ['id']);
+
+        if ((int) $order->id <= $this->cutoff()) {
+            return response()->noContent();
+        }
 
         DB::table('order_notification_reads')->insertOrIgnore([
             'order_id' => $order->id,
@@ -50,6 +63,11 @@ class OrderNotificationController extends Controller
         return response()->noContent();
     }
 
+    private function cutoff(): int
+    {
+        return (int) (DB::table('order_notification_settings')->value('cutoff_order_id') ?? 0);
+    }
+
     private function inboxQuery(int $userId): Builder
     {
         return Order::query()
@@ -58,7 +76,7 @@ class OrderNotificationController extends Controller
             ->select('orders.id', 'orders.order_number', 'orders.customer_name', 'orders.grand_total', 'orders.created_at', 'reads.read_at');
     }
 
-    private function notification(Order $order): array
+    private function notification(Order $order, int $cutoff): array
     {
         return [
             'id' => (int) $order->id,
@@ -67,6 +85,7 @@ class OrderNotificationController extends Controller
             'created_at' => $order->created_at?->toIso8601String(),
             'grand_total' => (string) $order->grand_total,
             'read_at' => $order->read_at,
+            'is_unread' => $order->read_at === null && (int) $order->id > $cutoff,
         ];
     }
 }
