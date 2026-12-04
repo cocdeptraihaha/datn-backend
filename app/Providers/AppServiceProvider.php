@@ -36,6 +36,16 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Quoting is a read-only repricing step that legitimately runs several
+        // times per order (initial quote, reprice, stale refresh). It gets its
+        // own bounded limiter, scoped per tenant + cart/IP, so browsing does not
+        // exhaust the stricter placement budget.
+        RateLimiter::for('checkout-quote', function (Request $request) {
+            $session = (string) ($request->input('session_id') ?? $request->header('X-Cart-Session') ?? '');
+
+            return Limit::perMinute(30)->by(hash('sha256', ($request->user()?->id ?: $request->ip()).'|'.$session));
+        });
+
         RateLimiter::for('bank-hub-simulate', function (Request $request) {
             $token = (string) $request->header('X-Payment-Token');
 

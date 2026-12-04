@@ -45,6 +45,7 @@ Route::middleware([
     });
 
     // Checkout & Order APIs
+    Route::post('/checkout/quote', [TenantCheckoutController::class, 'quote'])->middleware('throttle:checkout-quote');
     Route::middleware(['idempotency'])->group(function () {
         Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware('throttle:checkout');
     });

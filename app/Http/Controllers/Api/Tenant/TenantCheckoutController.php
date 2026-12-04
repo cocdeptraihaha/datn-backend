@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api\Tenant;
 
+use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\PlaceOrderRequest;
+use App\Http\Requests\Tenant\QuoteRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\OrderConfirmationMail;
@@ -12,6 +14,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Services\BankHubService;
+use App\Services\Checkout\QuoteService;
 use App\Services\VNPayService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +27,27 @@ use Illuminate\Validation\ValidationException;
 
 class TenantCheckoutController extends Controller
 {
+    public function __construct(
+        private readonly QuoteService $quotes,
+    ) {}
+
+    /**
+     * Authoritative, expiring pricing snapshot for the cart.
+     */
+    public function quote(QuoteRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $sessionId = (string) $validated['session_id'];
+
+        $cart = Cart::query()->where('session_id', $sessionId)->first();
+
+        if ($cart === null) {
+            throw ValidationException::withMessages(['session_id' => ['Giỏ hàng trống hoặc không tồn tại']]);
+        }
+
+        return $this->respondQuote(fn () => $this->quotes->compute($cart, $validated['coupon_code'] ?? null), $sessionId);
+    }
+
     public function placeOrder(PlaceOrderRequest $request, BankHubService $bankHub): JsonResponse
     {
         $validated = $request->validated();
@@ -198,6 +222,62 @@ class TenantCheckoutController extends Controller
             201,
             $headers,
         );
+    }
+
+    private function respondQuote(callable $compute, string $sessionId): JsonResponse
+    {
+        try {
+            $computed = $compute();
+            $persisted = $this->quotes->persist($computed, $sessionId);
+
+            return ApiResponse::entity(
+                $this->quotes->present($persisted['quote'], $persisted['token']),
+                'Đã tính giá đơn hàng.',
+                [],
+                200,
+                ['Cache-Control' => 'no-store'],
+            );
+        } catch (CheckoutException $exception) {
+            return $this->checkoutError($exception);
+        }
+    }
+
+    /**
+     * Map a failed checkout to its HTTP shape, preserving the legacy bodies that
+     * older clients and cached idempotency entries rely on.
+     */
+    private function checkoutError(CheckoutException $exception): JsonResponse
+    {
+        $context = $exception->context;
+        unset($context['reason']);
+
+        if ($exception->reason === 'cart_empty') {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Giỏ hàng trống hoặc không tồn tại',
+            ], 422));
+        }
+
+        // Banking availability keeps its historical `payment_method` validation
+        // error shape so existing clients and tests still match.
+        if ($exception->reason === 'payment_method_unavailable') {
+            throw ValidationException::withMessages([
+                'payment_method' => ['Cửa hàng chưa sẵn sàng nhận thanh toán qua SePay.'],
+            ]);
+        }
+
+        if ($exception->reason === 'quote_not_payable') {
+            throw ValidationException::withMessages([
+                'payment_method' => ['Tổng tiền đơn hàng phải là số nguyên VND hợp lệ để thanh toán qua SePay.'],
+            ]);
+        }
+
+        $message = $exception->getMessage();
+
+        throw new HttpResponseException(response()->json(array_merge([
+            'message' => $message,
+            'code' => $exception->reason,
+            'errors' => ['cart' => [$message]],
+        ], $context), $exception->status));
     }
 
     public function showOrder(string $orderNumber): JsonResponse
