@@ -2,18 +2,27 @@
 
 namespace App\Http\Controllers\Api\Tenant;
 
+use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Order;
-use App\Models\ProductVariant;
+use App\Models\UserTenant;
+use App\Services\InventoryService;
+use App\Services\Orders\OrderLifecycleService;
+use App\Services\Tenant\DashboardCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class TenantAdminOrderController extends Controller
 {
+    public function __construct(
+        private readonly OrderLifecycleService $lifecycle,
+        private readonly InventoryService $inventory,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $query = Order::with(['items', 'customer'])->withExists('bankHubPayment as uses_bank_hub');
@@ -70,32 +79,101 @@ class TenantAdminOrderController extends Controller
     {
         $validated = $request->validated();
 
-        $order = DB::transaction(function () use ($id, $validated) {
-            $order = Order::with('items')->lockForUpdate()->findOrFail($id);
-            $previousStatus = $order->status;
-            if (isset($validated['financial_status']) && $validated['financial_status'] !== $order->financial_status
-                && $order->payment_method === 'banking' && $order->bankHubPayment()->exists()) {
-                // Giữ nguyên 422 (cần $order đã lock nên không thể đưa lên FormRequest).
-                abort(422, 'Trạng thái thanh toán VietQR sandbox được xác nhận từ SePay.');
-            }
-            $order->fill($validated);
-            $order->save();
+        // The route only guards `orders.update_status`, but each axis has its own
+        // permission in the P0 matrix. Enforce it per changed axis here so a
+        // caller with only `orders.update_status` cannot silently move shipping
+        // (which reserved `fulfillments.update_status`).
+        $required = ['orders.update_status'];
 
-            // If order transitioned to cancelled, restore variant stock
-            if (isset($validated['status']) && $validated['status'] === 'cancelled' && $previousStatus !== 'cancelled') {
-                foreach ($order->items as $item) {
-                    if ($item->variant_id) {
-                        ProductVariant::where('id', $item->variant_id)->increment('stock_quantity', $item->quantity);
+        if (array_key_exists('fulfillment_status', $validated)) {
+            $required[] = 'fulfillments.update_status';
+        }
+
+        if (($denied = $this->missingPermissions($required)) !== null) {
+            return response()->json([
+                'message' => 'Forbidden: Insufficient permissions.',
+                'required_permissions' => $denied,
+            ], 403);
+        }
+
+        try {
+            $order = DB::transaction(function () use ($id, $validated) {
+                $order = Order::with('items')->lockForUpdate()->findOrFail($id);
+
+                if (isset($validated['financial_status']) && $validated['financial_status'] !== $order->financial_status) {
+                    // Bank-hub money is confirmed only by a verified IPN.
+                    if ($order->payment_method === 'banking' && $order->bankHubPayment()->exists()) {
+                        abort(422, 'Trạng thái thanh toán VietQR sandbox được xác nhận từ SePay.');
                     }
                 }
-            }
 
-            return $order;
-        });
+                // Validate every axis against the same pre-state, then check the
+                // combined result is legal (blocks cancelled+fulfilled in one PUT).
+                $this->lifecycle->assertTransitionSet($order, $validated);
+
+                $previousStatus = $order->status;
+                $previousFulfillment = $order->fulfillment_status;
+
+                $this->lifecycle->apply($order, $validated);
+
+                // Stock effects follow the transition, using the same inventory
+                // truth as checkout, and only for the branch that just happened.
+                if (($validated['status'] ?? null) === 'cancelled' && $previousStatus !== 'cancelled') {
+                    // Only orders that never had reservations may use the legacy
+                    // restore; a dispatched order already consumed physical stock.
+                    if (! $this->inventory->hasReservationHistory($order)) {
+                        $this->inventory->restoreLegacyStock($order);
+                    } else {
+                        $this->inventory->releaseForOrder($order);
+                    }
+                }
+
+                if (($validated['fulfillment_status'] ?? null) === 'fulfilled'
+                    && $previousFulfillment === 'unfulfilled') {
+                    $this->inventory->dispatchForOrder($order);
+                }
+
+                DashboardCache::forgetAfterCommit();
+
+                return $order;
+            });
+        } catch (CheckoutException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'code' => $exception->reason,
+            ], $exception->status);
+        }
 
         return ApiResponse::entity(
             OrderResource::make($order->fresh(['items', 'customer'])),
             'Cập nhật trạng thái đơn hàng thành công.',
         );
+    }
+
+    /**
+     * Permissions the current membership lacks, or null when all are granted.
+     *
+     * Mirrors CheckTenantPermission: a wildcard grant satisfies everything.
+     *
+     * @param  array<int, string>  $permissions
+     * @return array<int, string>|null
+     */
+    private function missingPermissions(array $permissions): ?array
+    {
+        $membership = request()->attributes->get('tenant_membership');
+
+        if (! $membership instanceof UserTenant) {
+            return $permissions;
+        }
+
+        $granted = $membership->effectivePermissions();
+
+        if (in_array('*', $granted, true)) {
+            return null;
+        }
+
+        $missing = array_values(array_diff($permissions, $granted));
+
+        return $missing === [] ? null : $missing;
     }
 }
