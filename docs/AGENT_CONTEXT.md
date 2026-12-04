@@ -2,9 +2,17 @@
 
 Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án nằm ở `../context.md`; hướng dẫn vận hành nằm ở `../README.md`.
 
+## P0–P2 ngày 2026-12-04 — Báo giá, tồn kho và đối soát
+
+- Laravel phát báo giá qua `POST /api/checkout/quote`, ràng buộc theo tenant và phiên giỏ. Checkout lưu giá đã chốt, dùng khóa chống lặp, phát hiện báo giá cũ để khách xác nhận lại. Tiền VND và phân bổ giảm giá lấy kết quả từ backend.
+- Tồn khả dụng dùng chung cho checkout và vận hành kho. Giữ, xuất và hoàn tồn theo từng đơn. Quyền chuyển trạng thái kiểm tra theo membership của shop và loại thao tác.
+- COD lưu hai sự kiện có chứng từ, khách trả tiền và shop thực nhận. Bank Hub IPN xác minh giao dịch, ghi ngoại lệ để Merchant đối soát. Dashboard dùng mốc bàn giao cho doanh thu tiền hàng, mốc thực nhận cho dòng tiền, tách COD chờ chuyển và sandbox.
+- **Kiểm chứng cục bộ.** Pint và **375 test, 2.281 assertion** đạt. PostgreSQL hai schema cô lập đã qua ca tranh SKU cuối, lượt voucher cuối, luồng COD và IPN giả lập. Migration nghiệp vụ mới nằm trong `database/migrations/tenant/`.
+- **Bàn giao.** Các thay đổi đang ở workspace cục bộ. Chưa áp dụng migration trên dữ liệu thật. Hồ sơ thuế chưa cấu hình. Triển khai thật và nghiệp vụ P3–P4 cần phạm vi riêng. Khi mở cùng workspace DATN, xem `DATN/docs/requirements/ke-hoach-nghiep-vu-p0-p2.md` để đối chiếu quy tắc và bằng chứng.
+
 ## NHẬT KÝ PHIÊN 2026-11-18
 
-> Đọc mục này trước. Đây là trạng thái mới nhất; các mục 1–8 bên dưới là bản giao cũ và có chỗ đã lỗi thời.
+> Mục này lưu bàn giao ngày 18/11/2026. Đọc mục P0–P2 phía trên để biết kết quả nghiệp vụ ngày 04/12/2026.
 
 ### Đang ở bước nào
 
