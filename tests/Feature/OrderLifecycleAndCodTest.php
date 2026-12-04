@@ -7,6 +7,8 @@ use App\Models\Order;
 use App\Models\PaymentEvent;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TenantApiTestCase;
 
 /**
@@ -169,6 +171,67 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), [
             'amount_dong' => 150000,
         ])->assertOk()->assertJsonPath('data.financial_status', 'paid');
+    }
+
+    public function test_dashboard_separates_real_receipt_from_sandbox_and_reports_pending_cod(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $now = now();
+
+        $remitted = $this->makeOrder('ORD-DASH-COD', paymentMethod: 'cod', grandTotal: '100000.00');
+        $remitted->update([
+            'cod_collected_at' => $now,
+            'cod_collected_dong' => 100000,
+            'cod_remitted_at' => $now,
+            'cod_remitted_dong' => 100000,
+            'financial_status' => 'paid',
+        ]);
+
+        $pending = $this->makeOrder('ORD-DASH-PEND', paymentMethod: 'cod', grandTotal: '250000.00');
+        $pending->update(['cod_collected_at' => $now, 'cod_collected_dong' => 250000]);
+
+        // A simulated Bank Hub IPN must not count as real money.
+        PaymentEvent::create([
+            'order_id' => $remitted->id,
+            'event_type' => PaymentEvent::BANK_IPN_MATCHED,
+            'actor_type' => 'system',
+            'amount_dong' => 500000,
+            'is_sandbox' => true,
+            'evidence_type' => 'bank_ipn',
+            'evidence_reference' => 'SIM-1',
+            'occurred_at' => $now,
+        ]);
+
+        $measures = $this->getJson($this->adminUrl('admin/dashboard'))->assertOk()->json('measures');
+
+        $this->assertSame(100000, $measures['cod_remitted_dong']);
+        $this->assertSame(0, $measures['bank_received_dong']);
+        $this->assertSame(500000, $measures['sandbox_received_dong']);
+        $this->assertSame(100000, $measures['real_receipt_dong']);
+        $this->assertSame(250000, $measures['cod_pending_remittance_dong']);
+        $this->assertTrue($measures['sandbox_excluded_from_real']);
+    }
+
+    public function test_dashboard_invalidates_its_cache_after_a_cod_collection(): void
+    {
+        // Uses the database cache (the real default), not just the array driver.
+        config(['cache.default' => 'database']);
+        Schema::hasTable('cache')
+            || $this->artisan('cache:table');
+        $this->artisan('migrate');
+
+        [$tenant] = $this->actingAsTenantRole('owner');
+        $order = $this->makeOrder('ORD-DASH-CACHE', paymentMethod: 'cod', grandTotal: '199000.00');
+
+        DB::table('cache')->delete();
+
+        $before = $this->getJson($this->adminUrl('admin/dashboard'))->assertOk()->json('measures');
+        $this->assertSame(0, $before['cod_pending_remittance_dong']);
+
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [])->assertOk();
+
+        $after = $this->getJson($this->adminUrl('admin/dashboard'))->assertOk()->json('measures');
+        $this->assertSame(199000, $after['cod_pending_remittance_dong']);
     }
 
     private function makeOrder(

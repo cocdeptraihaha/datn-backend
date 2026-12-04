@@ -7,6 +7,9 @@ use App\Models\Customer;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PaymentEvent;
+use App\Models\PaymentReconciliation;
+use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -22,12 +25,97 @@ class DashboardController extends Controller
         // ponytail: 1-hour cache. Add per-user/force-refresh parameter when needed.
         // v3: thêm customer_trend/status_counts/recent_orders — bump để không
         // trả payload cache cũ thiếu field.
-        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v3";
+        // v4: thêm `measures` (đơn đã chốt, doanh thu bàn giao, tiền thực thu,
+        // COD chờ remittance, sandbox) — bump để không trả payload cache cũ.
+        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v4";
 
         $data = Cache::remember($cacheKey, 3600, function () {
             $now = Carbon::now();
             $thirtyDaysAgo = $now->copy()->subDays(30);
             $sixtyDaysAgo = $now->copy()->subDays(60);
+
+            // Authoritative, reproducible measures from order lifecycle events.
+            // "Booked" = confirmed in the window and not cancelled now.
+            $bookedOrders = Order::whereNotNull('confirmed_at')
+                ->where('confirmed_at', '>=', $thirtyDaysAgo)
+                ->where('status', '!=', 'cancelled')
+                ->count();
+
+            // "Goods revenue" follows the documented hand-over rule: an order
+            // counts once the goods were handed over, valued at goods value
+            // (subtotal minus discounts), excluding shipping. `delivered_at` is
+            // stamped once at hand-over, so a later COD remittance cannot move
+            // revenue to another period.
+            $handedOver = fn () => Order::query()
+                ->where('status', '!=', 'cancelled')
+                ->whereNotNull('delivered_at')
+                ->where('delivered_at', '>=', $thirtyDaysAgo);
+
+            $goodsRevenueDong = (int) $handedOver()
+                ->get(['subtotal', 'discount_total'])
+                ->sum(function (Order $order): int {
+                    $goods = Money::toCents((string) $order->subtotal) - Money::toCents((string) $order->discount_total);
+
+                    return Money::centsToDong(max(0, $goods));
+                });
+
+            // Orders handed over but without a hand-over timestamp are measured
+            // incompletely; they are reported separately, never invented.
+            $undatedDeliveredOrders = Order::query()
+                ->where('status', '!=', 'cancelled')
+                ->whereNull('delivered_at')
+                ->where('fulfillment_status', 'delivered')
+                ->count();
+
+            // "Real receipt" is money actually received, never the order total,
+            // and never sandbox. COD remittance comes from the order evidence;
+            // bank receipt comes from matched IPN events.
+            $codRemittedDong = (int) Order::query()
+                ->whereNotNull('cod_remitted_at')
+                ->where('cod_remitted_at', '>=', $thirtyDaysAgo)
+                ->get(['cod_remitted_dong'])
+                ->sum(fn (Order $order): int => (int) $order->cod_remitted_dong);
+
+            $bankReceivedDong = (int) PaymentEvent::query()
+                ->where('event_type', PaymentEvent::BANK_IPN_MATCHED)
+                ->where('occurred_at', '>=', $thirtyDaysAgo)
+                ->where('is_sandbox', false)
+                ->get(['amount_dong'])
+                ->sum(fn (PaymentEvent $event): int => (int) $event->amount_dong);
+
+            // Simulated Bank Hub sandbox receipts are shown separately, never
+            // counted as real money.
+            $sandboxReceivedDong = (int) PaymentEvent::query()
+                ->where('event_type', PaymentEvent::BANK_IPN_MATCHED)
+                ->where('occurred_at', '>=', $thirtyDaysAgo)
+                ->where('is_sandbox', true)
+                ->get(['amount_dong'])
+                ->sum(fn (PaymentEvent $event): int => (int) $event->amount_dong);
+
+            // COD collected from the customer but not yet remitted to the shop.
+            $codPendingRemittanceDong = (int) Order::query()
+                ->where('payment_method', 'cod')
+                ->whereNotNull('cod_collected_at')
+                ->whereNull('cod_remitted_at')
+                ->get(['cod_collected_dong'])
+                ->sum(fn (Order $order): int => (int) $order->cod_collected_dong);
+
+            // Orders from before lifecycle timestamps existed cannot be measured
+            // by the rules above; count them so the UI can label history honestly.
+            $legacyUnmeasuredOrders = Order::query()
+                ->whereNull('confirmed_at')
+                ->where('created_at', '<', $thirtyDaysAgo->copy()->subMonths(6))
+                ->count();
+
+            $sandboxOrders = Order::query()
+                ->where('payment_method', 'banking')
+                ->whereHas('bankHubPayment')
+                ->where('created_at', '>=', $thirtyDaysAgo)
+                ->count();
+
+            $openReconciliations = PaymentReconciliation::query()
+                ->where('status', PaymentReconciliation::OPEN)
+                ->count();
 
             // Current KPIs
             $currentOrders = Order::where('created_at', '>=', $thirtyDaysAgo)->count();
@@ -160,6 +248,25 @@ class DashboardController extends Controller
                 'status_counts' => $statusCounts,
                 'recent_orders' => $recentOrders,
                 'top_products' => $topProducts,
+                // Authoritative measures (whole đồng) that the UI must label
+                // exactly: booked != goods handed over != money received.
+                'measures' => [
+                    'window_days' => 30,
+                    'booked_orders' => $bookedOrders,
+                    'goods_revenue_dong' => $goodsRevenueDong,
+                    'handover_rule' => 'goods value (subtotal minus discounts, excluding shipping) counted when delivered_at is stamped; cancelled excluded',
+                    'real_receipt_dong' => $codRemittedDong + $bankReceivedDong,
+                    'cod_remitted_dong' => $codRemittedDong,
+                    'bank_received_dong' => $bankReceivedDong,
+                    'sandbox_received_dong' => $sandboxReceivedDong,
+                    'sandbox_excluded_from_real' => true,
+                    'cod_pending_remittance_dong' => $codPendingRemittanceDong,
+                    'sandbox_orders' => $sandboxOrders,
+                    'open_reconciliations' => $openReconciliations,
+                    'legacy_unmeasured_orders' => $legacyUnmeasuredOrders,
+                    'undated_delivered_orders' => $undatedDeliveredOrders,
+                    'tax_status' => 'unconfigured',
+                ],
             ];
         });
 

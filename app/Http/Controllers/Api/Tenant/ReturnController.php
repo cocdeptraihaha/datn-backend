@@ -8,6 +8,7 @@ use App\Http\Resources\OrderReturnResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\OrderReturn;
 use App\Services\ReturnService;
+use App\Services\Tenant\DashboardCache;
 use Exception;
 use Illuminate\Http\JsonResponse;
 
@@ -30,6 +31,8 @@ class ReturnController extends Controller
                 $request->validated('image_media_ids') ?? []
             );
 
+            DashboardCache::forget();
+
             return ApiResponse::entity(
                 OrderReturnResource::make($orderReturn),
                 'Return processed successfully',
@@ -46,6 +49,8 @@ class ReturnController extends Controller
     {
         try {
             $orderReturn = $this->returnService->restockReturn((int) $returnId);
+
+            DashboardCache::forget();
 
             return ApiResponse::entity(OrderReturnResource::make($orderReturn), 'Return restocked successfully');
         } catch (Exception $e) {
