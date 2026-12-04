@@ -19,12 +19,16 @@ class OrderItem extends Model
         'price',
         'quantity',
         'total',
+        'discount_dong',
+        'line_net_dong',
         'options_snapshot',
     ];
 
     protected $casts = [
         'price' => 'decimal:2',
         'total' => 'decimal:2',
+        'discount_dong' => 'integer',
+        'line_net_dong' => 'integer',
         'options_snapshot' => 'array',
     ];
 

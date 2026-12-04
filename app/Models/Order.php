@@ -33,6 +33,12 @@ class Order extends Model
         'completed_at',
         'cancelled_at',
         'delivered_at',
+        'checkout_quote_id',
+        'shipping_policy',
+        'tax_profile',
+        'discount_snapshot',
+        'pricing_snapshot',
+        'idempotency_key_hash',
     ];
 
     protected $casts = [
@@ -41,6 +47,10 @@ class Order extends Model
         'discount_total' => 'decimal:2',
         'shipping_total' => 'decimal:2',
         'grand_total' => 'decimal:2',
+        'shipping_policy' => 'array',
+        'tax_profile' => 'array',
+        'discount_snapshot' => 'array',
+        'pricing_snapshot' => 'array',
         'confirmed_at' => 'datetime',
         'completed_at' => 'datetime',
         'cancelled_at' => 'datetime',
@@ -65,6 +75,11 @@ class Order extends Model
     public function returns(): HasMany
     {
         return $this->hasMany(OrderReturn::class);
+    }
+
+    public function redemptions(): HasMany
+    {
+        return $this->hasMany(DiscountRedemption::class);
     }
 
     /**

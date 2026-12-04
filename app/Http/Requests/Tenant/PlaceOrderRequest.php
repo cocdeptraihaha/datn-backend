@@ -28,6 +28,8 @@ class PlaceOrderRequest extends FormRequest
             'payment_method' => 'required|string|in:cod,banking',
             'bank_code' => 'nullable|string',
             'notes' => 'nullable|string',
+            'coupon_code' => 'nullable|string|max:64',
+            'quote_token' => 'nullable|string|max:128',
         ];
     }
 }

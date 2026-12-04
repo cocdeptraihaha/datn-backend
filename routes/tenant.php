@@ -45,10 +45,12 @@ Route::middleware([
     });
 
     // Checkout & Order APIs
+    // Checkout carries its own durable submission identity (checkout_submissions),
+    // so it is deliberately NOT wrapped by the HTTP response-cache middleware:
+    // that cache is keyed separately and would replay a success over a different
+    // payload. Placement keeps the strict throttle.
     Route::post('/checkout/quote', [TenantCheckoutController::class, 'quote'])->middleware('throttle:checkout-quote');
-    Route::middleware(['idempotency'])->group(function () {
-        Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware('throttle:checkout');
-    });
+    Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware('throttle:checkout');
     Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
     Route::get('/checkout/sepay-bank-hub', [BankHubCheckoutController::class, 'availability']);
     Route::get('/checkout/sepay-bank-hub/status', [BankHubCheckoutController::class, 'status']);

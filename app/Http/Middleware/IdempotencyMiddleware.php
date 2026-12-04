@@ -43,7 +43,14 @@ class IdempotencyMiddleware
         $sessionScope = $sessionId === null
             ? 'no-session'
             : hash('sha256', (string) $sessionId);
-        $cacheKey = 'idempotency:v'.self::CACHE_VERSION.':'.tenant('id').':'.$actorId.':'.$sessionScope.':'.$idempotencyKey;
+
+        // Bind the cache key to the exact payload. Reusing a key with different
+        // buyer details, or re-confirming a repriced quote (new token), is a
+        // different submission and must reach the controller instead of being
+        // short-circuited by a cached earlier body.
+        $payloadScope = hash('sha256', (string) json_encode($request->all()));
+
+        $cacheKey = 'idempotency:v'.self::CACHE_VERSION.':'.tenant('id').':'.$actorId.':'.$sessionScope.':'.$idempotencyKey.':'.$payloadScope;
 
         if (Cache::has($cacheKey)) {
             $cachedResponse = Cache::get($cacheKey);

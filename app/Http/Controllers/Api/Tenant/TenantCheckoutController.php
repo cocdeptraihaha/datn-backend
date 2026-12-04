@@ -10,25 +10,25 @@ use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
-use App\Models\Customer;
 use App\Models\Order;
-use App\Models\ProductVariant;
-use App\Services\BankHubService;
+use App\Services\Checkout\CheckoutSubmissionService;
+use App\Services\Checkout\OrderPlacementService;
 use App\Services\Checkout\QuoteService;
+use App\Services\Tenant\DashboardCache;
 use App\Services\VNPayService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class TenantCheckoutController extends Controller
 {
     public function __construct(
         private readonly QuoteService $quotes,
+        private readonly OrderPlacementService $placement,
+        private readonly CheckoutSubmissionService $submissions,
     ) {}
 
     /**
@@ -48,180 +48,124 @@ class TenantCheckoutController extends Controller
         return $this->respondQuote(fn () => $this->quotes->compute($cart, $validated['coupon_code'] ?? null), $sessionId);
     }
 
-    public function placeOrder(PlaceOrderRequest $request, BankHubService $bankHub): JsonResponse
+    /**
+     * Place an order from the cart, optionally confirming a previously quoted snapshot.
+     */
+    public function placeOrder(PlaceOrderRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $paymentMethod = $validated['payment_method'];
+        $sessionId = (string) $validated['session_id'];
+        $idempotencyKey = (string) ($request->header('Idempotency-Key') ?? '');
 
-        $connection = null;
-        if ($paymentMethod === 'banking') {
-            $connection = $bankHub->checkoutConnection();
-            if (! $connection) {
-                throw ValidationException::withMessages([
-                    'payment_method' => ['Cửa hàng chưa sẵn sàng nhận thanh toán qua SePay.'],
-                ]);
-            }
-        }
+        $actorId = $request->user()?->getAuthIdentifier();
 
-        $result = DB::transaction(function () use ($validated, $paymentMethod, $connection) {
-            $cart = Cart::where('session_id', $validated['session_id'])->lockForUpdate()->first();
-            $cart?->load('items.variant.product');
-            if (! $cart || $cart->items->isEmpty()) {
-                // Giữ nguyên 422 tự dựng của bản gốc.
-                throw new HttpResponseException(response()->json([
-                    'message' => 'Giỏ hàng trống hoặc không tồn tại',
-                ], 422));
-            }
-
-            // 1. Find or create customer
-            $customer = Customer::firstOrCreate(
-                ['phone' => $validated['customer_phone']],
-                [
-                    'name' => $validated['customer_name'],
-                    'email' => $validated['customer_email'] ?? null,
-                    'default_address' => $validated['shipping_address'],
-                ]
+        try {
+            $scopeHash = $this->submissions->scopeHash(
+                (string) tenant('id'),
+                is_numeric($actorId) ? (int) $actorId : null,
+                $sessionId,
+                $idempotencyKey === '' ? null : $idempotencyKey,
             );
+            $requestHash = $this->submissions->requestHash($validated);
+        } catch (CheckoutException $exception) {
+            // No key supplied: legacy clients keep working without replay safety.
+            return $this->placeWithoutSubmission($validated, $sessionId);
+        }
 
-            // 2. Validate & deduct stock
-            $subtotal = 0;
-            $orderItemsData = [];
+        $begin = $this->submissions->begin($scopeHash, $requestHash, null);
 
-            foreach ($cart->items as $item) {
-                /** @var ProductVariant $variant */
-                // Lock variant row for update to prevent race conditions
-                $variant = ProductVariant::where('id', $item->variant_id)->lockForUpdate()->first();
+        if ($begin['conflict']) {
+            return response()->json([
+                'message' => 'Khóa chống lặp đã được dùng cho một đơn khác. Vui lòng đặt lại đơn mới.',
+                'code' => 'idempotency_key_conflict',
+            ], 409);
+        }
 
-                if (! $variant || ! $variant->is_active) {
-                    $message = "Sản phẩm {$item->variant->product->name} không còn kinh doanh.";
-                    // 422 với `errors.cart[]` — giữ nguyên shape tự dựng (middleware
-                    // idempotency cache body này).
-                    throw new HttpResponseException(response()->json([
-                        'message' => $message,
-                        'errors' => ['cart' => [$message]],
-                    ], 422));
-                }
+        // A retry that arrives while the first attempt is still in flight (no
+        // order yet) must not become a second order. A freshly created
+        // submission is marked `created`, so this only fires for a real retry.
+        if (! $begin['created'] && $begin['replay_order_id'] === null) {
+            return response()->json([
+                'message' => 'Đơn hàng đang được xử lý. Vui lòng thử lại sau giây lát.',
+                'code' => 'submission_in_progress',
+            ], 409);
+        }
 
-                if ($variant->stock_quantity < $item->quantity) {
-                    $message = "Sản phẩm {$item->variant->product->name} ({$variant->sku}) không đủ tồn kho (còn {$variant->stock_quantity}).";
-                    throw new HttpResponseException(response()->json([
-                        'message' => $message,
-                        'errors' => ['cart' => [$message]],
-                    ], 422));
-                }
+        if ($begin['replay_order_id'] !== null) {
+            $order = $this->placement->replay((int) $begin['replay_order_id']);
 
-                $variant->decrement('stock_quantity', $item->quantity);
+            if ($order !== null) {
+                // Replay returns the same order and re-derives the same QR token
+                // (the raw token is never stored), but must not resend the email.
+                $paymentToken = $order->bankHubPayment?->deriveRawToken();
 
-                $itemPrice = (float) $variant->price;
-                $lineTotal = $itemPrice * $item->quantity;
-                $subtotal += $lineTotal;
-
-                $orderItemsData[] = [
-                    'variant_id' => $variant->id,
-                    'product_name' => $item->variant->product->name,
-                    'variant_title' => $variant->sku,
-                    'sku' => $variant->sku,
-                    'price' => $itemPrice,
-                    'quantity' => $item->quantity,
-                    'total' => $lineTotal,
-                    'options_snapshot' => $variant->options_summary,
-                ];
-            }
-
-            // 3. Create Order
-            $orderNumber = 'ORD-'.strtoupper(Str::random(4)).'-'.date('YmdHis');
-            $shippingTotal = 0; // Free shipping or flat
-            $grandTotal = $subtotal + $shippingTotal;
-
-            $order = Order::create([
-                'order_number' => $orderNumber,
-                'customer_id' => $customer->id,
-                'customer_name' => $validated['customer_name'],
-                'customer_phone' => $validated['customer_phone'],
-                'customer_email' => $validated['customer_email'] ?? null,
-                'status' => 'open',
-                'financial_status' => 'pending',
-                'fulfillment_status' => 'unfulfilled',
-                'payment_method' => $validated['payment_method'],
-                'subtotal' => $subtotal,
-                'discount_total' => 0,
-                'shipping_total' => $shippingTotal,
-                'grand_total' => $grandTotal,
-                'shipping_address' => $validated['shipping_address'],
-                'notes' => $validated['notes'] ?? null,
-            ]);
-
-            foreach ($orderItemsData as $itemData) {
-                $order->items()->create($itemData);
-            }
-
-            // 4. Clear Cart
-            $cart->items()->delete();
-            $cart->delete();
-
-            $order->load('items');
-
-            $bankHubPaymentToken = null;
-
-            if ($paymentMethod === 'banking') {
-                $amountVnd = (int) round((float) $grandTotal);
-                if ($grandTotal <= 0
-                    || abs((float) $grandTotal - $amountVnd) > 0.00001
-                    || $amountVnd > 999999999999) {
-                    throw ValidationException::withMessages([
-                        'payment_method' => ['Tổng tiền đơn hàng phải là số nguyên VND hợp lệ để thanh toán qua SePay.'],
-                    ]);
-                }
-
-                $token = bin2hex(random_bytes(32));
-
-                $order->bankHubPayment()->create([
-                    'token_hash' => hash('sha256', $token),
-                    'transfer_code' => 'BH'.$connection->id.'X'.strtoupper(bin2hex(random_bytes(8))),
-                    'amount_vnd' => $amountVnd,
-                    'account_xid' => $connection->account_xid,
-                    'bank_bin' => $connection->bank_bin,
-                    'bank_name' => $connection->bank_name,
-                    'account_number' => $connection->account_number,
-                    'account_holder' => $connection->account_holder,
-                ]);
-
-                $bankHubPaymentToken = $token;
-            }
-
-            return [
-                'order' => $order,
-                'payment_url' => null,
-                'bank_hub_payment_token' => $bankHubPaymentToken,
-            ];
-        });
-
-        if ($result['order']->customer_email) {
-            try {
-                Mail::to($result['order']->customer_email)
-                    ->queue(new OrderConfirmationMail($result['order']));
-            } catch (\Throwable $e) {
-                Log::warning('Order confirmation mail failed to queue', [
-                    'order' => $result['order']->order_number,
-                    'error' => $e->getMessage(),
-                ]);
+                return $this->orderResponse($order, $paymentToken, 201, notify: false);
             }
         }
 
-        $meta = ['payment_url' => $result['payment_url']];
-        $headers = [];
-        if ($result['bank_hub_payment_token'] !== null) {
-            $meta['bank_hub_payment_token'] = $result['bank_hub_payment_token'];
-            $headers['Cache-Control'] = 'no-store';
+        $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
+
+        if (($validated['quote_token'] ?? null) !== null && $quote === null) {
+            return response()->json([
+                'message' => 'Phiên giá đã hết hạn. Vui lòng tải lại giá và xác nhận lại đơn hàng.',
+                'code' => 'quote_expired',
+            ], 409);
         }
 
-        return ApiResponse::entity(
-            OrderResource::make($result['order']),
-            'Đặt hàng thành công!',
-            $meta,
-            201,
-            $headers,
-        );
+        try {
+            $result = $this->placement->place($validated, $quote, $idempotencyKey, (int) $begin['submission']->id);
+        } catch (CheckoutException $exception) {
+            // No order exists, so the same key may retry once the payload is
+            // fixed (e.g. a corrected coupon). This is safe: nothing was placed.
+            $this->submissions->release((int) $begin['submission']->id);
+
+            return $this->checkoutError($exception);
+        }
+
+        if ($result['status'] === 'stale') {
+            // The submission row is deliberately kept: re-confirming a repriced
+            // quote requires a NEW Idempotency-Key. Reusing the old key must not
+            // silently rebind to the new quote (and never to a placed order).
+            return response()->json([
+                'message' => 'Giá hoặc khuyến mãi đã thay đổi. Vui lòng xác nhận lại đơn hàng.',
+                'code' => 'quote_stale',
+                'data' => $result['quote'],
+            ], 409);
+        }
+
+        return $this->orderResponse($result['order'], $result['payment_token'] ?? null, 201);
+    }
+
+    /**
+     * Legacy path: no Idempotency-Key, so we keep the historical behaviour and
+     * simply create the order from a self-built quote.
+     */
+    private function placeWithoutSubmission(array $validated, string $sessionId): JsonResponse
+    {
+        $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
+
+        if (($validated['quote_token'] ?? null) !== null && $quote === null) {
+            return response()->json([
+                'message' => 'Phiên giá đã hết hạn. Vui lòng tải lại giá và xác nhận lại đơn hàng.',
+                'code' => 'quote_expired',
+            ], 409);
+        }
+
+        try {
+            $result = $this->placement->place($validated, $quote, '');
+        } catch (CheckoutException $exception) {
+            return $this->checkoutError($exception);
+        }
+
+        if ($result['status'] === 'stale') {
+            return response()->json([
+                'message' => 'Giá hoặc khuyến mãi đã thay đổi. Vui lòng xác nhận lại đơn hàng.',
+                'code' => 'quote_stale',
+                'data' => $result['quote'],
+            ], 409);
+        }
+
+        return $this->orderResponse($result['order'], $result['payment_token'] ?? null, 201);
     }
 
     private function respondQuote(callable $compute, string $sessionId): JsonResponse
@@ -240,6 +184,40 @@ class TenantCheckoutController extends Controller
         } catch (CheckoutException $exception) {
             return $this->checkoutError($exception);
         }
+    }
+
+    private function orderResponse(Order $order, ?string $paymentToken, int $status, bool $notify = true): JsonResponse
+    {
+        if ($notify && $order->customer_email) {
+            try {
+                Mail::to($order->customer_email)->queue(new OrderConfirmationMail($order));
+            } catch (\Throwable $exception) {
+                Log::warning('Order confirmation mail failed to queue', [
+                    'order' => $order->order_number,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
+
+        $meta = ['payment_url' => null];
+        $headers = [];
+
+        if ($paymentToken !== null) {
+            $meta['bank_hub_payment_token'] = $paymentToken;
+            $headers['Cache-Control'] = 'no-store';
+        }
+
+        // A new order changes booked counts and stock, so the merchant dashboard
+        // must not serve its cached snapshot afterwards.
+        DashboardCache::forget();
+
+        return ApiResponse::entity(
+            OrderResource::make($order),
+            'Đặt hàng thành công!',
+            $meta,
+            $status,
+            $headers,
+        );
     }
 
     /**
