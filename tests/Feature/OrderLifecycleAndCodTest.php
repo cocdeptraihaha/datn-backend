@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Location;
 use App\Models\Order;
+use App\Models\PaymentEvent;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
@@ -91,6 +92,83 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
 
         $this->assertSame('confirmed', $order->fresh()->status);
         $this->assertSame('unfulfilled', $order->fresh()->fulfillment_status);
+    }
+
+    public function test_cod_collection_and_remittance_are_separate_audited_events(): void
+    {
+        [$tenant, $user] = $this->actingAsTenantRole('owner');
+        $order = $this->makeOrder('ORD-COD-1', paymentMethod: 'cod', grandTotal: '199000.00');
+
+        // Remittance before collection is refused.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), [])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'not_collected_yet');
+
+        // Collection records evidence but does NOT mark paid.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [
+            'reference' => 'COURIER-1',
+        ])->assertOk()->assertJsonPath('data.financial_status', 'pending');
+
+        $collected = $order->fresh();
+        $this->assertSame(199000, (int) $collected->cod_collected_dong);
+        $this->assertNull($collected->cod_remitted_at);
+
+        // A second collection is refused.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'already_collected');
+
+        // Remittance with the wrong amount is refused and never marks paid.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), ['amount_dong' => 1000])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'remittance_mismatch');
+        $this->assertSame('pending', $order->fresh()->financial_status);
+
+        // Full remittance marks paid and appends the second event.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), [
+            'reference' => 'BANK-1',
+        ])->assertOk()->assertJsonPath('data.financial_status', 'paid');
+
+        $this->assertSame(2, PaymentEvent::where('order_id', $order->id)->count());
+        $this->assertSame(199000, (int) $order->fresh()->cod_remitted_dong);
+    }
+
+    public function test_cod_amount_defaults_to_the_canonical_order_total(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $order = $this->makeOrder('ORD-COD-2', paymentMethod: 'cod', grandTotal: '150000.50');
+
+        // Stored fraction is preserved honestly; collection defaults to it.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [])->assertOk();
+
+        $this->assertSame(150001, (int) $order->fresh()->cod_collected_dong);
+        $this->assertSame('150000.50', (string) $order->fresh()->grand_total);
+    }
+
+    public function test_partial_collection_is_recorded_honestly_and_remittance_must_match_it(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $order = $this->makeOrder('ORD-COD-3', paymentMethod: 'cod', grandTotal: '200000.00');
+
+        // The courier only collected part of the amount: it is stored as-is and
+        // the order is NOT marked paid.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [
+            'amount_dong' => 150000,
+            'reference' => 'COURIER-PARTIAL',
+        ])->assertOk()->assertJsonPath('data.financial_status', 'pending');
+
+        $this->assertSame(150000, (int) $order->fresh()->cod_collected_dong);
+
+        // Remittance must match what was actually collected, not the order total.
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), [
+            'amount_dong' => 200000,
+        ])->assertStatus(422)->assertJsonPath('code', 'remittance_mismatch');
+
+        $this->assertSame('pending', $order->fresh()->financial_status);
+
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), [
+            'amount_dong' => 150000,
+        ])->assertOk()->assertJsonPath('data.financial_status', 'paid');
     }
 
     private function makeOrder(

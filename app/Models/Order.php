@@ -39,6 +39,12 @@ class Order extends Model
         'discount_snapshot',
         'pricing_snapshot',
         'idempotency_key_hash',
+        'cod_collected_at',
+        'cod_collection_reference',
+        'cod_collected_dong',
+        'cod_remitted_at',
+        'cod_remittance_reference',
+        'cod_remitted_dong',
     ];
 
     protected $casts = [
@@ -55,6 +61,10 @@ class Order extends Model
         'completed_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'delivered_at' => 'datetime',
+        'cod_collected_at' => 'datetime',
+        'cod_remitted_at' => 'datetime',
+        'cod_collected_dong' => 'integer',
+        'cod_remitted_dong' => 'integer',
     ];
 
     public function customer(): BelongsTo
@@ -75,6 +85,11 @@ class Order extends Model
     public function returns(): HasMany
     {
         return $this->hasMany(OrderReturn::class);
+    }
+
+    public function paymentEvents(): HasMany
+    {
+        return $this->hasMany(PaymentEvent::class);
     }
 
     public function redemptions(): HasMany

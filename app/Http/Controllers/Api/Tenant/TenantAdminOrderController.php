@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\RecordCodCollectionRequest;
 use App\Http\Requests\Tenant\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Order;
 use App\Models\UserTenant;
 use App\Services\InventoryService;
+use App\Services\Orders\CodCollectionService;
 use App\Services\Orders\OrderLifecycleService;
 use App\Services\Tenant\DashboardCache;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +23,7 @@ class TenantAdminOrderController extends Controller
     public function __construct(
         private readonly OrderLifecycleService $lifecycle,
         private readonly InventoryService $inventory,
+        private readonly CodCollectionService $cod,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -69,10 +72,11 @@ class TenantAdminOrderController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns'])
+        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns', 'paymentEvents'])
             ->withExists('bankHubPayment as uses_bank_hub')->findOrFail($id);
 
-        return ApiResponse::item(OrderResource::make($order));
+        // Only the merchant-admin detail exposes COD evidence and allowed actions.
+        return ApiResponse::item(OrderResource::make($order)->withAdminDetail());
     }
 
     public function updateStatus(UpdateOrderStatusRequest $request, int $id): JsonResponse
@@ -104,6 +108,13 @@ class TenantAdminOrderController extends Controller
                     // Bank-hub money is confirmed only by a verified IPN.
                     if ($order->payment_method === 'banking' && $order->bankHubPayment()->exists()) {
                         abort(422, 'Trạng thái thanh toán VietQR sandbox được xác nhận từ SePay.');
+                    }
+
+                    if ($validated['financial_status'] === 'paid') {
+                        throw new CheckoutException(
+                            'payment_requires_evidence',
+                            'Ghi nhận đã thanh toán cần bằng chứng thu tiền (COD collection hoặc IPN).',
+                        );
                     }
                 }
 
@@ -151,6 +162,34 @@ class TenantAdminOrderController extends Controller
     }
 
     /**
+     * COD: the customer paid the courier. Records evidence; never marks paid.
+     */
+    public function recordCodCollection(RecordCodCollectionRequest $request, int $id): JsonResponse
+    {
+        return $this->codResponse(fn (Order $order): Order => $this->cod->recordCustomerCollected(
+            $order,
+            (int) $request->user()->id,
+            $request->validated('amount_dong'),
+            $request->validated('reference'),
+            $request->validated('note'),
+        ), $id, 'Đã ghi nhận khách trả tiền cho đơn COD.');
+    }
+
+    /**
+     * COD: the shop received the courier's remittance. This is what marks paid.
+     */
+    public function recordCodRemittance(RecordCodCollectionRequest $request, int $id): JsonResponse
+    {
+        return $this->codResponse(fn (Order $order): Order => $this->cod->recordMerchantRemitted(
+            $order,
+            (int) $request->user()->id,
+            $request->validated('amount_dong'),
+            $request->validated('reference'),
+            $request->validated('note'),
+        ), $id, 'Đã ghi nhận shop nhận tiền COD.');
+    }
+
+    /**
      * Permissions the current membership lacks, or null when all are granted.
      *
      * Mirrors CheckTenantPermission: a wildcard grant satisfies everything.
@@ -175,5 +214,23 @@ class TenantAdminOrderController extends Controller
         $missing = array_values(array_diff($permissions, $granted));
 
         return $missing === [] ? null : $missing;
+    }
+
+    private function codResponse(callable $mutate, int $id, string $message): JsonResponse
+    {
+        $order = Order::query()->findOrFail($id);
+
+        try {
+            $order = $mutate($order);
+        } catch (CheckoutException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'code' => $exception->reason,
+            ], $exception->status);
+        }
+
+        DashboardCache::forget();
+
+        return ApiResponse::entity(OrderResource::make($order->load('items')), $message);
     }
 }

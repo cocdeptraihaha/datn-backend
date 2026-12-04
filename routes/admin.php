@@ -114,6 +114,13 @@ Route::middleware('tenant.permission:orders.view')->group(function () {
 });
 Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
 
+// COD money events are separate from the order status: collection is staff
+// work, remittance is an owner/admin reconciliation step.
+Route::post('/orders/{id}/cod/collection', [TenantAdminOrderController::class, 'recordCodCollection'])
+    ->middleware('tenant.permission:orders.update_status');
+Route::post('/orders/{id}/cod/remittance', [TenantAdminOrderController::class, 'recordCodRemittance'])
+    ->middleware('tenant.role:owner,admin');
+
 Route::get('/media', [TenantMediaController::class, 'index'])->middleware('tenant.permission:media.view');
 Route::middleware('tenant.permission:media.upload')->group(function () {
     Route::post('/media', [TenantMediaController::class, 'store']);
