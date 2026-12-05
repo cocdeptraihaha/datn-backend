@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\Customer;
+use App\Models\CustomerAccount;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -151,6 +153,121 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         $this->assertSame(2, Order::count());
         $this->assertDatabaseMissing('carts', ['id' => $firstCart->id]);
         $this->assertDatabaseMissing('carts', ['id' => $secondCart->id]);
+    }
+
+    public function test_logged_in_customer_checkout_order_is_listed_and_openable_regardless_of_contact_details(): void
+    {
+        Mail::fake();
+        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
+        [$account, $customer] = $this->createCustomerAccountFixture('order-owner@example.test');
+        $token = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
+        $variant = $this->createVariant(price: 100, stock: 5);
+        $cart = $this->createCart($variant, quantity: 2, sessionId: 'customer-owned-cart-session');
+
+        $payload = array_merge($this->checkoutPayload($cart->session_id), [
+            'customer_name' => 'Liên Hệ Khác',
+            'customer_phone' => '0909999888',
+            'customer_email' => 'lien-he-khac@example.test',
+        ]);
+
+        Auth::forgetGuards();
+        $orderNumber = $this->withToken($token)
+            ->postJson($this->tenantUrl($domain, 'checkout'), $payload, ['Idempotency-Key' => 'signed-in-checkout'])
+            ->assertCreated()
+            ->json('data.order_number');
+
+        $this->assertNotNull($orderNumber);
+        $this->assertDatabaseHas('orders', [
+            'order_number' => $orderNumber,
+            'customer_id' => $customer->id,
+        ]);
+
+        Auth::forgetGuards();
+        $this->withToken($token)
+            ->getJson($this->tenantUrl($domain, 'customer/orders'))
+            ->assertOk()
+            ->assertJsonFragment(['order_number' => $orderNumber]);
+
+        Auth::forgetGuards();
+        $this->withToken($token)
+            ->getJson($this->tenantUrl($domain, 'customer/orders/'.$orderNumber))
+            ->assertOk()
+            ->assertJsonFragment(['order_number' => $orderNumber]);
+    }
+
+    public function test_guest_checkout_matching_customer_contact_stays_hidden_from_history_and_detail(): void
+    {
+        Mail::fake();
+        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
+        [$account, $customer] = $this->createCustomerAccountFixture('hidden-owner@example.test');
+        $token = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
+
+        $variant = $this->createVariant(stock: 5);
+        $guestCart = $this->createCart($variant, quantity: 1, sessionId: 'guest-same-contact-session');
+
+        $guestPayload = array_merge($this->checkoutPayload($guestCart->session_id), [
+            'customer_name' => $customer->name,
+            'customer_phone' => $customer->phone,
+            'customer_email' => $customer->email,
+        ]);
+
+        Auth::forgetGuards();
+        $guestOrderNumber = $this->postJson($this->tenantUrl($domain, 'checkout'), $guestPayload)
+            ->assertCreated()
+            ->json('data.order_number');
+
+        $this->assertNotNull($guestOrderNumber);
+        $guestOrder = Order::where('order_number', $guestOrderNumber)->firstOrFail();
+        $this->assertNotSame($customer->id, $guestOrder->customer_id);
+
+        Auth::forgetGuards();
+        $this->withToken($token)
+            ->getJson($this->tenantUrl($domain, 'customer/orders'))
+            ->assertOk()
+            ->assertJsonMissing(['order_number' => $guestOrderNumber]);
+
+        Auth::forgetGuards();
+        $this->withToken($token)
+            ->getJson($this->tenantUrl($domain, 'customer/orders/'.$guestOrderNumber))
+            ->assertNotFound();
+    }
+
+    public function test_customer_token_from_another_tenant_is_forbidden_and_creates_no_order(): void
+    {
+        Mail::fake();
+        [$tenant] = $this->actingAsTenantRole('owner');
+        [$account] = $this->createCustomerAccountFixture('cross-tenant@example.test');
+        $token = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
+        $variant = $this->createVariant(stock: 5);
+        $cart = $this->createCart($variant, quantity: 1, sessionId: 'cross-tenant-cart-session');
+
+        [, , $otherDomain] = $this->actingAsTenantRole('owner');
+
+        Auth::forgetGuards();
+        $this->withToken($token)
+            ->postJson($this->tenantUrl($otherDomain, 'checkout'), $this->checkoutPayload($cart->session_id))
+            ->assertForbidden();
+
+        $this->assertSame(0, Order::count());
+    }
+
+    private function createCustomerAccountFixture(string $email): array
+    {
+        $account = CustomerAccount::create([
+            'name' => 'Khách Kiểm Thử',
+            'email' => $email,
+            'phone' => '0901234567',
+            'password' => 'password',
+        ]);
+
+        $customer = Customer::create([
+            'customer_account_id' => $account->id,
+            'name' => 'Khách Kiểm Thử',
+            'email' => $email,
+            'phone' => '0901234567',
+        ]);
+
+        return [$account, $customer];
     }
 
     private function createVariant(float $price = 100, int $stock = 5): ProductVariant

@@ -42,7 +42,7 @@ class OrderPlacementService
      *
      * @throws CheckoutException for validation failures that must be rolled back.
      */
-    public function place(array $intent, ?CheckoutQuote $quote, string $idempotencyKey, ?int $submissionId = null): array
+    public function place(array $intent, ?CheckoutQuote $quote, string $idempotencyKey, ?int $submissionId = null, ?Customer $customer = null): array
     {
         $sessionId = (string) $intent['session_id'];
         $couponCode = $intent['coupon_code'] ?? null;
@@ -50,7 +50,7 @@ class OrderPlacementService
         // 1. Recompute + reserve in a transaction that is allowed to commit the
         //    replacement quote when the customer's snapshot is out of date.
         try {
-            $outcome = DB::transaction(function () use ($intent, $quote, $sessionId, $couponCode, $idempotencyKey, $submissionId) {
+            $outcome = DB::transaction(function () use ($intent, $quote, $sessionId, $couponCode, $idempotencyKey, $submissionId, $customer) {
                 /** @var Cart|null $cart */
                 $cart = Cart::query()->where('session_id', $sessionId)->lockForUpdate()->first();
                 $cart?->load('items.variant.product');
@@ -80,7 +80,7 @@ class OrderPlacementService
                     $quote = $persisted['quote'];
                 }
 
-                return $this->commitOrder($intent, $quote, $computed, $cart, $idempotencyKey, $submissionId);
+                return $this->commitOrder($intent, $quote, $computed, $cart, $idempotencyKey, $submissionId, $customer);
             });
         } catch (Throwable $exception) {
             throw $this->translate($exception);
@@ -105,7 +105,7 @@ class OrderPlacementService
      * All side effects for a fresh, current quote. Runs inside the caller's
      * transaction so stock reservation and order writes are atomic.
      */
-    private function commitOrder(array $intent, CheckoutQuote $quote, array $computed, Cart $cart, string $idempotencyKey, ?int $submissionId): array
+    private function commitOrder(array $intent, CheckoutQuote $quote, array $computed, Cart $cart, string $idempotencyKey, ?int $submissionId, ?Customer $customer = null): array
     {
         $grandTotalDong = (int) $computed['grand_total_dong'];
 
@@ -134,14 +134,22 @@ class OrderPlacementService
 
         $orderNumber = 'ORD-'.strtoupper(Str::random(4)).'-'.date('YmdHis');
 
-        $customer = Customer::firstOrCreate(
-            ['phone' => $intent['customer_phone']],
-            [
-                'name' => $intent['customer_name'],
-                'email' => $intent['customer_email'] ?? null,
-                'default_address' => $intent['shipping_address'],
-            ]
-        );
+        if ($customer === null) {
+            // A guest may only reuse a profile that is not linked to an
+            // account. Matching a linked row by phone or email would hand the
+            // guest someone else's history.
+            $customer = Customer::firstOrCreate(
+                [
+                    'phone' => $intent['customer_phone'],
+                    'customer_account_id' => null,
+                ],
+                [
+                    'name' => $intent['customer_name'],
+                    'email' => $intent['customer_email'] ?? null,
+                    'default_address' => $intent['shipping_address'],
+                ]
+            );
+        }
 
         // Reserve every line first: the reservation locks each level row, so a
         // concurrent attempt for the last unit fails here, not after the order.

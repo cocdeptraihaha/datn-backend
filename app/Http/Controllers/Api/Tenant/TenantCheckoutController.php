@@ -10,10 +10,13 @@ use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\OrderConfirmationMail;
 use App\Models\Cart;
+use App\Models\Customer;
+use App\Models\CustomerAccount;
 use App\Models\Order;
 use App\Services\Checkout\CheckoutSubmissionService;
 use App\Services\Checkout\OrderPlacementService;
 use App\Services\Checkout\QuoteService;
+use App\Services\Customer\CustomerSessionService;
 use App\Services\Tenant\DashboardCache;
 use App\Services\VNPayService;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -22,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class TenantCheckoutController extends Controller
 {
@@ -29,6 +33,7 @@ class TenantCheckoutController extends Controller
         private readonly QuoteService $quotes,
         private readonly OrderPlacementService $placement,
         private readonly CheckoutSubmissionService $submissions,
+        private readonly CustomerSessionService $customers,
     ) {}
 
     /**
@@ -57,19 +62,19 @@ class TenantCheckoutController extends Controller
         $sessionId = (string) $validated['session_id'];
         $idempotencyKey = (string) ($request->header('Idempotency-Key') ?? '');
 
-        $actorId = $request->user()?->getAuthIdentifier();
+        $customer = $this->resolveCheckoutCustomer($request);
 
         try {
             $scopeHash = $this->submissions->scopeHash(
                 (string) tenant('id'),
-                is_numeric($actorId) ? (int) $actorId : null,
+                $customer?->id,
                 $sessionId,
                 $idempotencyKey === '' ? null : $idempotencyKey,
             );
             $requestHash = $this->submissions->requestHash($validated);
         } catch (CheckoutException $exception) {
             // No key supplied: legacy clients keep working without replay safety.
-            return $this->placeWithoutSubmission($validated, $sessionId);
+            return $this->placeWithoutSubmission($validated, $sessionId, $customer);
         }
 
         $begin = $this->submissions->begin($scopeHash, $requestHash, null);
@@ -113,7 +118,7 @@ class TenantCheckoutController extends Controller
         }
 
         try {
-            $result = $this->placement->place($validated, $quote, $idempotencyKey, (int) $begin['submission']->id);
+            $result = $this->placement->place($validated, $quote, $idempotencyKey, (int) $begin['submission']->id, $customer);
         } catch (CheckoutException $exception) {
             // No order exists, so the same key may retry once the payload is
             // fixed (e.g. a corrected coupon). This is safe: nothing was placed.
@@ -140,7 +145,7 @@ class TenantCheckoutController extends Controller
      * Legacy path: no Idempotency-Key, so we keep the historical behaviour and
      * simply create the order from a self-built quote.
      */
-    private function placeWithoutSubmission(array $validated, string $sessionId): JsonResponse
+    private function placeWithoutSubmission(array $validated, string $sessionId, ?Customer $customer = null): JsonResponse
     {
         $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
 
@@ -152,7 +157,7 @@ class TenantCheckoutController extends Controller
         }
 
         try {
-            $result = $this->placement->place($validated, $quote, '');
+            $result = $this->placement->place($validated, $quote, '', null, $customer);
         } catch (CheckoutException $exception) {
             return $this->checkoutError($exception);
         }
@@ -166,6 +171,50 @@ class TenantCheckoutController extends Controller
         }
 
         return $this->orderResponse($result['order'], $result['payment_token'] ?? null, 201);
+    }
+
+    /**
+     * Resolve the signed-in customer for this tenant, or null for a guest.
+     *
+     * The Sanctum guard already rejects expired and revoked tokens. A live
+     * token must belong to a CustomerAccount, be a persisted personal token,
+     * carry the customer ability and be scoped to the current tenant; the
+     * payload's email or phone never decides ownership.
+     */
+    private function resolveCheckoutCustomer(Request $request): ?Customer
+    {
+        if ($request->bearerToken() === null) {
+            return null;
+        }
+
+        $account = $request->user('sanctum');
+
+        if ($account === null) {
+            abort(401, 'Unauthenticated.');
+        }
+
+        // Actor first: currentAccessToken is only called on CustomerAccount.
+        if (! $account instanceof CustomerAccount) {
+            abort(403, 'Forbidden.');
+        }
+
+        $token = $account->currentAccessToken();
+
+        if (! $token instanceof PersonalAccessToken) {
+            abort(403, 'Forbidden.');
+        }
+
+        if (! in_array('customer', $token->abilities ?? [], true)) {
+            abort(403, 'Forbidden.');
+        }
+
+        $tenantId = (string) tenant('id');
+
+        if (! in_array('tenant:'.$tenantId, $token->abilities ?? [], true)) {
+            abort(403, 'Forbidden.');
+        }
+
+        return $this->customers->tenantCustomerFor($account);
     }
 
     private function respondQuote(callable $compute, string $sessionId): JsonResponse

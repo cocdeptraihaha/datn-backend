@@ -119,6 +119,119 @@ class CustomerAccountContractTest extends TenantApiTestCase
             ->assertJsonPath('data.order_number', 'ORD-CUS-2');
     }
 
+    public function test_customer_orders_filter_before_pagination_keeps_matching_rows_on_page_one(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $customerId = $session['customer']['id'];
+
+        for ($index = 1; $index <= 16; $index++) {
+            $order = $this->makeOrder($customerId, sprintf('ORD-MISS-%02d', $index));
+            $order->forceFill([
+                'status' => 'cancelled',
+                'created_at' => now()->subMinutes($index),
+            ])->save();
+        }
+
+        foreach (['ORD-HIT-1', 'ORD-HIT-2'] as $offset => $number) {
+            $order = $this->makeOrder($customerId, $number);
+            $order->forceFill([
+                'status' => 'completed',
+                'created_at' => now()->subDays(2)->addMinutes($offset),
+            ])->save();
+        }
+
+        $response = $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders?status=completed&page=1'))
+            ->assertOk();
+
+        $response->assertJsonPath('meta.total', 2);
+
+        $numbers = array_column($response->json('data'), 'order_number');
+        $this->assertCount(2, $numbers);
+        $this->assertContains('ORD-HIT-1', $numbers);
+        $this->assertContains('ORD-HIT-2', $numbers);
+        $this->assertNotContains('ORD-MISS-01', $numbers);
+    }
+
+    public function test_customer_orders_support_default_newest_and_oldest_sort(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $customerId = $session['customer']['id'];
+
+        $this->makeOrder($customerId, 'ORD-SORT-NEW')->forceFill(['created_at' => now()->subDay()])->save();
+        $this->makeOrder($customerId, 'ORD-SORT-OLD')->forceFill(['created_at' => now()->subDays(2)])->save();
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders'))
+            ->assertOk()
+            ->assertJsonPath('data.0.order_number', 'ORD-SORT-NEW');
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders?sort=oldest'))
+            ->assertOk()
+            ->assertJsonPath('data.0.order_number', 'ORD-SORT-OLD');
+    }
+
+    public function test_customer_orders_combine_active_filters_with_and(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $customerId = $session['customer']['id'];
+
+        $this->makeOrder($customerId, 'ORD-AND-STATUS')->forceFill(['status' => 'completed', 'financial_status' => 'pending'])->save();
+        $this->makeOrder($customerId, 'ORD-AND-PAYMENT')->forceFill(['status' => 'cancelled', 'financial_status' => 'paid'])->save();
+        $this->makeOrder($customerId, 'ORD-AND-FULFILLED')->forceFill([
+            'status' => 'completed',
+            'financial_status' => 'paid',
+            'fulfillment_status' => 'fulfilled',
+        ])->save();
+        $this->makeOrder($customerId, 'ORD-AND-BOTH')->forceFill([
+            'status' => 'completed',
+            'financial_status' => 'paid',
+            'fulfillment_status' => 'delivered',
+        ])->save();
+
+        $response = $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders?status=completed&financial_status=paid&fulfillment_status=delivered'))
+            ->assertOk();
+
+        $response->assertJsonPath('meta.total', 1);
+        $response->assertJsonPath('data.0.order_number', 'ORD-AND-BOTH');
+    }
+
+    public function test_customer_orders_do_not_include_orders_owned_by_someone_else(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $customerId = $session['customer']['id'];
+
+        $this->makeOrder($customerId, 'ORD-OWNER-MINE')->update(['status' => 'completed']);
+
+        $orphan = Order::create([
+            'order_number' => 'ORD-OWNER-NONE',
+            'customer_id' => null,
+            'customer_name' => 'Khách',
+            'customer_phone' => '0900000001',
+            'grand_total' => 100000,
+            'shipping_address' => ['city' => 'HCMC'],
+        ]);
+        $orphan->update(['status' => 'completed']);
+
+        $response = $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders?status=completed'))
+            ->assertOk();
+
+        $response->assertJsonPath('meta.total', 1);
+        $response->assertJsonPath('data.0.order_number', 'ORD-OWNER-MINE');
+    }
+
+    public function test_customer_orders_reject_an_invalid_sort_value(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders?sort=unknown'))
+            ->assertStatus(422);
+    }
+
     /**
      * @return array{0: string, 1: array<string, mixed>}
      */
