@@ -25,6 +25,7 @@ class SitePageService
         'ImageGallery',
         'PromoBanner',
         'IconCard',
+        'CampaignBanner',
     ];
 
     public const MAX_BLOCKS = 100;
@@ -229,6 +230,7 @@ class SitePageService
             }
 
             $this->assertIconMediaTypes($data, $media);
+            $this->assertBannerImageMediaTypes($data, $media);
         }
 
         $this->validateLinks($data);
@@ -258,6 +260,12 @@ class SitePageService
 
             $count++;
 
+            if ($block['type'] === 'CampaignBanner') {
+                $this->assertCampaignBanner($block['props'] ?? []);
+
+                continue;
+            }
+
             if ($block['type'] !== 'GridSection') {
                 continue;
             }
@@ -269,6 +277,23 @@ class SitePageService
             }
 
             $this->assertGridSection($block['props'], $count);
+        }
+    }
+
+    private function assertCampaignBanner(array $props): void
+    {
+        $slides = $props['slides'] ?? null;
+
+        if (! is_array($slides)) {
+            return;
+        }
+
+        $count = count($slides);
+
+        if ($count === 0 || $count > 5) {
+            throw ValidationException::withMessages([
+                'data' => ['CampaignBanner cần từ 1 đến 5 slide.'],
+            ]);
         }
     }
 
@@ -375,6 +400,27 @@ class SitePageService
                 'Bảng màu chưa đủ tương phản để xuất bản, cần tối thiểu 4.5:1. '.$details,
             ],
         ]);
+    }
+
+    private function assertBannerImageMediaTypes(mixed $value, Collection $media): void
+    {
+        if (! is_array($value)) {
+            return;
+        }
+
+        foreach ($value as $key => $item) {
+            if (in_array($key, ['desktopImage', 'mobileImage'], true) && is_array($item) && is_int($item['mediaId'] ?? null)) {
+                $mime = strtolower((string) $media->get($item['mediaId'])?->mime_type);
+
+                if (! in_array($mime, self::ICON_MIME_TYPES, true)) {
+                    throw ValidationException::withMessages([
+                        'data' => ['Ảnh banner phải là PNG, JPEG hoặc WebP.'],
+                    ]);
+                }
+            }
+
+            $this->assertBannerImageMediaTypes($item, $media);
+        }
     }
 
     private function assertIconMediaTypes(mixed $value, Collection $media): void

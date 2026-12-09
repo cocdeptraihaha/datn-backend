@@ -322,6 +322,55 @@ class SitePageApiTest extends TenantApiTestCase
         $this->assertZonesObject($public, 'data.published_data.zones');
     }
 
+    public function test_campaign_banner_is_allowlisted_and_hydrates_slide_media(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $desktop = Media::create([
+            'disk' => 'public',
+            'path' => 'media/desktop.jpg',
+            'url' => 'http://cdn.test/desktop.jpg',
+            'mime_type' => 'image/jpeg',
+            'size_bytes' => 12,
+            'alt_text' => 'Desktop',
+        ]);
+        $mobile = Media::create([
+            'disk' => 'public',
+            'path' => 'media/mobile.jpg',
+            'url' => 'http://cdn.test/mobile.jpg',
+            'mime_type' => 'image/jpeg',
+            'size_bytes' => 12,
+            'alt_text' => 'Mobile',
+        ]);
+        $this->page('about');
+
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [[
+                    'type' => 'CampaignBanner',
+                    'props' => [
+                        'layout' => 'hero',
+                        'slides' => [
+                            [
+                                'preset' => 'discount',
+                                'eyebrow' => 'Ưu đãi',
+                                'title' => 'Giảm giá',
+                                'ctaLabel' => 'Mua ngay',
+                                'ctaHref' => '/sale',
+                                'desktopImage' => ['mediaId' => $desktop->id, 'alt' => 'Desktop'],
+                                'mobileImage' => ['mediaId' => $mobile->id, 'alt' => 'Mobile'],
+                            ],
+                        ],
+                    ],
+                ]],
+                'root' => ['props' => ['title' => 'Giới thiệu']],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.draft_data.content.0.props.slides.0.desktopImage.media.url', 'http://cdn.test/desktop.jpg')
+            ->assertJsonPath('data.draft_data.content.0.props.slides.0.mobileImage.media.url', 'http://cdn.test/mobile.jpg');
+    }
+
     public function test_admin_index_returns_a_data_list_the_pages_screen_can_read(): void
     {
         $this->actingAsTenantRole('owner');
