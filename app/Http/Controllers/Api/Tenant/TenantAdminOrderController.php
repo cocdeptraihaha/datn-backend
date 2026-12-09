@@ -33,10 +33,10 @@ class TenantAdminOrderController extends Controller
         if ($request->filled('search')) {
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'ilike', "%{$search}%")
-                    ->orWhere('customer_name', 'ilike', "%{$search}%")
-                    ->orWhere('customer_phone', 'ilike', "%{$search}%")
-                    ->orWhere('customer_email', 'ilike', "%{$search}%");
+                $q->whereLike('order_number', "%{$search}%")
+                    ->orWhereLike('customer_name', "%{$search}%")
+                    ->orWhereLike('customer_phone', "%{$search}%")
+                    ->orWhereLike('customer_email', "%{$search}%");
             });
         }
 

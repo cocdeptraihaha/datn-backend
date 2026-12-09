@@ -27,9 +27,9 @@ class SuperAdminTenantController extends Controller
         if ($request->filled('search')) {
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
-                $q->where('id', 'ilike', "%{$search}%")
-                    ->orWhereHas('domains', fn ($dq) => $dq->where('domain', 'ilike', "%{$search}%"))
-                    ->orWhereHas('users', fn ($uq) => $uq->where('email', 'ilike', "%{$search}%")->orWhere('name', 'ilike', "%{$search}%"));
+                $q->whereLike('id', "%{$search}%")
+                    ->orWhereHas('domains', fn ($dq) => $dq->whereLike('domain', "%{$search}%"))
+                    ->orWhereHas('users', fn ($uq) => $uq->whereLike('email', "%{$search}%")->orWhereLike('name', "%{$search}%"));
             });
         }
 

@@ -40,12 +40,27 @@ class StorefrontProductContractTest extends TenantApiTestCase
         ]);
         $this->makeProduct('Ngoài nhóm');
 
-        // KHÔNG test `search` ở đây: nó dùng `ilike`, Postgres-only, nên trên
-        // SQLite sẽ lỗi cú pháp. Đó là hạn chế có sẵn của test suite (xem A7).
         $this->getJson($this->tenantUrl($domain, 'products?category_slug=ao-filter'))
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.name', 'Trong nhóm');
+    }
+
+    public function test_index_search_matches_case_insensitively_and_keeps_raw_wildcards(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->makeProduct('Cotton Polo');
+        $this->makeProduct('Linen Shirt');
+
+        $this->getJson($this->tenantUrl($domain, 'products?search=COTTON'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Cotton Polo');
+
+        $this->getJson($this->tenantUrl($domain, 'products?search='.urlencode('Cot%')))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Cotton Polo');
     }
 
     public function test_show_puts_the_tenant_in_meta_and_the_product_in_data(): void
