@@ -6,9 +6,11 @@ namespace Tests\Feature;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\SitePage;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
+use App\Services\Tenant\SitePageService;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
@@ -63,6 +65,55 @@ class TenantDatabaseIsolationTest extends TestCase
             'shipping_address' => ['city' => 'Test City'],
         ]);
         tenancy()->end();
+
+        tenancy()->initialize($tenantA);
+        SitePage::where('slug', 'home')->update([
+            'published_data' => [
+                'content' => [],
+                'root' => [
+                    'props' => [
+                        'theme' => ['primary' => '#000000'],
+                        'storefrontBanners' => [
+                            [
+                                'id' => 'tenant-a-banner',
+                                'placement' => 'above-header',
+                                'delay' => 0,
+                                'content' => ['title' => 'Tenant A'],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+        tenancy()->end();
+
+        tenancy()->initialize($tenantB);
+        SitePage::where('slug', 'home')->update([
+            'published_data' => [
+                'content' => [],
+                'root' => [
+                    'props' => [
+                        'theme' => ['primary' => '#ffffff'],
+                        'storefrontBanners' => [],
+                    ],
+                ],
+            ],
+        ]);
+        tenancy()->end();
+
+        $service = app(SitePageService::class);
+        tenancy()->initialize($tenantA);
+        $appearanceA = $service->publishedStorefrontAppearance();
+        tenancy()->end();
+
+        tenancy()->initialize($tenantB);
+        $appearanceB = $service->publishedStorefrontAppearance();
+        tenancy()->end();
+
+        $this->assertSame('tenant-a-banner', $appearanceA['banners'][0]['id'] ?? null);
+        $this->assertSame('#000000', $appearanceA['theme']['primary'] ?? null);
+        $this->assertSame([], $appearanceB['banners']);
+        $this->assertSame('#ffffff', $appearanceB['theme']['primary'] ?? null);
 
         tenancy()->initialize($tenantB);
         $product = new Product([

@@ -3,6 +3,7 @@
 namespace App\Services\Tenant;
 
 use App\Exceptions\SitePageVersionConflict;
+use App\Models\Category;
 use App\Models\Media;
 use App\Models\SitePage;
 use Illuminate\Support\Collection;
@@ -127,19 +128,47 @@ class SitePageService
         ];
     }
 
-    public function publishedTheme(): ?array
+    /**
+     * Single snapshot for storefront appearance. Theme and banners always come
+     * from the same published home page so they stay consistent.
+     */
+    public function publishedStorefrontAppearance(): array
     {
-        // Theme only ever comes from the published home page — never the draft.
         $page = SitePage::query()->where('slug', 'home')->first();
 
         if (! $page || ! is_array($page->published_data)) {
-            return null;
+            return ['theme' => null, 'banners' => []];
         }
 
         $root = $page->published_data['root'] ?? null;
-        $theme = is_array($root) && is_array($root['props'] ?? null) ? ($root['props']['theme'] ?? null) : null;
+        $props = is_array($root) && is_array($root['props'] ?? null) ? ($root['props'] ?? []) : [];
+        $theme = $props['theme'] ?? null;
+        $banners = $props['storefrontBanners'] ?? null;
 
-        return SitePageTheme::normalize($theme);
+        $normalizedBanners = [];
+
+        if (is_array($banners)) {
+            $hydrated = $this->hydrateMedia(['banners' => $banners]);
+
+            foreach ($hydrated['banners'] as $banner) {
+                if (! is_array($banner) || ! is_string($banner['id'] ?? null) || ! is_string($banner['placement'] ?? null)) {
+                    continue;
+                }
+
+                $normalizedBanners[] = [
+                    'id' => $banner['id'],
+                    'placement' => $banner['placement'],
+                    'categorySlug' => $banner['categorySlug'] ?? null,
+                    'delay' => is_int($banner['delay'] ?? null) ? $banner['delay'] : null,
+                    'content' => $banner['content'] ?? null,
+                ];
+            }
+        }
+
+        return [
+            'theme' => SitePageTheme::normalize($theme),
+            'banners' => $normalizedBanners,
+        ];
     }
 
     public function hydrateMedia(array $payload): array
@@ -192,6 +221,7 @@ class SitePageService
         }
 
         $this->validateTheme($data, $slug);
+        $this->validateStorefrontBanners($data, $slug);
 
         // One shared counter so content, zones and nested grid slots cannot
         // each stay under the limit while the page as a whole explodes.
@@ -343,6 +373,105 @@ class SitePageService
             }
 
             $this->assertBlocks($children, $count, true);
+        }
+    }
+
+    private function validateStorefrontBanners(array $data, ?string $slug): void
+    {
+        $root = $data['root'] ?? null;
+        $props = is_array($root) && is_array($root['props'] ?? null) ? ($root['props'] ?? []) : [];
+
+        if (! array_key_exists('storefrontBanners', $props)) {
+            return;
+        }
+
+        if ($slug !== 'home') {
+            throw ValidationException::withMessages([
+                'data.root.props.storefrontBanners' => ['Chỉ trang chủ được thiết lập banner cửa hàng.'],
+            ]);
+        }
+
+        $banners = $props['storefrontBanners'];
+
+        if (! is_array($banners)) {
+            throw ValidationException::withMessages([
+                'data.root.props.storefrontBanners' => ['storefrontBanners phải là một mảng.'],
+            ]);
+        }
+
+        if (count($banners) > 20) {
+            throw ValidationException::withMessages([
+                'data.root.props.storefrontBanners' => ['Tối đa 20 banner cửa hàng.'],
+            ]);
+        }
+
+        $allowedPlacements = ['above-header', 'below-header', 'category', 'footer', 'sticky', 'popup'];
+        $ids = [];
+        $existingCategorySlugs = $this->tenantCategorySlugs();
+
+        foreach ($banners as $index => $banner) {
+            if (! is_array($banner)) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} không hợp lệ."],
+                ]);
+            }
+
+            if (! is_string($banner['id'] ?? null) || trim((string) $banner['id']) === '') {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} thiếu id."],
+                ]);
+            }
+
+            if (in_array($banner['id'], $ids, true)) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner id '{$banner['id']}' bị trùng."],
+                ]);
+            }
+
+            $ids[] = $banner['id'];
+
+            if (! is_string($banner['placement'] ?? null) || ! in_array($banner['placement'], $allowedPlacements, true)) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} có placement không hợp lệ."],
+                ]);
+            }
+
+            if (array_key_exists('categorySlug', $banner) && ! is_string($banner['categorySlug']) && $banner['categorySlug'] !== null) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} categorySlug phải là chuỗi hoặc null."],
+                ]);
+            }
+
+            if (is_string($banner['categorySlug'] ?? null) && $banner['categorySlug'] !== '' && ! in_array($banner['categorySlug'], $existingCategorySlugs, true)) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} danh mục không tồn tại."],
+                ]);
+            }
+
+            $delay = $banner['delay'] ?? null;
+            if ($delay !== null && (! is_int($delay) || $delay < 0 || $delay > 60)) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} delay phải từ 0 đến 60 giây."],
+                ]);
+            }
+
+            if (array_key_exists('content', $banner) && ! is_array($banner['content'])) {
+                throw ValidationException::withMessages([
+                    'data.root.props.storefrontBanners' => ["Banner thứ {$index} content phải là object."],
+                ]);
+            }
+        }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function tenantCategorySlugs(): array
+    {
+        try {
+            return Category::query()->pluck('slug')->all();
+        } catch (\Throwable) {
+            return [];
         }
     }
 

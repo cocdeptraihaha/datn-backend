@@ -24,6 +24,6 @@ class SitePageController extends Controller
 
     public function theme(SitePageService $service): JsonResponse
     {
-        return ApiResponse::item(['theme' => $service->publishedTheme()]);
+        return ApiResponse::item($service->publishedStorefrontAppearance());
     }
 }

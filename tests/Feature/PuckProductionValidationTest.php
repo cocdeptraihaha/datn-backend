@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Media;
 use App\Models\SitePage;
+use App\Services\Tenant\SitePageService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TenantApiTestCase;
@@ -156,10 +157,13 @@ class PuckProductionValidationTest extends TenantApiTestCase
 
         $this->getJson($this->tenantUrl($domain, 'storefront-theme'))
             ->assertOk()
-            ->assertExactJson(['data' => ['theme' => [
-                'primary' => '#112233',
-                'accent' => '#445566',
-            ]]]);
+            ->assertExactJson(['data' => [
+                'theme' => [
+                    'primary' => '#112233',
+                    'accent' => '#445566',
+                ],
+                'banners' => [],
+            ]]);
     }
 
     public function test_storefront_theme_is_null_without_a_published_home(): void
@@ -176,7 +180,7 @@ class PuckProductionValidationTest extends TenantApiTestCase
         // Draft palette must never be exposed publicly.
         $this->getJson($this->tenantUrl($domain, 'storefront-theme'))
             ->assertOk()
-            ->assertExactJson(['data' => ['theme' => null]]);
+            ->assertExactJson(['data' => ['theme' => null, 'banners' => []]]);
     }
 
     public function test_site_icon_upload_is_limited_to_raster_images_under_2_mib(): void
@@ -257,6 +261,114 @@ class PuckProductionValidationTest extends TenantApiTestCase
         $this->postJson($this->adminUrl('admin/site-pages/home/publish'), [
             'expected_version' => 2,
         ])->assertUnprocessable()->assertJsonValidationErrors('data.root.props.theme');
+    }
+
+    public function test_storefront_banners_are_only_allowed_on_home_and_validated(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->page('home', ['page_type' => 'home']);
+        $this->page('about');
+
+        $validHome = $this->themePayload(['primary' => '#000000']);
+        $validHome['root']['props']['storefrontBanners'] = [
+            [
+                'id' => 'banner-1',
+                'placement' => 'popup',
+                'delay' => 3,
+                'content' => ['title' => 'Popup'],
+            ],
+        ];
+
+        $this->putJson($this->adminUrl('admin/site-pages/home/draft'), [
+            'expected_version' => 1,
+            'data' => $validHome,
+        ])->assertOk()->assertJsonPath('data.draft_data.root.props.storefrontBanners.0.id', 'banner-1');
+
+        $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [],
+                'root' => [
+                    'props' => [
+                        'title' => 'Giới thiệu',
+                        'storefrontBanners' => [['id' => 'banner-2', 'placement' => 'footer']],
+                    ],
+                ],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.root.props.storefrontBanners');
+
+        $duplicateId = $this->themePayload(['primary' => '#000000']);
+        $duplicateId['root']['props']['storefrontBanners'] = [
+            ['id' => 'dup', 'placement' => 'footer'],
+            ['id' => 'dup', 'placement' => 'popup'],
+        ];
+
+        $this->putJson($this->adminUrl('admin/site-pages/home/draft'), [
+            'expected_version' => 1,
+            'data' => $duplicateId,
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.root.props.storefrontBanners');
+    }
+
+    public function test_storefront_theme_endpoint_projects_published_banners(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $media = $this->media('image/png');
+        $page = $this->page('home', ['page_type' => 'home']);
+
+        $draft = $this->themePayload(['primary' => '#000000']);
+        $draft['root']['props']['storefrontBanners'] = [
+            [
+                'id' => 'pub-1',
+                'placement' => 'above-header',
+                'content' => [
+                    'title' => 'Sale',
+                    'desktopImage' => ['mediaId' => $media->id],
+                ],
+            ],
+        ];
+
+        $page->update(['draft_data' => $draft, 'draft_version' => 1]);
+
+        $this->postJson($this->adminUrl('admin/site-pages/home/publish'), [
+            'expected_version' => 1,
+        ])->assertOk();
+
+        $response = $this->getJson($this->tenantUrl($domain, 'storefront-theme'))->assertOk();
+        $response->assertJsonPath('data.banners.0.id', 'pub-1');
+        $this->assertStringStartsWith('http://cdn.test/media/', $response->json('data.banners.0.content.desktopImage.media.url'));
+    }
+
+    public function test_published_banners_are_public_and_draft_stays_private(): void
+    {
+        [$tenantA] = $this->actingAsTenantRole('owner');
+        tenancy()->initialize($tenantA);
+        $mediaA = $this->media('image/png');
+        $homeA = $this->page('home', ['page_type' => 'home']);
+        $service = app(SitePageService::class);
+
+        $draft = $this->themePayload(['primary' => '#000000']);
+        $draft['root']['props']['storefrontBanners'] = [
+            [
+                'id' => 'tenant-a-banner',
+                'placement' => 'above-header',
+                'delay' => 0,
+                'content' => [
+                    'title' => 'A banner',
+                    'desktopImage' => ['mediaId' => $mediaA->id],
+                ],
+            ],
+        ];
+
+        $homeA->update(['draft_data' => $draft, 'draft_version' => 1]);
+
+        // Draft must not be public before publish.
+        $this->assertSame([], $service->publishedStorefrontAppearance()['banners']);
+
+        $service->publish($homeA, 1);
+
+        // Published banner is now public.
+        $published = $service->publishedStorefrontAppearance()['banners'];
+        $this->assertSame('tenant-a-banner', $published[0]['id'] ?? null);
     }
 
     public function test_accessible_palette_publishes_and_pages_without_theme_stay_untouched(): void
