@@ -1,0 +1,669 @@
+{
+  "bep-nha": [
+    {
+      "slug": "chao-chong-dinh-da-may-26cm",
+      "name": "Chảo chống dính đá mây 26cm",
+      "description": "Lòng chảo phủ lớp chống dính vân đá, dẫn nhiệt đều và dễ lau chùi sau khi nấu. Phù hợp chiên trứng, áp chảo thịt cho bữa ăn 2-3 người.",
+      "category": "Nồi chảo",
+      "variants": [
+        {
+          "key": "26cm",
+          "label": "26cm",
+          "price": 289000,
+          "compare_at_price": 349000,
+          "stock": 24
+        },
+        {
+          "key": "28cm",
+          "label": "28cm",
+          "price": 349000,
+          "compare_at_price": 419000,
+          "stock": 6
+        }
+      ]
+    },
+    {
+      "slug": "noi-hap-inox-hai-tang",
+      "name": "Nồi hấp inox hai tầng",
+      "description": "Thân nồi inox 304 dày, hai tầng hấp giúp luộc và hấp cùng lúc để tiết kiệm thời gian. Nắp kính chịu nhiệt cho phép quan sát món mà không mở nắp.",
+      "category": "Nồi chảo",
+      "variants": [
+        {
+          "key": "tieu-chuan",
+          "label": "Đường kính 24cm",
+          "price": 420000,
+          "compare_at_price": null,
+          "stock": 11
+        }
+      ]
+    },
+    {
+      "slug": "bo-noi-gang-trang-men-3-mon",
+      "name": "Bộ nồi gang tráng men 3 món",
+      "description": "Ba cỡ nồi gang tráng men giữ nhiệt lâu, dùng được trên bếp từ và trong lò nướng. Thích hợp kho, hầm và nấu súp cho cả gia đình.",
+      "category": "Nồi chảo",
+      "variants": [
+        {
+          "key": "3-mon",
+          "label": "Bộ 3 món",
+          "price": 949000,
+          "compare_at_price": 1150000,
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "slug": "chao-gang-vuong-nuong",
+      "name": "Chảo gang vuông nướng",
+      "description": "Mặt chảo vuông có rãnh giúp thịt và rau không bị ngập dầu, tạo vệt nướng đẹp mắt. Tay cầm chống nóng thuận tiện khi dùng trên bếp ga.",
+      "category": "Nồi chảo",
+      "variants": [
+        {
+          "key": "26cm",
+          "label": "26cm",
+          "price": 690000,
+          "compare_at_price": 790000,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "noi-com-dien-tu-12-lit",
+      "name": "Nồi cơm điện tử 1.2 lít",
+      "description": "Nồi cơm điện tử có chế độ nấu cơm thường, cơm dẻo và hẹn giờ buổi sáng. Nồi lòng chống dính tháo rời, phù hợp gia đình 3-4 người.",
+      "category": "Đồ điện nhà bếp",
+      "variants": [
+        {
+          "key": "12-lit",
+          "label": "1.2 lít",
+          "price": 890000,
+          "compare_at_price": 990000,
+          "stock": 17
+        }
+      ]
+    },
+    {
+      "slug": "noi-ap-suat-dien-57-lit",
+      "name": "Nồi áp suất điện 5.7 lít",
+      "description": "Nồi áp suất điện nhiều chế độ hầm xương, kho cá và nấu cháo, rút ngắn thời gian nấu đáng kể. Nắp khóa an toàn hai lớp và van xả hơi tự động.",
+      "category": "Đồ điện nhà bếp",
+      "variants": [
+        {
+          "key": "57-lit",
+          "label": "5.7 lít",
+          "price": 989000,
+          "compare_at_price": null,
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "slug": "lo-nuong-da-nang-18-lit",
+      "name": "Lò nướng đa năng 18 lít",
+      "description": "Lò nướng thanh nhiệt trên dưới, có chế độ nướng và sấy khô thực phẩm. Khoang lò 18 lít vừa khay bánh nhỏ hoặc một mẻ thịt nướng.",
+      "category": "Đồ điện nhà bếp",
+      "variants": [
+        {
+          "key": "18-lit",
+          "label": "18 lít",
+          "price": 990000,
+          "compare_at_price": 1190000,
+          "stock": 2
+        }
+      ]
+    },
+    {
+      "slug": "may-xay-sinh-to-ca-nhan",
+      "name": "Máy xay sinh tố cá nhân",
+      "description": "Máy xay nhỏ gọn dùng cối inox hoặc cối nhựa, xay trái cây và đá viên nhanh chóng. Cối tháo rời rửa được bằng máy, tiện mang đi làm.",
+      "category": "Đồ điện nhà bếp",
+      "variants": [
+        {
+          "key": "500ml",
+          "label": "Cối 500ml",
+          "price": 590000,
+          "compare_at_price": null,
+          "stock": 9
+        },
+        {
+          "key": "700ml",
+          "label": "Cối 700ml",
+          "price": 690000,
+          "compare_at_price": 790000,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "bo-dung-cu-silicon-5-mon",
+      "name": "Bộ dụng cụ silicon 5 món",
+      "description": "Gồm muỗng, vá, phới và hai thìa trộn bằng silicon chịu nhiệt, không làm xước chảo chống dính. Tay cầm gỗ tự nhiên chắc tay khi đảo thức ăn.",
+      "category": "Dụng cụ bếp",
+      "variants": [
+        {
+          "key": "xam-khoi",
+          "label": "Xám khói",
+          "price": 249000,
+          "compare_at_price": 329000,
+          "stock": 32
+        }
+      ]
+    },
+    {
+      "slug": "thot-go-tre-co-ranh",
+      "name": "Thớt gỗ tre có rãnh",
+      "description": "Thớt tre ép nguyên khối, mặt có rãnh thoát nước khi thái rau củ. Bề mặt cứng cáp, thích hợp cả thái thịt sống và chuẩn bị đồ chín.",
+      "category": "Dụng cụ bếp",
+      "variants": [
+        {
+          "key": "nho",
+          "label": "Cỡ nhỏ 30x20cm",
+          "price": 159000,
+          "compare_at_price": null,
+          "stock": 40
+        },
+        {
+          "key": "lon",
+          "label": "Cỡ lớn 40x28cm",
+          "price": 219000,
+          "compare_at_price": 259000,
+          "stock": 7
+        }
+      ]
+    },
+    {
+      "slug": "kep-gap-inox-23cm",
+      "name": "Kẹp gắp inox 23cm",
+      "description": "Kẹp inox một khối, đầu kẹp có răng nhỏ giữ thức ăn chắc tay. Dùng để lật thịt nướng, gắp mì hoặc trình bày món ăn.",
+      "category": "Dụng cụ bếp",
+      "variants": [
+        {
+          "key": "23cm",
+          "label": "23cm",
+          "price": 49000,
+          "compare_at_price": 69000,
+          "stock": 75
+        }
+      ]
+    },
+    {
+      "slug": "hop-thuy-tinh-bao-quan-3-co",
+      "name": "Hộp thủy tinh bảo quản 3 cỡ",
+      "description": "Bộ ba hộp thủy tinh chịu nhiệt với nắp gài kín, dùng được trong tủ lạnh và lò vi sóng. Phù hợp đựng cơm, trái cây hoặc thực phẩm nấu sẵn.",
+      "category": "Dụng cụ bếp",
+      "variants": [
+        {
+          "key": "3-co",
+          "label": "Bộ 3 hộp",
+          "price": 320000,
+          "compare_at_price": 390000,
+          "stock": 15
+        }
+      ]
+    },
+    {
+      "slug": "bo-4-bat-su-men-hoa-bien",
+      "name": "Bộ 4 bát sứ men hỏa biến",
+      "description": "Bốn bát sứ dung tích vừa cho cơm và canh, men hỏa biến tạo vân màu riêng trên từng chiếc. Bát dày, an toàn khi dùng trong lò vi sóng.",
+      "category": "Bàn ăn",
+      "variants": [
+        {
+          "key": "xanh-ngoc",
+          "label": "Xanh ngọc",
+          "price": 380000,
+          "compare_at_price": 450000,
+          "stock": 21
+        }
+      ]
+    },
+    {
+      "slug": "ly-thuy-tinh-chan-cao-350ml",
+      "name": "Ly thủy tinh chân cao 350ml",
+      "description": "Bộ bốn ly thủy tinh trong suốt, chân cao giúp cầm nắm chắc và giữ đồ uống lạnh lâu hơn. Dùng cho nước ép, cocktail hoặc trà đá.",
+      "category": "Bàn ăn",
+      "variants": [
+        {
+          "key": "350ml",
+          "label": "350ml",
+          "price": 275000,
+          "compare_at_price": null,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "khay-dung-trai-cay-bang-gom",
+      "name": "Khay đựng trái cây bằng gốm",
+      "description": "Khay gốm tráng men mờ, lòng khay sâu vừa đựng trái cây hoặc bánh ngọt tiếp khách. Thiết kế tối giản dễ phối với bàn ăn hiện đại.",
+      "category": "Bàn ăn",
+      "variants": [
+        {
+          "key": "trang-nga",
+          "label": "Trắng ngà",
+          "price": 450000,
+          "compare_at_price": 520000,
+          "stock": 3
+        }
+      ]
+    },
+    {
+      "slug": "binh-giu-nhiet-tra-800ml",
+      "name": "Bình giữ nhiệt trà 800ml",
+      "description": "Bình giữ nhiệt hai lớp inox, có lưới lọc trà tháo rời bên trong. Giữ nóng khoảng 6 giờ, phù hợp pha trà tại nhà hoặc mang lên văn phòng.",
+      "category": "Bàn ăn",
+      "variants": [
+        {
+          "key": "800ml",
+          "label": "800ml",
+          "price": 490000,
+          "compare_at_price": 590000,
+          "stock": 12
+        }
+      ]
+    },
+    {
+      "slug": "khuon-banh-mi-sandwich-silicon",
+      "name": "Khuôn bánh mì sandwich silicon",
+      "description": "Khuôn silicon chống dính dùng làm bánh mì kẹp cỡ vừa, không cần lót giấy nến. Chịu nhiệt tốt và vệ sinh nhanh sau khi nướng.",
+      "category": "Khuôn nướng",
+      "variants": [
+        {
+          "key": "tieu-chuan",
+          "label": "4 ổ",
+          "price": 129000,
+          "compare_at_price": 169000,
+          "stock": 26
+        }
+      ]
+    },
+    {
+      "slug": "khay-nuong-chong-dinh-40x30",
+      "name": "Khay nướng chống dính 40x30cm",
+      "description": "Khay nhôm chống dính cỡ lớn, thành khay cao vừa nướng bánh quy hoặc rau củ. Đế phẳng giúp nhiệt phân bố đều trong lò.",
+      "category": "Khuôn nướng",
+      "variants": [
+        {
+          "key": "40x30",
+          "label": "40x30cm",
+          "price": 189000,
+          "compare_at_price": null,
+          "stock": 34
+        }
+      ]
+    },
+    {
+      "slug": "bo-3-khuon-muffin",
+      "name": "Bộ 3 khuôn muffin",
+      "description": "Ba khuôn làm bánh muffin cỡ nhỏ, chất liệu chống dính giúp bánh dễ lấy ra nguyên vẹn. Có thể dùng làm khuôn trứng hoặc bánh flan.",
+      "category": "Khuôn nướng",
+      "variants": [
+        {
+          "key": "6-o",
+          "label": "6 ô",
+          "price": 149000,
+          "compare_at_price": 179000,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "tui-bat-kem-kem-6-dau",
+      "name": "Túi bắt kem kèm 6 đầu",
+      "description": "Túi bắt kem vải chống thấm tái sử dụng, đi kèm sáu đầu bắt hình hoa và sóng. Tiện trang trí bánh kem, bánh quy và kem tươi.",
+      "category": "Khuôn nướng",
+      "variants": [
+        {
+          "key": "6-dau",
+          "label": "Bộ 1 túi, 6 đầu",
+          "price": 99000,
+          "compare_at_price": 139000,
+          "stock": 48
+        }
+      ]
+    }
+  ],
+  "goc-so": [
+    {
+      "slug": "op-lung-trong-suot-chong-soc",
+      "name": "Ốp lưng trong suốt chống sốc",
+      "description": "Ốp lưng nhựa trong, viền silicon giảm chấn ở bốn góc khi va đập. Giữ nguyên màu máy và hỗ trợ sạc không dây.",
+      "category": "Ốp lưng",
+      "variants": [
+        {
+          "key": "iphone-15",
+          "label": "iPhone 15",
+          "price": 290000,
+          "compare_at_price": 350000,
+          "stock": 45
+        },
+        {
+          "key": "iphone-16-pro",
+          "label": "iPhone 16 Pro",
+          "price": 320000,
+          "compare_at_price": 390000,
+          "stock": 8
+        }
+      ]
+    },
+    {
+      "slug": "op-lung-da-tu-tinh",
+      "name": "Ốp lưng da từ tính",
+      "description": "Mặt lưng da nhân tạo có vòng nam châm tích hợp, gắn được đế sạc và ví từ. Lớp lót mềm bảo vệ máy khi đặt xuống bàn.",
+      "category": "Ốp lưng",
+      "variants": [
+        {
+          "key": "nau-dam",
+          "label": "Nâu đậm",
+          "price": 590000,
+          "compare_at_price": 690000,
+          "stock": 12
+        },
+        {
+          "key": "xanh-ren",
+          "label": "Xanh rêu",
+          "price": 590000,
+          "compare_at_price": 690000,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "op-lung-silicon-deo",
+      "name": "Ốp lưng silicon dẻo",
+      "description": "Silicon dẻo êm tay, bám chắc và không trơn khi cầm máy. Bề mặt nhám nhẹ hạn chế bám vân tay.",
+      "category": "Ốp lưng",
+      "variants": [
+        {
+          "key": "hong-dao",
+          "label": "Hồng đào",
+          "price": 190000,
+          "compare_at_price": null,
+          "stock": 60
+        },
+        {
+          "key": "xanh-bac-ha",
+          "label": "Xanh bạc hà",
+          "price": 190000,
+          "compare_at_price": null,
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "slug": "op-lung-chong-nuoc-ip68",
+      "name": "Ốp lưng chống nước chuẩn IP68",
+      "description": "Ốp lưng kín khít đạt chuẩn chống nước IP68, dùng được khi đi mưa hoặc chụp ảnh dưới nước. Nắp cổng sạc có gioăng cao su bảo vệ.",
+      "category": "Ốp lưng",
+      "variants": [
+        {
+          "key": "den",
+          "label": "Đen",
+          "price": 790000,
+          "compare_at_price": 890000,
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "slug": "dan-cuong-luc-9h-bo-2-mieng",
+      "name": "Dán cường lực 9H bộ 2 miếng",
+      "description": "Kính cường lực 9H phủ lớp chống bám vân tay, bo viền mềm theo cạnh máy. Bộ hai miếng kèm khăn lau và dụng cụ dán.",
+      "category": "Dán màn hình",
+      "variants": [
+        {
+          "key": "bo-2",
+          "label": "Bộ 2 miếng",
+          "price": 149000,
+          "compare_at_price": 199000,
+          "stock": 120
+        }
+      ]
+    },
+    {
+      "slug": "dan-man-hinh-chong-nhin-trom",
+      "name": "Dán màn hình chống nhìn trộm",
+      "description": "Lớp lọc góc nhìn chỉ cho phép đọc màn hình từ phía trước, hạn chế người bên cạnh nhìn thấy nội dung. Vẫn giữ độ nhạy cảm ứng.",
+      "category": "Dán màn hình",
+      "variants": [
+        {
+          "key": "tieu-chuan",
+          "label": "Chuẩn",
+          "price": 219000,
+          "compare_at_price": null,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "combo-dan-camera-va-man-hinh",
+      "name": "Combo dán camera và màn hình",
+      "description": "Gói gồm miếng dán màn hình và miếng dán cụm camera, cùng chống trầy và chống bám bẩn. Keo dán trong, không làm mờ ảnh chụp.",
+      "category": "Dán màn hình",
+      "variants": [
+        {
+          "key": "combo",
+          "label": "Combo 2 món",
+          "price": 179000,
+          "compare_at_price": 229000,
+          "stock": 18
+        }
+      ]
+    },
+    {
+      "slug": "dan-hydrogel-tu-phuc-hoi",
+      "name": "Dán hydrogel tự phục hồi",
+      "description": "Màng hydrogel dẻo ôm sát màn hình cong, vết xước nhỏ tự mờ dần sau vài giờ. Bề mặt mờ giúp giảm chói khi dùng ngoài trời.",
+      "category": "Dán màn hình",
+      "variants": [
+        {
+          "key": "mo",
+          "label": "Bề mặt mờ",
+          "price": 129000,
+          "compare_at_price": null,
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "slug": "cu-sac-nhanh-gan-30w",
+      "name": "Củ sạc nhanh GaN 30W",
+      "description": "Củ sạc công nghệ GaN nhỏ gọn, có một cổng USB-C hỗ trợ sạc nhanh điện thoại và tablet. Nhiệt độ thấp hơn sạc thường khi dùng lâu.",
+      "category": "Sạc & cáp",
+      "variants": [
+        {
+          "key": "trang",
+          "label": "Trắng",
+          "price": 390000,
+          "compare_at_price": 490000,
+          "stock": 30
+        },
+        {
+          "key": "den",
+          "label": "Đen",
+          "price": 390000,
+          "compare_at_price": 490000,
+          "stock": 11
+        }
+      ]
+    },
+    {
+      "slug": "cap-usb-c-ben-100w",
+      "name": "Cáp USB-C bện 100W",
+      "description": "Cáp bọc dù ba lớp, hỗ trợ công suất 100W và truyền dữ liệu nhanh. Đầu cắm gia cố chịu được nhiều lần gập.",
+      "category": "Sạc & cáp",
+      "variants": [
+        {
+          "key": "1m",
+          "label": "Dài 1m",
+          "price": 119000,
+          "compare_at_price": null,
+          "stock": 55
+        },
+        {
+          "key": "2m",
+          "label": "Dài 2m",
+          "price": 149000,
+          "compare_at_price": 189000,
+          "stock": 6
+        }
+      ]
+    },
+    {
+      "slug": "de-sac-khong-day-3-trong-1",
+      "name": "Đế sạc không dây 3 trong 1",
+      "description": "Một đế sạc đồng thời điện thoại, tai nghe và đồng hồ thông minh. Đế có đèn báo trạng thái và chân chống trượt.",
+      "category": "Sạc & cáp",
+      "variants": [
+        {
+          "key": "tieu-chuan",
+          "label": "Chuẩn",
+          "price": 890000,
+          "compare_at_price": 990000,
+          "stock": 2
+        }
+      ]
+    },
+    {
+      "slug": "pin-du-phong-10000mah",
+      "name": "Pin dự phòng 10.000mAh",
+      "description": "Pin dự phòng hai cổng ra, sạc được điện thoại khoảng hai lần. Vỏ nhôm mỏng, có đèn báo dung lượng còn lại.",
+      "category": "Sạc & cáp",
+      "variants": [
+        {
+          "key": "xam",
+          "label": "Xám",
+          "price": 490000,
+          "compare_at_price": 590000,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "gia-do-dien-thoai-nhom-de-ban",
+      "name": "Giá đỡ điện thoại nhôm để bàn",
+      "description": "Giá đỡ nhôm nguyên khối, góc nghiêng điều chỉnh để xem video hoặc gọi video. Đế cao su giữ máy không bị trượt.",
+      "category": "Giá đỡ & phụ kiện",
+      "variants": [
+        {
+          "key": "bac",
+          "label": "Bạc",
+          "price": 249000,
+          "compare_at_price": 299000,
+          "stock": 44
+        }
+      ]
+    },
+    {
+      "slug": "kep-dien-thoai-gan-xe-dap",
+      "name": "Kẹp điện thoại gắn xe đạp",
+      "description": "Kẹp chắc vào ghi đông xe đạp, giữ điện thoại ổn định trên đường xóc. Cơ cấu xoay 360 độ để đổi góc quay khi cần.",
+      "category": "Giá đỡ & phụ kiện",
+      "variants": [
+        {
+          "key": "tieu-chuan",
+          "label": "Chuẩn",
+          "price": 320000,
+          "compare_at_price": null,
+          "stock": 8
+        }
+      ]
+    },
+    {
+      "slug": "gia-do-tu-tinh-gan-o-to",
+      "name": "Giá đỡ từ tính gắn ô tô",
+      "description": "Đế nam châm gắn cửa gió điều hòa, giữ điện thoại chắc khi xe di chuyển. Kèm miếng kim loại dán mặt sau ốp lưng.",
+      "category": "Giá đỡ & phụ kiện",
+      "variants": [
+        {
+          "key": "den",
+          "label": "Đen",
+          "price": 279000,
+          "compare_at_price": 349000,
+          "stock": 1
+        }
+      ]
+    },
+    {
+      "slug": "de-nang-laptop-nhom-gap-gon",
+      "name": "Đế nâng laptop nhôm gấp gọn",
+      "description": "Đế nhôm nâng laptop cao 12cm, giúp tản nhiệt và cải thiện tư thế ngồi. Gấp gọn lại vừa balo khi di chuyển.",
+      "category": "Giá đỡ & phụ kiện",
+      "variants": [
+        {
+          "key": "bac",
+          "label": "Bạc",
+          "price": 590000,
+          "compare_at_price": 690000,
+          "stock": 13
+        }
+      ]
+    },
+    {
+      "slug": "balo-laptop-chong-nuoc-156",
+      "name": "Balo laptop chống nước 15.6 inch",
+      "description": "Balo vải chống nước, ngăn laptop có đệm chống sốc riêng. Nhiều ngăn phụ cho sạc, chuột và bình nước khi đi làm.",
+      "category": "Túi & balo",
+      "variants": [
+        {
+          "key": "xam",
+          "label": "Xám",
+          "price": 890000,
+          "compare_at_price": null,
+          "stock": 7
+        },
+        {
+          "key": "den",
+          "label": "Đen",
+          "price": 890000,
+          "compare_at_price": 1050000,
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "slug": "tui-chong-soc-tablet-11-inch",
+      "name": "Túi chống sốc tablet 11 inch",
+      "description": "Túi lót xốp ba lớp bảo vệ tablet khi để trong balo. Ngăn ngoài đựng bút cảm ứng và cáp sạc.",
+      "category": "Túi & balo",
+      "variants": [
+        {
+          "key": "xam",
+          "label": "Xám",
+          "price": 350000,
+          "compare_at_price": 420000,
+          "stock": 26
+        }
+      ]
+    },
+    {
+      "slug": "tui-deo-cheo-phu-kien",
+      "name": "Túi đeo chéo đựng phụ kiện",
+      "description": "Túi nhỏ đeo chéo vừa sạc dự phòng, cáp và tai nghe. Khóa kéo chống bung, dây đeo điều chỉnh được độ dài.",
+      "category": "Túi & balo",
+      "variants": [
+        {
+          "key": "den",
+          "label": "Đen",
+          "price": 260000,
+          "compare_at_price": 310000,
+          "stock": 19
+        }
+      ]
+    },
+    {
+      "slug": "hop-dung-tai-nghe-chong-soc",
+      "name": "Hộp đựng tai nghe chống sốc",
+      "description": "Hộp nhựa cứng bọc vải, lót xốp giữ tai nghe không xô lệch. Kích thước vừa tai nghe true wireless và cáp sạc ngắn.",
+      "category": "Túi & balo",
+      "variants": [
+        {
+          "key": "xanh-xi",
+          "label": "Xanh xỉ than",
+          "price": 49000,
+          "compare_at_price": 79000,
+          "stock": 62
+        }
+      ]
+    }
+  ]
+}

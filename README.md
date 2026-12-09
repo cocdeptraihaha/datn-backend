@@ -89,6 +89,23 @@ php artisan tenants:seed --class=TenantSitePageSeeder --tenants=<tenant-id>
 php artisan tenants:seed --class=TenantSampleStoreSeeder --tenants=<tenant-id>
 ```
 
+### Demo catalog (Bếp Nhà / Góc Số)
+
+Command opt-in, mỗi lần chạy nhận đúng một tenant và một profile:
+
+```bash
+php artisan demo-catalog:seed <tenant-id> bep-nha
+php artisan demo-catalog:seed <tenant-id> goc-so
+```
+
+- Dữ liệu đọc từ `database/seeders/data/demo-catalog.json`: mỗi profile đúng 20 sản phẩm, mỗi sản phẩm 1–2 variant với giá VND, giá so sánh và tồn kho. Chi tiết dữ liệu demo ở [docs/demo-data.md](docs/demo-data.md).
+- Biến thể của cùng một sản phẩm dùng chung một chiều hiển thị `Phiên bản` để storefront chọn được mọi lựa chọn thay thế; JSON `key` chỉ dùng cho SKU ổn định.
+- Chạy lại an toàn: slug sản phẩm/danh mục có tiền tố `demo-<profile>-`, SKU có tiền tố `DEMO-<PROFILE>-`; dòng đã tồn tại được giữ nguyên nên không ghi đè chỉnh tay, và sản phẩm khác của shop không bị chạm tới.
+- Toàn bộ ghi nằm trong một transaction của schema tenant. `base_price` lấy giá thấp nhất của variant; variant tồn kho 0 hiển thị "Hết hàng"/"Tạm hết hàng" theo storefront.
+- Ảnh demo: `public/demo-media/<profile>.png` được đăng ký một lần trong thư viện media; chỉ sản phẩm đại diện được gắn thumbnail (`bo-noi-gang-trang-men-3-mon` cho Bếp Nhà, `gia-do-dien-thoai-nhom-de-ban` cho Góc Số). Sản phẩm khác dùng trạng thái trống "Chưa có ảnh" của `ProductCard`.
+- Từ chối chạy khi `APP_ENV=production` và yêu cầu tenant đã tồn tại. Seed tự động của tenant pool (`TenantSampleStoreSeeder`) giữ nguyên.
+- Nội dung sản phẩm tham khảo từ Our Place, NUDIENT, Mous và Inspire Uplift.
+
 ## Cấu hình chính
 
 | Biến | Ý nghĩa | Mặc định |
