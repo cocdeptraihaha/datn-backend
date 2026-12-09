@@ -147,7 +147,7 @@ class SitePageService
         $this->collectMediaIds($payload, $ids);
 
         if ($ids === []) {
-            return $payload;
+            return $this->normalizeZones($payload);
         }
 
         $media = Media::query()
@@ -155,7 +155,21 @@ class SitePageService
             ->get()
             ->keyBy('id');
 
-        return $this->hydrateValue($payload, $media);
+        return $this->normalizeZones($this->hydrateValue($payload, $media));
+    }
+
+    /**
+     * Laravel decodes an empty JSON object into an empty PHP array, which
+     * json_encode would then serialize back as an array. Force the wire shape
+     * back to a JSON object so the editor's strict Zod schema stays happy.
+     */
+    private function normalizeZones(array $payload): array
+    {
+        if (array_key_exists('zones', $payload) && $payload['zones'] === []) {
+            $payload['zones'] = new \stdClass;
+        }
+
+        return $payload;
     }
 
     public function validatePayload(array $data, ?string $slug = null): void

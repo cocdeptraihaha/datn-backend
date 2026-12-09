@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Media;
 use App\Models\SitePage;
 use Database\Seeders\TenantSitePageSeeder;
+use Illuminate\Testing\TestResponse;
 use Tests\TenantApiTestCase;
 
 class SitePageApiTest extends TenantApiTestCase
@@ -271,6 +272,56 @@ class SitePageApiTest extends TenantApiTestCase
             ->assertJsonPath('data.published_data.content.0.props.title', 'Bản nháp mới');
     }
 
+    public function test_empty_zones_is_serialized_as_json_object_on_wire(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->page('about');
+
+        $save = $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [],
+                'root' => ['props' => []],
+                'zones' => (object) [],
+            ],
+        ])->assertOk();
+
+        $this->assertZonesObject($save, 'data.draft_data.zones');
+
+        $detail = $this->getJson($this->adminUrl('admin/site-pages/about'))->assertOk();
+        $this->assertZonesObject($detail, 'data.draft_data.zones');
+
+        $this->postJson($this->adminUrl('admin/site-pages/about/publish'), [
+            'expected_version' => 2,
+        ])->assertOk();
+
+        $public = $this->getJson($this->tenantUrl($domain, 'site-pages/about'))->assertOk();
+        $this->assertZonesObject($public, 'data.published_data.zones');
+    }
+
+    public function test_empty_zones_in_old_persisted_rows_is_normalized_on_read(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $this->page('about', [
+            'draft_data' => [
+                'content' => [],
+                'root' => ['props' => []],
+                'zones' => [],
+            ],
+            'published_data' => [
+                'content' => [],
+                'root' => ['props' => []],
+                'zones' => [],
+            ],
+        ]);
+
+        $detail = $this->getJson($this->adminUrl('admin/site-pages/about'))->assertOk();
+        $this->assertZonesObject($detail, 'data.draft_data.zones');
+
+        $public = $this->getJson($this->tenantUrl($domain, 'site-pages/about'))->assertOk();
+        $this->assertZonesObject($public, 'data.published_data.zones');
+    }
+
     public function test_admin_index_returns_a_data_list_the_pages_screen_can_read(): void
     {
         $this->actingAsTenantRole('owner');
@@ -284,6 +335,18 @@ class SitePageApiTest extends TenantApiTestCase
         $response->assertJsonCount(1, 'data');
         $response->assertJsonPath('data.0.slug', 'about');
         $response->assertJsonPath('data.0.draft_version', 1);
+    }
+
+    private function assertZonesObject(TestResponse $response, string $path): void
+    {
+        $payload = json_decode($response->getContent(), false);
+        $value = $payload;
+
+        foreach (explode('.', $path) as $key) {
+            $value = $value->$key;
+        }
+
+        $this->assertInstanceOf(\stdClass::class, $value, "Expected {$path} to be a JSON object.");
     }
 
     private function page(string $slug, array $overrides = []): SitePage
