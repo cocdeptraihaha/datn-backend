@@ -1,0 +1,192 @@
+{
+  "bep-nha": {
+    "shop_name": "Bếp Nhà",
+    "tagline": "Đồ bếp bền đẹp cho bữa cơm sum vầy",
+    "locations": [
+      "Kho Bếp Nhà Bình Thạnh",
+      "Cửa hàng Bếp Nhà Hà Đông"
+    ],
+    "customers": [
+      {
+        "name": "Trần Ngọc Hân",
+        "slug": "tran-ngoc-han",
+        "city": "TP. Hồ Chí Minh"
+      },
+      {
+        "name": "Lê Minh Thư",
+        "slug": "le-minh-thu",
+        "city": "Hà Nội"
+      },
+      {
+        "name": "Phạm Quốc Bảo",
+        "slug": "pham-quoc-bao",
+        "city": "Đà Nẵng"
+      },
+      {
+        "name": "Võ Thanh Trúc",
+        "slug": "vo-thanh-truc",
+        "city": "Cần Thơ"
+      },
+      {
+        "name": "Đặng Hoài Nam",
+        "slug": "dang-hoai-nam",
+        "city": "Hải Phòng"
+      },
+      {
+        "name": "Bùi Khánh Linh",
+        "slug": "bui-khanh-linh",
+        "city": "Huế"
+      },
+      {
+        "name": "Ngô Đức Huy",
+        "slug": "ngo-duc-huy",
+        "city": "Nha Trang"
+      },
+      {
+        "name": "Trương Mỹ Duyên",
+        "slug": "truong-my-duyen",
+        "city": "Biên Hòa"
+      },
+      {
+        "name": "Huỳnh Anh Khoa",
+        "slug": "huynh-anh-khoa",
+        "city": "Vũng Tàu"
+      },
+      {
+        "name": "Mai Phương Thảo",
+        "slug": "mai-phuong-thao",
+        "city": "Đà Lạt"
+      },
+      {
+        "name": "Cao Văn Lộc",
+        "slug": "cao-van-loc",
+        "city": "Quy Nhơn"
+      },
+      {
+        "name": "Đinh Thị Kim Ngân",
+        "slug": "dinh-thi-kim-ngan",
+        "city": "Buôn Ma Thuột"
+      }
+    ],
+    "reviews": [
+      "Chảo dùng chắc tay, chiên trứng không dính.",
+      "Nồi hấp nấu nhanh, vệ sinh cũng dễ.",
+      "Bộ dụng cụ silicon xinh, không xước chảo.",
+      "Hộp thủy tinh kín, trữ cơm rất tiện.",
+      "Bát sứ đẹp, màu men ngoài mong đợi.",
+      "Giao hàng gói kỹ, không móp hộp."
+    ],
+    "promos": [
+      {
+        "code": "DEMO-BEP-15",
+        "name": "Tuần lễ bếp ấm",
+        "percent": 15
+      },
+      {
+        "code": "DEMO-BEP-10",
+        "name": "Khách mới vào bếp",
+        "percent": 10
+      },
+      {
+        "code": "DEMO-BEP-20",
+        "name": "Combo nồi chảo",
+        "percent": 20
+      }
+    ]
+  },
+  "goc-so": {
+    "shop_name": "Góc Số",
+    "tagline": "Phụ kiện số gọn gàng cho ngày năng động",
+    "locations": [
+      "Kho Góc Số Quận 3",
+      "Cửa hàng Góc Số Cầu Giấy"
+    ],
+    "customers": [
+      {
+        "name": "Nguyễn Hải Đăng",
+        "slug": "nguyen-hai-dang",
+        "city": "Hà Nội"
+      },
+      {
+        "name": "Trần Gia Bảo",
+        "slug": "tran-gia-bao",
+        "city": "TP. Hồ Chí Minh"
+      },
+      {
+        "name": "Lý Nhật Minh",
+        "slug": "ly-nhat-minh",
+        "city": "Đà Nẵng"
+      },
+      {
+        "name": "Phan Tuấn Kiệt",
+        "slug": "phan-tuan-kiet",
+        "city": "Hải Phòng"
+      },
+      {
+        "name": "Đỗ Thùy Dương",
+        "slug": "do-thuy-duong",
+        "city": "Cần Thơ"
+      },
+      {
+        "name": "Vũ Hoàng Yến",
+        "slug": "vu-hoang-yen",
+        "city": "Huế"
+      },
+      {
+        "name": "Nguyễn Trọng Nghĩa",
+        "slug": "nguyen-trong-nghia",
+        "city": "Biên Hòa"
+      },
+      {
+        "name": "Trần Bảo Châu",
+        "slug": "tran-bao-chau",
+        "city": "Nha Trang"
+      },
+      {
+        "name": "Lâm Quốc Thịnh",
+        "slug": "lam-quoc-thinh",
+        "city": "Vũng Tàu"
+      },
+      {
+        "name": "Hồ Ngọc Diệp",
+        "slug": "ho-ngoc-diep",
+        "city": "Đà Lạt"
+      },
+      {
+        "name": "Đặng Minh Quân",
+        "slug": "dang-minh-quan",
+        "city": "Quy Nhơn"
+      },
+      {
+        "name": "Tạ Thanh Hà",
+        "slug": "ta-thanh-ha",
+        "city": "Buôn Ma Thuột"
+      }
+    ],
+    "reviews": [
+      "Ốp lưng ôm máy, cầm chắc và nhẹ.",
+      "Dán màn hình trong, dùng cảm ứng mượt.",
+      "Cáp bện cứng cáp, sạc nhanh ổn định.",
+      "Pin dự phòng mỏng, đủ sạc hai lần.",
+      "Giá đỡ chắc chắn, xem video rất tiện.",
+      "Balo đựng laptop vừa vặn, chống nước tốt."
+    ],
+    "promos": [
+      {
+        "code": "DEMO-SO-12",
+        "name": "Góc số tiện lợi",
+        "percent": 12
+      },
+      {
+        "code": "DEMO-SO-8",
+        "name": "Phụ kiện đầu tuần",
+        "percent": 8
+      },
+      {
+        "code": "DEMO-SO-18",
+        "name": "Combo sạc nhanh",
+        "percent": 18
+      }
+    ]
+  }
+}
