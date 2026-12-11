@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BankHubIpnController;
+use App\Http\Controllers\Api\MerchantStoreController;
 use App\Http\Controllers\Api\StaffInvitationAcceptanceController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
@@ -41,7 +42,10 @@ Route::prefix('auth')->group(function () {
     Route::middleware('host.scope:auth')->post('/logout', [AuthController::class, 'logout']);
 
     Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])->group(function () {
+        Route::get('/stores', [MerchantStoreController::class, 'index']);
         Route::post('/stores', [AuthController::class, 'createStore']);
+        Route::patch('/stores/{storeId}', [MerchantStoreController::class, 'update']);
+        Route::delete('/stores/{storeId}', [MerchantStoreController::class, 'destroy']);
     });
 });
 
