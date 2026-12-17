@@ -14,7 +14,7 @@ class AppInstallRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'client_id' => 'required|string|exists:apps,client_id',
+            'client_id' => 'required|string',
             'client_secret' => 'required|string',
             'tenant_id' => 'required|exists:tenants,id',
         ];

@@ -88,6 +88,8 @@ return [
 
     'permissions' => [
         'platform.view' => 'Xem tổng quan nền tảng',
+        'apps.view' => 'Xem ứng dụng nền tảng',
+        'apps.manage' => 'Tạo/sửa/xóa ứng dụng nền tảng',
         'tenants.view' => 'Xem shop',
         'tenants.manage' => 'Tạo/sửa trạng thái shop, domain, chuyển chủ',
         'subscriptions.view' => 'Xem gói và đăng ký',

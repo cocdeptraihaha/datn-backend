@@ -21,9 +21,12 @@ class AppInstallController extends Controller
 
         $app = App::where('client_id', $validated['client_id'])->first();
 
-        // Giữ nguyên 401 của bản gốc.
-        if ($app->client_secret !== $validated['client_secret']) {
+        if ($app === null || ! hash_equals((string) $app->client_secret, (string) $validated['client_secret'])) {
             return response()->json(['message' => 'Invalid client credentials'], 401);
+        }
+
+        if (! (bool) $app->is_active) {
+            return response()->json(['message' => 'App is inactive'], 403);
         }
 
         // Generate a simple token (in real OAuth this would be more complex)
