@@ -15,6 +15,8 @@ class UpdateTenantStatusRequest extends FormRequest
     {
         return [
             'status' => 'required|string|in:active,suspended',
+            'reason' => 'nullable|string|max:1000',
+            'suspension_until' => 'nullable|date|after:now',
         ];
     }
 }

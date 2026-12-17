@@ -17,6 +17,8 @@ class Tenant extends BaseTenant implements TenantWithDatabase
 
     protected $casts = [
         'features_override' => 'array',
+        'suspended_at' => 'datetime',
+        'suspension_until' => 'datetime',
     ];
 
     public static function getCustomColumns(): array
@@ -25,6 +27,10 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'id',
             'status',
             'features_override',
+            'suspended_at',
+            'suspension_reason',
+            'suspension_until',
+            'suspended_by',
         ];
     }
 
@@ -59,5 +65,20 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         return $this->hasOne(Subscription::class, 'tenant_id')
             ->where('status', 'active')
             ->latestOfMany();
+    }
+
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(TenantStatusHistory::class, 'tenant_id')->orderByDesc('id');
+    }
+
+    public function domainRequests(): HasMany
+    {
+        return $this->hasMany(TenantDomain::class, 'tenant_id')->orderBy('id');
+    }
+
+    public function openSupportTickets(): HasMany
+    {
+        return $this->hasMany(SupportTicket::class, 'tenant_id');
     }
 }
