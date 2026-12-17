@@ -9,4 +9,4 @@ Route::get('/', function () {
 
 Route::get('/platform-invoices/{invoice}/pdf', [PlatformInvoiceController::class, 'downloadPdf'])
     ->name('platform-invoices.pdf')
-    ->middleware(['auth']); // You can change middleware if necessary for Filament users
+    ->middleware(['host.scope:platform', 'auth', 'platform.permission:billing.view']);

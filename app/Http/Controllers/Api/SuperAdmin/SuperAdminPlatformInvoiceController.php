@@ -8,6 +8,7 @@ use App\Models\PlatformInvoice;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Services\Platform\BillingService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -136,6 +137,15 @@ class SuperAdminPlatformInvoiceController extends Controller
         $invoice->load(['tenant', 'plan', 'transactions']);
 
         return ApiResponse::item($this->invoiceRow($invoice, true));
+    }
+
+    public function pdf(PlatformInvoice $invoice)
+    {
+        $invoice->load(['tenant.domains', 'plan']);
+
+        $pdf = Pdf::loadView('pdf.platform-invoice', ['invoice' => $invoice]);
+
+        return $pdf->download("invoice-{$invoice->invoice_number}.pdf");
     }
 
     public function pay(Request $request, PlatformInvoice $invoice): JsonResponse

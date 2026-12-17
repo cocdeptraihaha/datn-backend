@@ -5,10 +5,19 @@
     <title>Invoice {{ $invoice->invoice_number }}</title>
     <style>
         body {
-            font-family: 'Helvetica Neue', 'Helvetica', Helvetica, Arial, sans-serif;
+            font-family: 'DejaVu Sans', sans-serif;
             color: #555;
             font-size: 14px;
             line-height: 24px;
+        }
+        .sandbox-banner {
+            margin-bottom: 20px;
+            padding: 12px;
+            border: 2px dashed #b45309;
+            background: #fffbeb;
+            color: #92400e;
+            font-weight: bold;
+            text-align: center;
         }
         .invoice-box {
             max-width: 800px;
@@ -65,7 +74,16 @@
     </style>
 </head>
 <body>
+    @php
+        $currency = $invoice->currency ?: 'VND';
+        $environment = $invoice->environment ?: 'sandbox';
+    @endphp
     <div class="invoice-box">
+        @if($environment === 'sandbox')
+            <div class="sandbox-banner">
+                HÓA ĐƠN MÔ PHỎNG / SIMULATED SANDBOX — Không phải chứng từ thanh toán thật
+            </div>
+        @endif
         <table cellpadding="0" cellspacing="0">
             <tr class="top">
                 <td colspan="2">
@@ -96,7 +114,8 @@
                                 <strong>Payment Info:</strong><br>
                                 Method: {{ $invoice->payment_method ?? 'N/A' }}<br>
                                 Transaction ID: {{ $invoice->transaction_id ?? 'N/A' }}<br>
-                                Paid At: {{ $invoice->paid_at ? $invoice->paid_at->format('F d, Y H:i:s') : 'N/A' }}
+                                Paid At: {{ $invoice->paid_at ? $invoice->paid_at->format('F d, Y H:i:s') : 'N/A' }}<br>
+                                Environment: {{ strtoupper($environment) }}
                             </td>
                         </tr>
                     </table>
@@ -111,11 +130,11 @@
                     Plan: {{ $invoice->plan->name ?? 'N/A' }} Subscription<br>
                     <small>Billing Period: {{ $invoice->billing_start ? $invoice->billing_start->format('M d, Y') : 'N/A' }} - {{ $invoice->billing_end ? $invoice->billing_end->format('M d, Y') : 'N/A' }}</small>
                 </td>
-                <td>${{ number_format($invoice->amount, 2) }}</td>
+                <td>{{ $currency }} {{ number_format((float) $invoice->amount, 2) }}</td>
             </tr>
             <tr class="total">
                 <td></td>
-                <td>Total: ${{ number_format($invoice->amount, 2) }}</td>
+                <td>Total: {{ $currency }} {{ number_format((float) $invoice->amount, 2) }}</td>
             </tr>
         </table>
 
