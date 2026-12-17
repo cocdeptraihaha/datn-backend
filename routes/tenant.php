@@ -25,10 +25,12 @@ Route::middleware([
     UseRequestedTenantHost::class,
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
+    'platform.maintenance:storefront',
 ])->prefix('api')->group(function () {
     // Public Storefront APIs
     Route::get('/tenant-info', [TenantInfoController::class, 'show']);
     Route::get('/shop-info', [TenantInfoController::class, 'show']);
+    Route::get('/storefront-status', [TenantInfoController::class, 'status']);
     Route::get('/site-pages/{slug}', [SitePageController::class, 'show']);
     Route::get('/storefront-theme', [SitePageController::class, 'theme']);
     Route::get('/categories', [TenantCategoryController::class, 'index']);
@@ -39,9 +41,11 @@ Route::middleware([
     // Cart APIs
     Route::prefix('cart')->group(function () {
         Route::get('/', [TenantCartController::class, 'show']);
-        Route::post('/items', [TenantCartController::class, 'addItem']);
-        Route::put('/items/{itemId}', [TenantCartController::class, 'updateItem']);
-        Route::delete('/items/{itemId}', [TenantCartController::class, 'removeItem']);
+        Route::middleware('tenant.open')->group(function () {
+            Route::post('/items', [TenantCartController::class, 'addItem']);
+            Route::put('/items/{itemId}', [TenantCartController::class, 'updateItem']);
+            Route::delete('/items/{itemId}', [TenantCartController::class, 'removeItem']);
+        });
     });
 
     // Checkout & Order APIs
@@ -49,8 +53,8 @@ Route::middleware([
     // so it is deliberately NOT wrapped by the HTTP response-cache middleware:
     // that cache is keyed separately and would replay a success over a different
     // payload. Placement keeps the strict throttle.
-    Route::post('/checkout/quote', [TenantCheckoutController::class, 'quote'])->middleware('throttle:checkout-quote');
-    Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware('throttle:checkout');
+    Route::post('/checkout/quote', [TenantCheckoutController::class, 'quote'])->middleware(['throttle:checkout-quote', 'tenant.open']);
+    Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware(['throttle:checkout', 'tenant.open']);
     Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
     Route::get('/checkout/sepay-bank-hub', [BankHubCheckoutController::class, 'availability']);
     Route::get('/checkout/sepay-bank-hub/status', [BankHubCheckoutController::class, 'status']);

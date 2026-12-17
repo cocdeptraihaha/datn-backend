@@ -3,9 +3,25 @@
 namespace App\Providers;
 
 use App\Models\PersonalAccessToken;
+use App\Models\Plan;
+use App\Models\PlatformInvoice;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Observers\FilamentAuditObserver;
+use App\Observers\UserPlatformGuardObserver;
+use App\Policies\PlanPolicy;
+use App\Policies\PlatformInvoicePolicy;
+use App\Policies\TenantPolicy;
+use App\Policies\UserPolicy;
+use App\Services\Platform\Contracts\DnsLookup;
+use App\Services\Platform\Contracts\SslProbe;
+use App\Services\Platform\SystemDnsLookup;
+use App\Services\Platform\SystemProbe;
+use App\Services\Platform\SystemSslProbe;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\DevCommands;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -18,7 +34,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(
+            DnsLookup::class,
+            SystemDnsLookup::class,
+        );
+        $this->app->bind(
+            SslProbe::class,
+            SystemSslProbe::class,
+        );
+        $this->app->singleton(SystemProbe::class);
     }
 
     /**
@@ -27,6 +51,17 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+
+        Gate::policy(Tenant::class, TenantPolicy::class);
+        Gate::policy(User::class, UserPolicy::class);
+        Gate::policy(Plan::class, PlanPolicy::class);
+        Gate::policy(PlatformInvoice::class, PlatformInvoicePolicy::class);
+
+        foreach ([Tenant::class, User::class, Plan::class, PlatformInvoice::class] as $modelClass) {
+            $modelClass::observe(FilamentAuditObserver::class);
+        }
+
+        User::observe(UserPlatformGuardObserver::class);
 
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());

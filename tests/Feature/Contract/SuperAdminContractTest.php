@@ -162,7 +162,7 @@ class SuperAdminContractTest extends TestCase
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
         $this->assertJsonListKeys($response, [
             'id', 'name', 'email', 'email_verified_at', 'created_at',
-            'updated_at', 'is_super_admin', 'tenants',
+            'updated_at', 'is_super_admin', 'is_platform_user', 'platform_role', 'tenants',
         ]);
         // Không bao giờ được lộ password / remember_token.
         $this->assertArrayNotHasKey('password', $response->json('data.0'));

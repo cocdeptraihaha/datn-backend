@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\SuperAdmin\PlatformResourceController;
 use App\Http\Controllers\Api\Tenant\AdminAccessController;
 use App\Http\Controllers\Api\Tenant\BankHubConnectionController;
 use App\Http\Controllers\Api\Tenant\CustomerController;
@@ -19,14 +20,28 @@ use App\Http\Controllers\Api\Tenant\SitePageAdminController;
 use App\Http\Controllers\Api\Tenant\TenantAdminOrderController;
 use App\Http\Controllers\Api\Tenant\TenantAdminProductController;
 use App\Http\Controllers\Api\Tenant\TenantAdminReviewController;
+use App\Http\Controllers\Api\Tenant\TenantAnnouncementController;
 use App\Http\Controllers\Api\Tenant\TenantAttributeController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
 use App\Http\Controllers\Api\Tenant\TenantMediaController;
 use App\Http\Controllers\Api\Tenant\TenantStaffController;
 use App\Http\Controllers\Api\Tenant\TenantStaffInvitationController;
+use App\Http\Controllers\Api\Tenant\TenantSubscriptionController;
+use App\Http\Controllers\Api\Tenant\TenantSupportTicketController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/access-context', [AdminAccessController::class, 'show']);
+
+Route::get('/feature-flags', [PlatformResourceController::class, 'adminFlags']);
+Route::get('/announcements', [TenantAnnouncementController::class, 'index']);
+Route::get('/subscription', [TenantSubscriptionController::class, 'show']);
+
+Route::middleware('tenant.permission:orders.view')->group(function () {
+    Route::get('/support-tickets', [TenantSupportTicketController::class, 'index']);
+    Route::post('/support-tickets', [TenantSupportTicketController::class, 'store']);
+    Route::get('/support-tickets/{ticket}', [TenantSupportTicketController::class, 'show']);
+    Route::post('/support-tickets/{ticket}/messages', [TenantSupportTicketController::class, 'reply']);
+});
 
 Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->group(function () {
     Route::get('/', [SitePageAdminController::class, 'index']);

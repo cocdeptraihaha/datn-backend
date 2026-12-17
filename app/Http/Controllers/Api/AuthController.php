@@ -13,6 +13,7 @@ use App\Http\Resources\UserResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
+use App\Services\Platform\AccountSecurityService;
 use App\Services\Subscription\SubscriptionService;
 use App\Services\Tenant\TenantPoolService;
 use Illuminate\Http\JsonResponse;
@@ -44,14 +45,29 @@ class AuthController extends Controller
         $validated = $request->validated();
 
         $user = User::where('email', $validated['email'])->first();
+        $security = app(AccountSecurityService::class);
+        $ip = $request->ip();
+        $userAgent = $request->userAgent();
+
+        if ($user && $user->isLocked()) {
+            $security->recordAttempt($validated['email'], 'locked', $user, 'account_locked', $ip, $userAgent);
+
+            return response()->json([
+                'message' => 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.',
+                'code' => 'account_locked',
+            ], 403);
+        }
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
+            $security->recordLoginFailure($user, $validated['email'], 'invalid_credentials', $ip, $userAgent);
+
             // Giữ nguyên 422 trên key `email` của bản gốc.
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
         }
 
+        $security->recordLoginSuccess($user, $ip, $userAgent);
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return ApiResponse::entity(
@@ -117,10 +133,9 @@ class AuthController extends Controller
     ): JsonResponse {
         $user = $request->user();
 
-        // Tài khoản phải có gói cước (dùng thử hoặc trả phí) trước khi tạo
-        // cửa hàng. UI chặn trước bằng trang subscription, đây là lớp bảo vệ
-        // phía server.
-        if (! $subscriptions->hasAccess($user)) {
+        // Cửa hàng mới cần một gói chưa gắn tenant còn hiệu lực. Gói đã gắn
+        // shop A không được dùng để cấp shop B.
+        if (! $subscriptions->canProvisionStore($user)) {
             // Giữ nguyên 402 + `code` ở root của bản gốc.
             return response()->json([
                 'message' => 'Bạn cần đăng ký gói cước trước khi tạo cửa hàng.',
@@ -138,9 +153,16 @@ class AuthController extends Controller
         $store = $poolService->claim($user, $slug, $storeName)
             ?? $poolService->createFresh($user, $slug, $storeName);
 
-        // Gói cước của tài khoản được gắn với cửa hàng đầu tiên để hoá đơn và
-        // superadmin nhìn thấy đúng tenant.
-        $subscriptions->attachTenant($user, $store);
+        // Gói cước chưa gắn được gắn tường minh vào đúng cửa hàng mới này;
+        // không đụng gói của các cửa hàng khác cùng chủ.
+        $attached = $subscriptions->attachTenant($user, $store);
+
+        if ($attached === null) {
+            return response()->json([
+                'message' => 'Gói cước chưa gắn không còn hiệu lực để cấp cửa hàng.',
+                'code' => 'subscription_required',
+            ], 402);
+        }
 
         $fullDomain = $poolService->fullDomain($slug);
 

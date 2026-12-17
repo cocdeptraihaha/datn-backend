@@ -3,10 +3,16 @@
 use App\Http\Middleware\AuthenticateCustomer;
 use App\Http\Middleware\CheckTenantPermission;
 use App\Http\Middleware\CheckTenantRole;
+use App\Http\Middleware\EnforceSupportAccess;
+use App\Http\Middleware\EnforceTenantNotSuspended;
 use App\Http\Middleware\EnsureHostScope;
 use App\Http\Middleware\EnsureIsSuperAdmin;
+use App\Http\Middleware\EnsureMaintenanceMode;
+use App\Http\Middleware\EnsurePlatformPermission;
+use App\Http\Middleware\EnsureTenantOpenForSales;
 use App\Http\Middleware\IdempotencyMiddleware;
 use App\Http\Middleware\InitializeTenancyForAdmin;
+use App\Http\Middleware\RecordApiMetrics;
 use App\Http\Middleware\RestrictTokenActor;
 use App\Http\Middleware\ServerTiming;
 use Illuminate\Foundation\Application;
@@ -26,7 +32,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'tenant.role' => CheckTenantRole::class,
             'tenant.permission' => CheckTenantPermission::class,
+            'tenant.writable' => EnforceTenantNotSuspended::class,
+            'tenant.open' => EnsureTenantOpenForSales::class,
             'superadmin' => EnsureIsSuperAdmin::class,
+            'platform.permission' => EnsurePlatformPermission::class,
+            'platform.maintenance' => EnsureMaintenanceMode::class,
+            'support.access.guard' => EnforceSupportAccess::class,
             'idempotency' => IdempotencyMiddleware::class,
             'host.scope' => EnsureHostScope::class,
             'customer.auth' => AuthenticateCustomer::class,
@@ -40,6 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Local-only profiling header (see ServerTiming middleware).
         $middleware->api(prepend: [ServerTiming::class]);
+        $middleware->api(append: [RecordApiMetrics::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
