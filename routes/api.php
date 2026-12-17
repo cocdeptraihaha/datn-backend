@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\SuperAdmin\PlatformResourceController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformSecurityController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformSettingController;
 use App\Http\Controllers\Api\SuperAdmin\SandboxBillingController;
+use App\Http\Controllers\Api\SuperAdmin\SuperAdminAppController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlatformInvoiceController;
@@ -158,10 +159,23 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::delete('/plans/{plan}', [SuperAdminPlanController::class, 'destroy']);
     });
 
+    // Apps (platform OAuth clients)
+    Route::middleware('platform.permission:apps.view')->group(function () {
+        Route::get('/apps', [SuperAdminAppController::class, 'index']);
+        Route::get('/apps/{app}', [SuperAdminAppController::class, 'show']);
+    });
+
+    Route::middleware('platform.permission:apps.manage')->group(function () {
+        Route::post('/apps', [SuperAdminAppController::class, 'store']);
+        Route::put('/apps/{app}', [SuperAdminAppController::class, 'update']);
+        Route::delete('/apps/{app}', [SuperAdminAppController::class, 'destroy']);
+    });
+
     // Billing & Invoices (sandbox SePay SaaS)
     Route::middleware('platform.permission:billing.view')->group(function () {
         Route::get('/invoices', [SuperAdminPlatformInvoiceController::class, 'index']);
         Route::get('/invoices/{invoice}', [SuperAdminPlatformInvoiceController::class, 'show']);
+        Route::get('/invoices/{invoice}/pdf', [SuperAdminPlatformInvoiceController::class, 'pdf']);
         Route::get('/invoices/{invoice}/reconcile', [SuperAdminPlatformInvoiceController::class, 'reconcile']);
         Route::get('/invoices/{invoice}/payment-instructions', [SuperAdminPlatformInvoiceController::class, 'paymentInstructions']);
         Route::get('/transactions', [TransactionController::class, 'index']);
@@ -190,6 +204,8 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     });
 
     Route::middleware('platform.permission:users.manage')->group(function () {
+        Route::post('/users', [SuperAdminUserController::class, 'store']);
+        Route::put('/users/{user}', [SuperAdminUserController::class, 'update']);
         Route::put('/users/{user}/super-admin', [SuperAdminUserController::class, 'toggleSuperAdmin']);
         Route::post('/users/{user}/verify-email', [PlatformSecurityController::class, 'verifyEmail']);
         Route::put('/users/{user}/lock', [PlatformSecurityController::class, 'lock']);

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\App;
+use App\Models\PlatformInvoice;
 use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -91,5 +93,99 @@ class SuperAdminAccessTest extends TestCase
 
         $this->getJson('http://localhost/api/superadmin/dashboard')->assertNotFound();
         $this->getJson('http://'.$domain.'/api/superadmin/dashboard')->assertNotFound();
+    }
+
+    public function test_apps_and_user_write_endpoints_enforce_super_admin_and_platform_host(): void
+    {
+        $app = App::create([
+            'name' => 'Protected App',
+            'client_id' => 'protected-client',
+            'client_secret' => 'protected-secret',
+            'scopes' => null,
+            'redirect_uri' => 'https://protected.example.test/callback',
+            'is_active' => true,
+        ]);
+        $platformAdmin = User::factory()->create(['is_super_admin' => false, 'platform_role' => 'platform_admin']);
+        $target = User::factory()->create(['name' => 'Original Name']);
+
+        Sanctum::actingAs($platformAdmin);
+
+        $this->getJson('http://platform.localhost/api/superadmin/apps')
+            ->assertForbidden()
+            ->assertJsonPath('required_permission', 'apps.view');
+        $this->getJson('http://platform.localhost/api/superadmin/apps/'.$app->id)
+            ->assertForbidden()
+            ->assertJsonPath('required_permission', 'apps.view');
+        $this->postJson('http://platform.localhost/api/superadmin/apps', [
+            'name' => 'Blocked App',
+            'client_id' => 'blocked-client',
+            'client_secret' => 'blocked-secret',
+            'redirect_uri' => 'https://blocked.example.test/callback',
+        ])->assertForbidden()->assertJsonPath('required_permission', 'apps.manage');
+        $this->putJson('http://platform.localhost/api/superadmin/apps/'.$app->id, ['name' => 'Changed'])
+            ->assertForbidden();
+        $this->deleteJson('http://platform.localhost/api/superadmin/apps/'.$app->id)
+            ->assertForbidden();
+
+        // platform_admin holds users.manage, but user writes stay super-admin only.
+        $this->postJson('http://platform.localhost/api/superadmin/users', [
+            'name' => 'Blocked User',
+            'email' => 'blocked@example.test',
+            'password' => 'Secret123!',
+            'password_confirmation' => 'Secret123!',
+        ])->assertForbidden()->assertJsonPath('message', 'Forbidden: Super Admin access required.');
+        $this->putJson('http://platform.localhost/api/superadmin/users/'.$target->id, [
+            'name' => 'Escalated',
+            'is_super_admin' => true,
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('apps', ['client_id' => 'blocked-client']);
+        $this->assertDatabaseMissing('users', ['email' => 'blocked@example.test']);
+        $this->assertSame('Original Name', $target->fresh()->name);
+        $this->assertFalse((bool) $target->fresh()->is_super_admin);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'permission.denied', 'status' => 'denied']);
+
+        $permissions = $this->getJson('http://platform.localhost/api/superadmin/access-context')
+            ->assertOk()
+            ->json('data.permissions');
+        $this->assertNotContains('apps.view', $permissions);
+        $this->assertNotContains('apps.manage', $permissions);
+
+        $super = User::factory()->create(['is_super_admin' => true, 'platform_role' => 'super_admin']);
+        Sanctum::actingAs($super);
+
+        $context = $this->getJson('http://platform.localhost/api/superadmin/access-context')->assertOk();
+        $this->assertContains('apps.view', $context->json('data.permissions'));
+        $this->assertContains('apps.manage', $context->json('data.permissions'));
+
+        $this->getJson('http://platform.localhost/api/superadmin/apps/'.$app->id)
+            ->assertOk()
+            ->assertJsonPath('data.id', $app->id);
+
+        $this->getJson('http://localhost/api/superadmin/apps')->assertNotFound();
+        $this->postJson('http://localhost/api/superadmin/users', [])->assertNotFound();
+    }
+
+    public function test_legacy_web_invoice_pdf_requires_platform_host_and_platform_permission(): void
+    {
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'pdflegacy', 'status' => 'active']));
+        $invoice = PlatformInvoice::create([
+            'tenant_id' => $tenant->id,
+            'invoice_number' => 'LEGACY-PDF-1',
+            'amount' => 100,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+        $regular = User::factory()->create();
+        $url = 'http://platform.localhost/platform-invoices/'.$invoice->id.'/pdf';
+
+        $this->actingAs($regular)->get($url)->assertForbidden();
+        $this->get('http://localhost/platform-invoices/'.$invoice->id.'/pdf')->assertNotFound();
+
+        $super = User::factory()->create(['is_super_admin' => true]);
+        $response = $this->actingAs($super)->get($url)->assertOk();
+
+        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', $response->getContent());
     }
 }

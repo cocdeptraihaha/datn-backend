@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Contract;
 
+use App\Models\App;
+use App\Models\AppInstallation;
+use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
 use App\Models\Tenant;
@@ -10,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TestCase;
@@ -296,5 +300,261 @@ class SuperAdminContractTest extends TestCase
                 $this->assertEqualsWithDelta($amount, $months[$index]['amount'], 0.0001);
             }
         });
+    }
+
+    public function test_apps_index_searches_paginates_and_never_exposes_client_secret(): void
+    {
+        $tenant = $this->makeTenant(['id' => 'appshop', 'status' => 'active']);
+        $alpha = App::create([
+            'name' => 'Alpha App',
+            'client_id' => 'alpha-client',
+            'client_secret' => 'super-secret-alpha',
+            'scopes' => 'read orders',
+            'redirect_uri' => 'https://alpha.example.test/callback',
+            'is_active' => true,
+        ]);
+        App::create([
+            'name' => 'Beta App',
+            'client_id' => 'beta-client',
+            'client_secret' => 'super-secret-beta',
+            'scopes' => null,
+            'redirect_uri' => 'https://beta.example.test/callback',
+            'is_active' => false,
+        ]);
+        Event::fakeFor(fn () => AppInstallation::create([
+            'tenant_id' => $tenant->id,
+            'app_id' => $alpha->id,
+            'access_token' => hash('sha256', 'token'),
+        ]));
+
+        $response = $this->getJson($this->url('apps?search=alpha&page=1'))->assertOk();
+
+        $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
+        $response->assertJsonPath('meta.total', 1);
+        $response->assertJsonPath('meta.current_page', 1);
+        $this->assertJsonListKeys($response, [
+            'id', 'name', 'client_id', 'scopes', 'redirect_uri', 'is_active', 'installations_count',
+        ]);
+        $response->assertJsonPath('data.0.client_id', 'alpha-client');
+        $response->assertJsonPath('data.0.is_active', true);
+        $response->assertJsonPath('data.0.installations_count', 1);
+        $this->assertArrayNotHasKey('client_secret', $response->json('data.0'));
+        $this->assertStringNotContainsString('super-secret-alpha', $response->getContent());
+
+        $this->getJson($this->url('apps/'.$alpha->id))
+            ->assertOk()
+            ->assertJsonPath('data.installations_count', 1)
+            ->assertJsonMissingPath('data.client_secret');
+    }
+
+    public function test_app_crud_omits_secret_preserves_it_when_omitted_and_blocks_delete_when_installed(): void
+    {
+        $created = $this->postJson($this->url('apps'), [
+            'name' => 'Partner App',
+            'client_id' => 'partner-client',
+            'client_secret' => 'raw-partner-secret',
+            'scopes' => 'read',
+            'redirect_uri' => 'https://partner.example.test/callback',
+            'is_active' => true,
+        ])->assertCreated();
+
+        $created->assertJsonPath('message', 'App created successfully.');
+        $created->assertJsonPath('data.client_id', 'partner-client');
+        $created->assertJsonPath('data.installations_count', 0);
+        $this->assertArrayNotHasKey('client_secret', $created->json('data'));
+
+        $appId = $created->json('data.id');
+        $this->assertDatabaseHas('apps', ['id' => $appId, 'client_secret' => 'raw-partner-secret']);
+
+        $updated = $this->putJson($this->url('apps/'.$appId), [
+            'name' => 'Partner App Renamed',
+            'client_id' => 'partner-client',
+            'redirect_uri' => 'https://partner.example.test/callback',
+            'is_active' => false,
+        ])->assertOk();
+
+        $updated->assertJsonPath('data.name', 'Partner App Renamed');
+        $updated->assertJsonPath('data.is_active', false);
+        $this->assertDatabaseHas('apps', ['id' => $appId, 'client_secret' => 'raw-partner-secret']);
+
+        $this->putJson($this->url('apps/'.$appId), ['client_secret' => 'rotated-partner-secret'])
+            ->assertOk();
+        $this->assertDatabaseHas('apps', ['id' => $appId, 'client_secret' => 'rotated-partner-secret']);
+
+        $tenant = $this->makeTenant(['id' => 'installedshop', 'status' => 'active']);
+        Event::fakeFor(fn () => AppInstallation::create([
+            'tenant_id' => $tenant->id,
+            'app_id' => $appId,
+            'access_token' => hash('sha256', 'token'),
+        ]));
+
+        $this->deleteJson($this->url('apps/'.$appId))->assertStatus(409);
+        $this->assertDatabaseHas('apps', ['id' => $appId]);
+
+        $fresh = App::create([
+            'name' => 'Fresh App',
+            'client_id' => 'fresh-client',
+            'client_secret' => 'fresh-secret',
+            'scopes' => null,
+            'redirect_uri' => 'https://fresh.example.test/callback',
+            'is_active' => true,
+        ]);
+
+        $this->deleteJson($this->url('apps/'.$fresh->id))
+            ->assertOk()
+            ->assertJsonPath('message', 'App deleted successfully.');
+        $this->assertDatabaseMissing('apps', ['id' => $fresh->id]);
+
+        foreach (AuditLog::query()->whereIn('action', ['app.created', 'app.updated', 'app.deleted'])->get() as $log) {
+            $this->assertStringNotContainsString('partner-secret', json_encode($log->changes));
+            $this->assertStringNotContainsString('rotated-partner-secret', json_encode($log->changes));
+        }
+    }
+
+    public function test_app_redirect_uri_requires_an_http_or_https_url(): void
+    {
+        $payload = [
+            'name' => 'URL App',
+            'client_id' => 'url-client',
+            'client_secret' => 'url-secret',
+            'scopes' => null,
+            'redirect_uri' => 'javascript:alert(1)',
+            'is_active' => true,
+        ];
+
+        $this->postJson($this->url('apps'), $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('redirect_uri');
+
+        $this->postJson($this->url('apps'), ['redirect_uri' => 'ftp://example.test/cb'] + $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('redirect_uri');
+
+        $app = App::create([
+            'name' => 'URL App',
+            'client_id' => 'url-client',
+            'client_secret' => 'url-secret',
+            'scopes' => null,
+            'redirect_uri' => 'https://url.example.test/cb',
+            'is_active' => true,
+        ]);
+
+        $this->putJson($this->url('apps/'.$app->id), ['redirect_uri' => 'not-a-url'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('redirect_uri');
+
+        $this->putJson($this->url('apps/'.$app->id), ['redirect_uri' => 'http://url.example.test/cb'])
+            ->assertOk()
+            ->assertJsonPath('data.redirect_uri', 'http://url.example.test/cb');
+    }
+
+    public function test_user_create_and_update_omit_password_and_revoke_sessions_on_sensitive_change(): void
+    {
+        $created = $this->postJson($this->url('users'), [
+            'name' => 'Platform Staff',
+            'email' => 'staff@example.test',
+            'password' => 'Secret123!',
+            'password_confirmation' => 'Secret123!',
+            'is_super_admin' => true,
+            'platform_role' => 'super_admin',
+        ])->assertCreated();
+
+        $created->assertJsonPath('message', 'User created successfully.');
+        $created->assertJsonPath('data.email', 'staff@example.test');
+        $this->assertArrayNotHasKey('password', $created->json('data'));
+
+        $newUser = User::where('email', 'staff@example.test')->firstOrFail();
+        $this->assertFalse((bool) $newUser->is_super_admin);
+        $this->assertNull($newUser->platform_role);
+        $this->assertTrue(Hash::check('Secret123!', $newUser->password));
+
+        $this->postJson($this->url('users'), [
+            'name' => 'Missing Confirm',
+            'email' => 'confirm@example.test',
+            'password' => 'Secret123!',
+        ])->assertUnprocessable()->assertJsonValidationErrors('password');
+
+        $target = User::factory()->create(['name' => 'Old Name', 'email' => 'old@example.test']);
+        $target->createToken('browser');
+
+        $renamed = $this->putJson($this->url('users/'.$target->id), [
+            'name' => 'Renamed',
+            'is_super_admin' => true,
+            'platform_role' => 'super_admin',
+        ])->assertOk();
+
+        $renamed->assertJsonPath('message', 'User updated successfully.');
+        $renamed->assertJsonPath('data.name', 'Renamed');
+        $this->assertSame(1, $target->tokens()->count());
+        $this->assertFalse((bool) $target->fresh()->is_super_admin);
+        $this->assertNull($target->fresh()->platform_role);
+
+        $updated = $this->putJson($this->url('users/'.$target->id), [
+            'email' => 'new@example.test',
+        ])->assertOk();
+
+        $this->assertArrayNotHasKey('password', $updated->json('data'));
+        $target->refresh();
+        $this->assertSame('new@example.test', $target->email);
+        $this->assertNull($target->email_verified_at);
+        $this->assertSame(0, $target->tokens()->count());
+
+        $target->createToken('after-email-change');
+        $passwordUpdated = $this->putJson($this->url('users/'.$target->id), [
+            'password' => 'Another123!',
+            'password_confirmation' => 'Another123!',
+        ])->assertOk();
+
+        $this->assertArrayNotHasKey('password', $passwordUpdated->json('data'));
+        $target->refresh();
+        $this->assertTrue(Hash::check('Another123!', $target->password));
+        $this->assertSame(0, $target->tokens()->count());
+
+        $log = AuditLog::query()->where('action', 'user.updated')->latest('id')->firstOrFail();
+        $this->assertStringNotContainsString('Another123!', json_encode($log->changes));
+
+        // Extras cannot demote the last super admin or change platform fields.
+        $admin = auth()->user();
+        $this->putJson($this->url('users/'.$admin->id), [
+            'name' => 'Still Admin',
+            'is_super_admin' => false,
+            'platform_role' => null,
+        ])->assertOk();
+        $admin->refresh();
+        $this->assertTrue((bool) $admin->is_super_admin);
+    }
+
+    public function test_platform_invoice_pdf_returns_a_binary_pdf(): void
+    {
+        $tenant = $this->makeTenant(['id' => 'pdfshop', 'status' => 'active']);
+        $plan = Plan::create(['name' => 'Starter', 'slug' => 'pdf-starter', 'price' => 100, 'interval' => 'month']);
+        $invoice = PlatformInvoice::create([
+            'tenant_id' => $tenant->id,
+            'plan_id' => $plan->id,
+            'invoice_number' => 'PDF-001',
+            'amount' => 100,
+            'status' => 'paid',
+            'paid_at' => now(),
+            'notes' => 'Hóa đơn mô phỏng tiếng Việt',
+        ]);
+
+        $invoice->load(['tenant.domains', 'plan']);
+        $html = view('pdf.platform-invoice', ['invoice' => $invoice])->render();
+        $this->assertStringContainsString('VND 100.00', $html);
+        $this->assertStringContainsString('DejaVu Sans', $html);
+        $this->assertStringContainsString('HÓA ĐƠN MÔ PHỎNG', $html);
+        $this->assertStringContainsString('SANDBOX', $html);
+        $this->assertStringNotContainsString('$100', $html);
+
+        $invoice->currency = 'USD';
+        $usdHtml = view('pdf.platform-invoice', ['invoice' => $invoice])->render();
+        $this->assertStringContainsString('USD 100.00', $usdHtml);
+        $this->assertStringNotContainsString('$100', $usdHtml);
+
+        $response = $this->get($this->url('invoices/'.$invoice->id.'/pdf'))->assertOk();
+
+        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+        $this->assertStringContainsString('DejaVuSans', $response->getContent());
     }
 }
