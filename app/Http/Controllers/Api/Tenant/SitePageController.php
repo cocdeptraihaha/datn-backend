@@ -26,4 +26,13 @@ class SitePageController extends Controller
     {
         return ApiResponse::item($service->publishedStorefrontAppearance());
     }
+
+    /**
+     * Resolve the published product layout for the current tenant:
+     * product > category > shop > null (storefront hardcoded fallback).
+     */
+    public function productLayout(string $identifier, SitePageService $service): JsonResponse
+    {
+        return ApiResponse::item($service->publishedProductLayout($identifier));
+    }
 }

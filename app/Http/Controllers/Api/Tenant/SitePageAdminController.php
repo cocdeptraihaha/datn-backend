@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Exceptions\SitePageVersionConflict;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\CreateSitePageRequest;
 use App\Http\Requests\Tenant\PublishSitePageRequest;
+use App\Http\Requests\Tenant\RestoreSitePageVersionRequest;
 use App\Http\Requests\Tenant\SaveSitePageDraftRequest;
 use App\Http\Responses\ApiResponse;
 use App\Models\SitePage;
+use App\Models\SitePageVersion;
 use App\Services\Tenant\SitePageDiff;
 use App\Services\Tenant\SitePageService;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +27,53 @@ class SitePageAdminController extends Controller
     public function show(string $slug, SitePageService $service): JsonResponse
     {
         $page = $service->find($slug);
+
+        return ApiResponse::item($this->detail($page, $service));
+    }
+
+    public function store(CreateSitePageRequest $request, SitePageService $service): JsonResponse
+    {
+        $page = $service->createPage(
+            $request->validated('slug'),
+            $request->validated('title'),
+            $request->validated('page_type'),
+        );
+
+        return ApiResponse::item($this->detail($page, $service), 201);
+    }
+
+    public function versions(string $slug, SitePageService $service): JsonResponse
+    {
+        $page = $service->find($slug);
+
+        $versions = $service->versions($page)
+            ->map(fn (SitePageVersion $version): array => [
+                'version' => $version->version,
+                'published_at' => $version->published_at?->toIso8601String(),
+            ])
+            ->values()
+            ->all();
+
+        return ApiResponse::collection($versions);
+    }
+
+    public function restoreVersion(
+        RestoreSitePageVersionRequest $request,
+        string $slug,
+        int $version,
+        SitePageService $service,
+    ): JsonResponse {
+        $page = $service->find($slug);
+
+        try {
+            $page = $service->restoreVersion(
+                $page,
+                $version,
+                $request->validated('expected_version'),
+            );
+        } catch (SitePageVersionConflict $exception) {
+            return $this->conflict($exception);
+        }
 
         return ApiResponse::item($this->detail($page, $service));
     }

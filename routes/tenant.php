@@ -32,6 +32,7 @@ Route::middleware([
     Route::get('/shop-info', [TenantInfoController::class, 'show']);
     Route::get('/storefront-status', [TenantInfoController::class, 'status']);
     Route::get('/site-pages/{slug}', [SitePageController::class, 'show']);
+    Route::get('/product-layout/{identifier}', [SitePageController::class, 'productLayout']);
     Route::get('/storefront-theme', [SitePageController::class, 'theme']);
     Route::get('/categories', [TenantCategoryController::class, 'index']);
     Route::get('/products', [TenantProductController::class, 'index']);
