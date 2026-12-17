@@ -9,6 +9,7 @@ use App\Http\Responses\ApiResponse;
 use App\Mail\StaffInvitationMail;
 use App\Models\StaffInvitation;
 use App\Models\Tenant;
+use App\Services\Platform\QuotaService;
 use App\Support\StaffPermissionCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -81,6 +82,9 @@ class TenantStaffInvitationController extends Controller
 
                 return $invitation->refresh();
             }
+
+            $tenant = Tenant::on($central)->whereKey($tenantId)->lockForUpdate()->firstOrFail();
+            app(QuotaService::class)->assertWithin($tenant, 'staff', 1);
 
             return StaffInvitation::on($central)->create($attributes + ['tenant_id' => $tenantId]);
         });

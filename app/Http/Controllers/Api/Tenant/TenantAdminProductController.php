@@ -13,6 +13,8 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Tenant;
+use App\Services\Platform\QuotaService;
 use App\Services\Tenant\ProductVariantService;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
@@ -73,26 +75,34 @@ class TenantAdminProductController extends Controller
             $counter++;
         }
 
-        $product = DB::transaction(function () use ($validated, $slug) {
-            $product = Product::create([
-                'category_id' => $validated['category_id'] ?? null,
-                'name' => $validated['name'],
-                'slug' => $slug,
-                'description' => $validated['description'] ?? null,
-                'brand' => $validated['brand'] ?? null,
-                'base_price' => $validated['base_price'] ?? 0,
-                'specs' => $validated['specs'] ?? null,
-                'is_active' => $validated['is_active'] ?? true,
-            ]);
+        $create = function () use ($validated, $slug) {
+            return DB::transaction(function () use ($validated, $slug) {
+                $product = Product::create([
+                    'category_id' => $validated['category_id'] ?? null,
+                    'name' => $validated['name'],
+                    'slug' => $slug,
+                    'description' => $validated['description'] ?? null,
+                    'brand' => $validated['brand'] ?? null,
+                    'base_price' => $validated['base_price'] ?? 0,
+                    'specs' => $validated['specs'] ?? null,
+                    'is_active' => $validated['is_active'] ?? true,
+                ]);
 
-            if (! empty($validated['variants'])) {
-                foreach ($validated['variants'] as $variantData) {
-                    $this->variants->createVariantForProduct($product, $variantData);
+                if (! empty($validated['variants'])) {
+                    foreach ($validated['variants'] as $variantData) {
+                        $this->variants->createVariantForProduct($product, $variantData);
+                    }
                 }
-            }
 
-            return $product;
-        });
+                return $product;
+            });
+        };
+
+        $tenantId = tenant('id');
+        $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;
+        $product = $tenant
+            ? app(QuotaService::class)->enforce($tenant, 'products', 1, $create)
+            : $create();
 
         StorefrontCache::invalidate();
 

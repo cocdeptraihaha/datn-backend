@@ -16,6 +16,8 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ReviewImage;
 use App\Models\SitePage;
+use App\Models\Tenant;
+use App\Services\Platform\QuotaService;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -48,28 +50,42 @@ class TenantMediaController extends Controller
     public function store(StoreMediaRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $file = $request->file('file');
+        $incrementMb = max(1, (int) ceil(((int) $file->getSize()) / 1048576));
 
         // Fall back to the local disk when R2 is not configured (tests/local dev).
         $disk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';
-        $file = $request->file('file');
-        $path = $file->storePubliclyAs(
-            'tenants/'.(tenant('id') ?? 'central').'/media/'.now()->format('Y/m'),
-            Str::uuid().'.'.($file->guessExtension() ?: 'bin'),
-            ['disk' => $disk],
-        );
+        $tenantId = tenant('id');
+        $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;
 
-        if ($path === false) {
+        $save = function () use ($file, $validated, $disk) {
+            $path = $file->storePubliclyAs(
+                'tenants/'.(tenant('id') ?? 'central').'/media/'.now()->format('Y/m'),
+                Str::uuid().'.'.($file->guessExtension() ?: 'bin'),
+                ['disk' => $disk],
+            );
+
+            if ($path === false) {
+                return null;
+            }
+
+            return Media::create([
+                'disk' => $disk,
+                'path' => $path,
+                'url' => Storage::disk($disk)->url($path),
+                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                'size_bytes' => $file->getSize(),
+                'alt_text' => $validated['alt_text'] ?? null,
+            ]);
+        };
+
+        $media = $tenant
+            ? app(QuotaService::class)->enforce($tenant, 'storage_mb', $incrementMb, $save)
+            : $save();
+
+        if ($media === null) {
             return response()->json(['message' => 'Không lưu được tệp tin.'], 500);
         }
-
-        $media = Media::create([
-            'disk' => $disk,
-            'path' => $path,
-            'url' => Storage::disk($disk)->url($path),
-            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
-            'size_bytes' => $file->getSize(),
-            'alt_text' => $validated['alt_text'] ?? null,
-        ]);
 
         return ApiResponse::entity(MediaResource::make($media), 'Tải lên media thành công', [], 201);
     }

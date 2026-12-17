@@ -9,15 +9,31 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
 use App\Models\Subscription;
+use App\Models\SupportTicket;
+use App\Models\SystemAlert;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Platform\AnalyticsService;
+use App\Services\Platform\PlatformStatsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class SuperAdminDashboardController extends Controller
 {
+    public function __construct(
+        private readonly PlatformStatsService $stats,
+        private readonly AnalyticsService $analytics,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
+        $request->validate([
+            'extended' => 'nullable|boolean',
+            'from' => 'nullable|date_format:Y-m-d',
+            'to' => 'nullable|date_format:Y-m-d',
+        ]);
+
         $totalTenants = Tenant::assigned()->count();
         $activeTenants = Tenant::where('status', 'active')->count();
         $suspendedTenants = Tenant::where('status', 'suspended')->count();
@@ -54,21 +70,116 @@ class SuperAdminDashboardController extends Controller
 
         $activeSubscriptions = (int) $planBreakdown->sum('subscriptions_count');
 
-        // Dashboard là payload dựng tay, không phải một entity — dạng C.
-        return ApiResponse::item([
-            'metrics' => [
-                'total_tenants' => $totalTenants,
-                'active_tenants' => $activeTenants,
-                'suspended_tenants' => $suspendedTenants,
-                'total_users' => $totalUsers,
-                'total_super_admins' => $totalSuperAdmins,
-                'total_plans' => $totalPlans,
-                'active_subscriptions' => $activeSubscriptions,
-            ],
+        $counts = $this->stats->tenantAndSubscriptionCounts();
+
+        $metrics = [
+            'total_tenants' => $totalTenants,
+            'active_tenants' => $activeTenants,
+            'suspended_tenants' => $suspendedTenants,
+            'total_users' => $totalUsers,
+            'total_super_admins' => $totalSuperAdmins,
+            'total_plans' => $totalPlans,
+            'active_subscriptions' => $activeSubscriptions,
+            'trialing_tenants' => $counts['trialing_tenants'],
+            'expired_tenants' => $counts['expired_tenants'],
+            'paid_active_tenants' => $counts['paid_active_tenants'],
+        ];
+
+        $payload = [
+            'metrics' => $metrics,
             'recent_tenants' => TenantResource::collection($recentTenants)->resolve(),
             'plan_breakdown' => PlanResource::collection($planBreakdown)->resolve(),
             'plan_fees' => ['months' => $this->planFees()],
-        ]);
+        ];
+
+        if ($request->boolean('extended') || $request->filled('from') || $request->filled('to')) {
+            $extended = $this->extendedPayload($request);
+            $periodMetrics = $extended['period_metrics'] ?? [];
+            unset($extended['period_metrics']);
+            $payload['metrics'] = array_merge($payload['metrics'], $periodMetrics);
+            $payload += $extended;
+        }
+
+        // Dashboard là payload dựng tay, không phải một entity — dạng C.
+        return ApiResponse::item($payload);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function extendedPayload(Request $request): array
+    {
+        $timezone = 'Asia/Ho_Chi_Minh';
+        $to = $request->filled('to') ? Carbon::parse($request->input('to'), $timezone)->endOfDay() : now($timezone)->endOfDay();
+        $from = $request->filled('from') ? Carbon::parse($request->input('from'), $timezone)->startOfDay() : $to->copy()->subDays(29)->startOfDay();
+
+        if ($from->greaterThan($to)) {
+            [$from, $to] = [$to->copy()->startOfDay(), $from->copy()->endOfDay()];
+        }
+
+        $tenants = Tenant::assigned()->with('domains')->get();
+        $growth = [];
+
+        foreach ($tenants as $tenant) {
+            $assignedAt = $this->stats->assignedAt($tenant);
+
+            if ($assignedAt->greaterThanOrEqualTo($from) && $assignedAt->lessThanOrEqualTo($to)) {
+                $key = $assignedAt->copy()->setTimezone($timezone)->toDateString();
+                $growth[$key] = ($growth[$key] ?? 0) + 1;
+            }
+        }
+
+        ksort($growth);
+        $growthSeries = collect($growth)->map(fn ($count, $date) => ['date' => $date, 'new_tenants' => $count])->values()->all();
+
+        $analytics = $this->analytics->report($from->toDateString(), $to->toDateString());
+
+        $openTickets = SupportTicket::query()->whereIn('status', ['open', 'pending'])->count();
+        $openSystemAlerts = SystemAlert::query()->where('status', 'open')->count();
+
+        $alerts = array_values(array_filter([
+            $this->stats->tenantAndSubscriptionCounts()['expired_tenants'] > 0
+                ? ['type' => 'expired_subscriptions', 'count' => $this->stats->tenantAndSubscriptionCounts()['expired_tenants']]
+                : null,
+            $this->stats->tenantAndSubscriptionCounts()['suspended_tenants'] > 0
+                ? ['type' => 'suspended_tenants', 'count' => $this->stats->tenantAndSubscriptionCounts()['suspended_tenants']]
+                : null,
+            $openTickets > 0 ? ['type' => 'open_support_tickets', 'count' => $openTickets] : null,
+            $openSystemAlerts > 0 ? ['type' => 'open_system_alerts', 'count' => $openSystemAlerts] : null,
+        ]));
+
+        return [
+            'period' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'timezone' => $timezone,
+            ],
+            'period_metrics' => [
+                'new_tenants_in_period' => array_sum(array_column($growthSeries, 'new_tenants')),
+                'new_users_in_period' => User::query()
+                    ->whereBetween('created_at', [$from->copy()->utc(), $to->copy()->utc()])
+                    ->count(),
+            ],
+            'subscription_status' => $analytics['kpis']['subscriptions']['states'],
+            'growth' => $growthSeries,
+            'alerts' => $alerts,
+            'support' => [
+                'open_tickets' => $openTickets,
+                'list_filter' => ['status' => 'open'],
+            ],
+            'commerce' => $analytics['kpis']['commerce'],
+            'saas_revenue' => $analytics['kpis']['saas_revenue'],
+            'data_quality' => [
+                'partial_sources' => $analytics['partial_sources'],
+                'tenant_status_vs_subscription' => 'Trạng thái shop (active/suspended) tách biệt trạng thái đăng ký (trialing/expired/active).',
+            ],
+            'links' => [
+                'tenants' => '/api/superadmin/tenants',
+                'subscriptions_expired' => '/api/superadmin/subscriptions?filter=expired',
+                'subscriptions_expiring' => '/api/superadmin/subscriptions?filter=expiring',
+                'support_tickets' => '/api/superadmin/support-tickets?status=open',
+            ],
+        ];
     }
 
     private function planFees(): array
