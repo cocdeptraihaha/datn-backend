@@ -11,6 +11,8 @@ use App\Services\Platform\AuditLogger;
 use App\Services\Platform\PlatformPermissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class SuperAdminUserController extends Controller
@@ -52,6 +54,89 @@ class SuperAdminUserController extends Controller
         return ApiResponse::paginated(
             $query->latest('created_at')->paginate($request->input('per_page', 15))
                 ->through(fn (User $user) => UserResource::make($user)->resolve()),
+        );
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $denied = $this->denyNonSuperAdmin($request);
+
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|email|max:255|unique:users,email',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $user = User::create([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'password' => Hash::make($validated['password']),
+        ]);
+
+        $this->audit->record($request->user(), 'user.created', 'user', $user->id, 'success', null, [
+            'after' => $user->only(['name', 'email']),
+        ]);
+
+        return ApiResponse::entity(
+            UserResource::make($user->load('tenants.domains')),
+            'User created successfully.',
+            [],
+            201,
+        );
+    }
+
+    public function update(Request $request, User $user): JsonResponse
+    {
+        $denied = $this->denyNonSuperAdmin($request);
+
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:255',
+            'email' => ['sometimes', 'required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => 'sometimes|nullable|string|min:8|confirmed',
+        ]);
+
+        $before = $user->only(['name', 'email']);
+        $sensitive = false;
+
+        if (array_key_exists('name', $validated)) {
+            $user->name = $validated['name'];
+        }
+
+        if (array_key_exists('email', $validated) && $validated['email'] !== $user->email) {
+            $user->email = $validated['email'];
+            $user->email_verified_at = null;
+            $sensitive = true;
+        }
+
+        if (array_key_exists('password', $validated) && filled($validated['password'])) {
+            $user->password = Hash::make($validated['password']);
+            $sensitive = true;
+        }
+
+        $user->save();
+
+        if ($sensitive) {
+            $user->tokens()->delete();
+        }
+
+        $this->audit->record($request->user(), 'user.updated', 'user', $user->id, 'success', null, [
+            'before' => $before,
+            'after' => $user->only(['name', 'email']),
+            'sensitive_change' => $sensitive,
+            'sessions_revoked' => $sensitive,
+        ]);
+
+        return ApiResponse::entity(
+            UserResource::make($user->fresh()->load('tenants.domains')),
+            'User updated successfully.',
         );
     }
 
@@ -105,5 +190,24 @@ class SuperAdminUserController extends Controller
             UserResource::make($user->load('tenants.domains')),
             'User super admin status updated successfully.',
         );
+    }
+
+    private function denyNonSuperAdmin(Request $request): ?JsonResponse
+    {
+        $actor = $request->user();
+
+        if ($this->permissions->isSuperAdmin($actor)) {
+            return null;
+        }
+
+        $this->audit->denied($actor, 'permission.denied', 'Chỉ super admin mới được tạo hoặc sửa tài khoản qua API này.', [
+            'permission' => 'super_admin',
+            'method' => $request->method(),
+            'path' => $request->path(),
+        ]);
+
+        return response()->json([
+            'message' => 'Forbidden: Super Admin access required.',
+        ], 403);
     }
 }
