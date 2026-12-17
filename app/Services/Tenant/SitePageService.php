@@ -375,7 +375,7 @@ class SitePageService
         $this->collectMediaIds($payload, $ids);
 
         if ($ids === []) {
-            return $this->normalizeZones($payload);
+            return $this->normalizeWireShape($payload);
         }
 
         $media = Media::query()
@@ -383,21 +383,74 @@ class SitePageService
             ->get()
             ->keyBy('id');
 
-        return $this->normalizeZones($this->hydrateValue($payload, $media));
+        return $this->normalizeWireShape($this->hydrateValue($payload, $media));
     }
 
     /**
      * Laravel decodes an empty JSON object into an empty PHP array, which
-     * json_encode would then serialize back as an array. Force the wire shape
-     * back to a JSON object so the editor's strict Zod schema stays happy.
+     * json_encode would then serialize back as an array. Restore the wire
+     * shape at the response boundary so the editor's strict Zod schema sees
+     * objects for root.props, block props and zones while content, zone lists
+     * and GridSection slots stay JSON arrays.
      */
-    private function normalizeZones(array $payload): array
+    private function normalizeWireShape(array $payload): array
     {
-        if (array_key_exists('zones', $payload) && $payload['zones'] === []) {
-            $payload['zones'] = new \stdClass;
+        if (array_key_exists('zones', $payload) && is_array($payload['zones'])) {
+            if ($payload['zones'] === []) {
+                $payload['zones'] = new \stdClass;
+            } else {
+                foreach ($payload['zones'] as $zone => $blocks) {
+                    if (is_array($blocks)) {
+                        $payload['zones'][$zone] = $this->normalizeBlockList($blocks);
+                    }
+                }
+            }
+        }
+
+        if (isset($payload['root']) && is_array($payload['root'])) {
+            if ($payload['root'] === []) {
+                $payload['root'] = new \stdClass;
+            } elseif (
+                array_key_exists('props', $payload['root'])
+                && is_array($payload['root']['props'])
+                && $payload['root']['props'] === []
+            ) {
+                $payload['root']['props'] = new \stdClass;
+            }
+        }
+
+        if (isset($payload['content']) && is_array($payload['content'])) {
+            $payload['content'] = $this->normalizeBlockList($payload['content']);
         }
 
         return $payload;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $blocks
+     * @return array<int|string, mixed>
+     */
+    private function normalizeBlockList(array $blocks): array
+    {
+        foreach ($blocks as $index => $block) {
+            if (! is_array($block) || ! isset($block['props']) || ! is_array($block['props'])) {
+                continue;
+            }
+
+            if ($block['props'] === []) {
+                $block['props'] = new \stdClass;
+            } elseif (($block['type'] ?? null) === 'GridSection') {
+                foreach (self::GRID_SLOT_NAMES as $slot) {
+                    if (isset($block['props'][$slot]) && is_array($block['props'][$slot])) {
+                        $block['props'][$slot] = $this->normalizeBlockList($block['props'][$slot]);
+                    }
+                }
+            }
+
+            $blocks[$index] = $block;
+        }
+
+        return $blocks;
     }
 
     public function validatePayload(array $data, ?string $slug = null): void
