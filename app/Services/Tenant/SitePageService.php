@@ -6,6 +6,8 @@ use App\Exceptions\SitePageVersionConflict;
 use App\Models\Category;
 use App\Models\Media;
 use App\Models\SitePage;
+use App\Models\Tenant;
+use App\Services\Platform\TemplateService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -264,6 +266,10 @@ class SitePageService
         }
 
         $this->validateLinks($data);
+
+        $tenantId = tenant('id');
+        $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;
+        app(TemplateService::class)->assertPageComponentsAllowed($tenant, $data);
     }
 
     /**
