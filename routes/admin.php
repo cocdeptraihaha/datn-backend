@@ -45,6 +45,10 @@ Route::middleware('tenant.permission:orders.view')->group(function () {
 
 Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->group(function () {
     Route::get('/', [SitePageAdminController::class, 'index']);
+    Route::post('/', [SitePageAdminController::class, 'store']);
+    Route::get('/{slug}/versions', [SitePageAdminController::class, 'versions']);
+    Route::post('/{slug}/versions/{version}/restore', [SitePageAdminController::class, 'restoreVersion'])
+        ->whereNumber('version');
     Route::get('/{slug}', [SitePageAdminController::class, 'show']);
     Route::put('/{slug}/draft', [SitePageAdminController::class, 'updateDraft']);
     Route::post('/{slug}/publish', [SitePageAdminController::class, 'publish']);
