@@ -8,13 +8,13 @@ Tài liệu liên quan: `backend/ROADMAP.md` (trạng thái và hạng mục cò
 
 ## 1. Mô hình tổng thể
 
-Laravel là **Model + Controller**, trả JSON REST cho hai View Next.js và dùng Blade/Filament cho cổng quản trị nền tảng.
+Laravel là **Model + Controller**, trả JSON REST cho hai View Next.js (storefront/merchant admin và cổng superadmin). Cổng quản trị nền tảng dùng API `/api/superadmin/*`; Filament đã được gỡ bỏ.
 
 ```
                        [ VIEW ]
-   Next.js storefront + merchant admin        Laravel Blade + Filament
-   (frontend/src/app/(storefront), (app))     (backend/resources/views, backend/app/Filament)
-                       │ REST JSON                          │ server-rendered
+   Next.js storefront + merchant admin        Next.js Super Admin portal
+   (frontend/src/app/(storefront), (app))     (platform host, gọi /api/superadmin/*)
+                       │ REST JSON                          │ REST JSON
                        ▼                                    ▼
                     [ CONTROLLER + MIDDLEWARE ]  (backend/routes, app/Http)
    routes/tenant.php  → storefront/customer theo domain
@@ -33,7 +33,7 @@ Laravel là **Model + Controller**, trả JSON REST cho hai View Next.js và dù
 Ba tầng host được tách bằng middleware `host.scope` (`EnsureHostScope`):
 
 - **root** (`localhost` / `<root-domain>`): auth merchant, tạo cửa hàng, `/admin` merchant.
-- **platform** (`platform.<root-domain>`): superadmin API + Filament.
+- **platform** (`platform.<root-domain>`): superadmin API `/api/superadmin/*`.
 - **tenant** (`<shop>.<root-domain>`): storefront và customer.
 
 ---
@@ -50,7 +50,7 @@ Ba tầng host được tách bằng middleware `host.scope` (`EnsureHostScope`)
 
 1. `routes/tenant.php`: storefront/customer. Middleware theo thứ tự: `api`, `UseRequestedTenantHost`, `InitializeTenancyByDomain`, `PreventAccessFromCentralDomains`. `UseRequestedTenantHost` cho phép storefront gửi header `X-Tenant-Host` khi API base vẫn là env.
 2. `routes/api.php`: central (`/api/auth/*`, `/api/subscription/*`), merchant admin (`/api/admin/*` nạp từ `routes/admin.php` qua `InitializeTenancyForAdmin`), superadmin (`/api/superadmin/*`, host `platform`), webhook `POST /api/webhooks/sepay-bank-hub`.
-3. `routes/web.php`: trang Blade tối thiểu (`/`, tải PDF hóa đơn nền tảng). Cổng quản trị nền tảng thực tế là **Filament**, không phải trang Blade tự dựng: `app/Providers/Filament/SuperadminPanelProvider.php` và `app/Filament/**` (Tenants, Plans, Users, Apps, PlatformInvoices, SystemSettings).
+3. `routes/web.php`: trang Blade tối thiểu (`/`). Cổng quản trị nền tảng là Next.js Super Admin portal gọi `/api/superadmin/*`; backend chỉ cung cấp API và không còn panel Filament hay route web PDF hóa đơn.
 
 ### Bước 3 — Middleware và phân quyền
 
@@ -67,10 +67,10 @@ Ba tầng host được tách bằng middleware `host.scope` (`EnsureHostScope`)
 2. Tenant (`database/migrations/tenant/`): `Category`, `Product`, `ProductVariant`, `Attribute`, `AttributeValue`, `VariantAttributeValue`, `Media`, `ProductImage`, `Customer`, `Cart`, `CartItem`, `Order`, `OrderItem`, `Location`, `InventoryLevel`, `InventoryMovement`, `InventoryReservation`, `StockTransfer`, `Fulfillment`, `OrderReturn`, `Discount`, `CustomerSegment`, `Review`, `ReviewImage`, `SitePage`, `BankHubPayment`, `Webhook`.
 3. Bảng nào thuộc central phải `getConnectionName()` về central; model tenant để mặc định để đọc trên connection tenant. Chi tiết cột/xem `backend/docs/database_schema.md`.
 
-### Bước 5 — View (Next.js và Filament)
+### Bước 5 — View (Next.js)
 
 1. Storefront và merchant admin: `frontend/src/app/(storefront)/[store]/…` và `frontend/src/app/(app)/…` (admin, auth, superadmin), gọi API qua `frontend/src/lib/`. `frontend/src/middleware.ts` rewrite host tenant.
-2. Cổng nền tảng: Filament (`app/Filament/**`) cùng Blade tối thiểu (`resources/views`).
+2. Cổng nền tảng: Next.js Super Admin portal trên platform host, gọi `/api/superadmin/*`. Backend không còn view quản trị server-rendered; PDF hóa đơn tải qua `GET /api/superadmin/invoices/{id}/pdf`.
 
 ---
 
@@ -78,9 +78,9 @@ Ba tầng host được tách bằng middleware `host.scope` (`EnsureHostScope`)
 
 | Câu hỏi | Điểm mấu chốt | File dẫn chứng |
 |---|---|---|
-| **1. Kiến trúc gì?** | MVC phân tán: Model + Controller ở Laravel; View tách Next.js (storefront/merchant) và Filament (nền tảng). | `backend/routes/{tenant,api,admin}.php`, `backend/app/Providers/Filament/SuperadminPanelProvider.php` |
+| **1. Kiến trúc gì?** | MVC phân tán: Model + Controller ở Laravel; View là Next.js (storefront/merchant và cổng superadmin). | `backend/routes/{tenant,api,admin}.php`, `backend/app/Http/Controllers/Api/SuperAdmin/**` |
 | **2. View khách/chủ shop hoạt động thế nào?** | Next.js App Router; middleware rewrite host tenant; gọi REST API kèm header `Host`/`X-Tenant-Host`. | `frontend/src/middleware.ts`, `backend/routes/tenant.php`, `backend/app/Http/Middleware/UseRequestedTenantHost.php` |
-| **3. View Super Admin ở đâu?** | Filament panel bind `platform_domain`; resources `app/Filament/Resources/**`, widgets `app/Filament/Widgets/**`. | `backend/app/Providers/Filament/SuperadminPanelProvider.php`, `backend/app/Filament/**` |
+| **3. View Super Admin ở đâu?** | Next.js Super Admin portal trên platform host gọi API `/api/superadmin/*`; quyền kiểm bằng `platform.permission:*`, audit append-only. | `backend/routes/api.php`, `backend/app/Http/Controllers/Api/SuperAdmin/**` |
 | **4. Đa ngành hàng dùng mô hình gì?** | EAV cho biến thể: `attributes`/`attribute_values`/`variant_attribute_values` + `product_variants`; thông số động lưu `products.specs` (json). Không cần thêm cột khi thêm ngành. | `backend/database/migrations/tenant/2026_01_01_000001_create_tenant_schema.php` |
 | **5. Cô lập dữ liệu tenant ra sao?** | Schema-per-tenant; middleware chuyển `search_path` sang schema từng tenant; mọi bảng tenant-local không có `tenant_id`/FK central. Bằng chứng runtime ở ROADMAP (SQLite tách file; PostgreSQL schema còn mở). | `backend/app/Http/Middleware/InitializeTenancyForAdmin.php`, `backend/tests/Feature/TenantDatabaseIsolationTest.php` |
 | **6. Phân quyền và actor?** | Role tenant (`owner/admin/staff`) + `token.actor` tách merchant/customer + `tenant.permission`. | `backend/config/tenant_permissions.php`, `backend/app/Http/Middleware/{CheckTenantPermission,CheckTenantRole,RestrictTokenActor}.php` |

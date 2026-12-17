@@ -33,14 +33,14 @@ Không tự đổi vai trò mình, không cấp quyền vượt quyền actor, k
 `super_admin` cuối cùng. `platform_role: null` có nghĩa gỡ sạch quyền nền tảng
 (cả `is_super_admin=false`). `PUT /users/{id}/super-admin` `{is_super_admin:false}`
 cũng gỡ cả `platform_role` và `is_super_admin`. Không thể khóa/hạ super admin đang
-hoạt động cuối cùng qua API hay Eloquent/Filament.
+hoạt động cuối cùng qua API hay Eloquent trực tiếp.
 
 `UserResource` (login, `/auth/me`, `/users`, user detail) luôn trả:
 - `is_super_admin`: true chỉ khi quyền hiệu lực là super admin.
 - `is_platform_user`: true với legacy `is_super_admin` hoặc tài khoản có `platform_role`.
 - `platform_role`: role hiệu lực (`super_admin`, `platform_admin`, `platform_viewer`, ... hoặc `null`).
 Quyền và trạng thái được đọc lại từ DB mỗi request nên đổi vai trò/khóa/trạng thái
-có hiệu lực ngay với token/session hiện hữu. Tài khoản bị khóa không vào được Filament.
+có hiệu lực ngay với token/session hiện hữu. Tài khoản bị khóa bị chặn trên mọi API nền tảng.
 
 ## A · Quản trị cốt lõi
 
@@ -166,7 +166,8 @@ Merchant subscription / multi-shop:
 ## B · Vận hành sản phẩm
 
 ### B1 Billing (sandbox SePay SaaS)
-- `GET /invoices` (shape cũ), `GET /invoices/{id}`, `POST /invoices/{id}/pay`
+- `GET /invoices` (shape cũ), `GET /invoices/{id}`, `GET /invoices/{id}/pdf` (binary PDF,
+  currency fallback VND, đánh dấu sandbox, font DejaVu Sans), `POST /invoices/{id}/pay`
   `{idempotency_key?, amount?, reference?, environment?}` (sandbox, ghi `saas_transactions.gateway=sepay_sandbox`,
   `environment=sandbox`, mặc định `amount=invoice.amount`, `reference=invoice.invoice_number`,
   `environment=sandbox`), `POST /invoices/{id}/refund` `{amount, reason?, idempotency_key?}`,
@@ -346,20 +347,20 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
   `reconciliation:{gmv, sandbox_paid_amount, non_sandbox_gmv, note}`.
   `sandbox_paid_amount` là phần GMV đã trả qua Bank Hub/SePay sandbox (mô phỏng), tuyệt đối
   không phải doanh thu thật/Tenantify; thiếu ngày/shop hoặc shop lỗi nguồn → `partial:true`
-  và `missing_tenant_days > 0`. Dashboard extended và widget Filament đọc cùng nguồn này.
+  và `missing_tenant_days > 0`. Dashboard extended đọc cùng nguồn này.
   Chưa có ngày nào được tổng hợp → `available:false, partial:true` (báo chưa có dữ liệu).
 - `GET /tenants/export?format=csv` (cùng filter với `GET /tenants`); CSV chống
   formula injection (tiền tố `'` cho ô bắt đầu bằng `= + - @`). Header
   `X-Export-Partial` / `X-Export-Rows` báo rõ nếu bị cắt do vượt 5000 dòng.
 
-### Filament
-- Panel `/superadmin` vẫn giới hạn cho super admin thật (`is_super_admin` +
-  `platform_role` null/super_admin) và tài khoản không bị khóa. Resource dùng policy chung với RBAC nền
-  tảng; thao tác ghi qua Filament được `FilamentAuditObserver` ghi audit
-  append-only với cùng cơ chế che dữ liệu nhạy cảm. Không tạo shop qua Filament
-  (TenantPolicy::create = false) để tránh shop thiếu dữ liệu.
+### API-only Super Admin (Filament retired)
+- Filament panel, resources, widgets, provider và `FilamentAuditObserver` đã được gỡ bỏ.
+  Cổng quản trị nền tảng chỉ dùng API `/api/superadmin/*` (Next.js Super Admin portal);
+  route web PDF hóa đơn cũ đã bỏ, PDF tải qua `GET /api/superadmin/invoices/{id}/pdf`.
 - `UserPlatformGuardObserver` chặn hạ/khóa super admin đang hoạt động cuối cùng và giữ
-  `is_super_admin` khớp `platform_role` cả khi sửa qua Eloquent/Filament.
+  `is_super_admin` khớp `platform_role` trên mọi đường ghi Eloquent/API.
+- Không tạo shop trực tiếp qua Eloquent/API ngoài luồng provisioning: `TenantPolicy::create = false`,
+  shop tạo qua `POST /tenants` hoặc luồng `POST /api/auth/stores` có owner/domain/subscription.
 
 ## Bổ sung theo review (2026-12-17)
 

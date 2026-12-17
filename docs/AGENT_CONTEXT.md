@@ -63,14 +63,14 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 ### Workspace
 
 - `backend/` và `frontend/` là **hai Git repo độc lập**; root `DATN/` không phải repo.
-- Backend: Laravel 13, PostgreSQL schema-per-tenant (`stancl/tenancy`), Sanctum, Filament 3.
+- Backend: Laravel 13, PostgreSQL schema-per-tenant (`stancl/tenancy`), Sanctum, Dompdf (hóa đơn PDF).
 - Frontend: Next.js 16 App Router, React 19, TypeScript, Tailwind, Puck 0.24.
 - Mô hình: SaaS thương mại điện tử đa tenant; mỗi store một schema PostgreSQL riêng.
 
 ### Host model hiện tại
 
 - Root `localhost` / `<root-domain>`: marketing, merchant auth, tạo cửa hàng, `/admin`.
-- `platform.localhost` / `platform.<root-domain>`: superadmin auth, `/superadmin`, Filament.
+- `platform.localhost` / `platform.<root-domain>`: superadmin auth, `/api/superadmin/*` cho cổng Next.js.
 - `<shop>.localhost` / `<shop>.<root-domain>`: storefront và customer only.
 
 ### Tính năng đã hoàn thành
@@ -80,7 +80,7 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 - Bán hàng: cart guest, checkout COD/VNPay, order, hủy/hoàn tồn.
 - Kho: location, inventory level/reservation/movement, stock transfer; hoàn trả.
 - Merchant ops: customer/CRM, review, discount, fulfillment, invoice, notification.
-- Platform: tenant/domain, plan/subscription, superadmin API + Filament, app/webhook.
+- Platform: tenant/domain, plan/subscription, superadmin API, app/webhook.
 - Puck site pages: draft/publish/version/media hydration/6 trang mặc định.
 - Tenant pool: pre-provision schema, claim khi tạo cửa hàng, worker bù pool.
 - Store selector: `/admin/select-store` card UI, `X-Tenant-Id`, danh sách `stores` trong access-context.
@@ -140,12 +140,12 @@ php artisan tenant-pool:replenish            # ngoài off-peak: target = min 3
 ### Tách host
 
 - Root `localhost`: merchant auth + `/api/admin/*` + store creation.
-- `platform.localhost`: `/api/superadmin/*` + Filament `/superadmin`.
+- `platform.localhost`: `/api/superadmin/*` (cổng superadmin ở Next.js).
 - `<shop>.localhost`: storefront/customer only; admin API trả 404.
 - `EnsureHostScope` (`admin`/`platform`/`auth`) và `InitializeTenancyForAdmin` (resolve bằng `X-Tenant-Id` hoặc membership đầu tiên).
 - `routes/admin.php` tách khỏi `routes/tenant.php`, load bởi `routes/api.php`.
 - `GET /api/admin/access-context` trả `{ data: { tenant, name, domain, role, permissions, stores } }` (dạng C, `ApiResponse::item`).
-- Filament panel bind `config('tenancy.platform_domain')`.
+- API superadmin chặn theo `host.scope:platform` với `config('tenancy.platform_domain')`.
 
 ## 3. Contract cho frontend
 

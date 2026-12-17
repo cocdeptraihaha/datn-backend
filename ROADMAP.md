@@ -19,7 +19,7 @@ Nguồn đối chiếu: `backend/routes/{tenant,api,admin}.php`, `backend/databa
 | Giỏ guest theo session, checkout COD idempotent, hoàn tồn khi hủy | `TenantCheckoutController`, `IdempotencyMiddleware`, `CheckoutCartFlowTest`, `OrderContractTest` |
 | Kho: location, inventory level/reservation/movement, stock transfer, hoàn trả | `LocationController`, `InventoryController`, `ReturnController`, `ReturnInventoryFlowTest` |
 | Merchant ops: đơn, review, discount, fulfillment, invoice, customer/CRM | `routes/admin.php`, `Contract/*ContractTest.php` |
-| Nền tảng: tenant/domain, plans/subscriptions, superadmin API + Filament, apps | `SuperAdmin*Controller`, `app/Filament/**`, `SuperAdminAccessTest` |
+| Nền tảng: tenant/domain, plans/subscriptions, superadmin API (Next.js portal), apps | `SuperAdmin*Controller`, `SuperAdminAccessTest` |
 | Tạo cửa hàng: tenant pool, claim transaction, fallback khi pool rỗng | `TenantPoolService`, `StoreCreationPoolTest`, `StoreCreationFallbackTest` |
 | Puck: `site_pages` draft/published, autosave `expected_version`, publish, media hydrate, 6 trang mặc định | `SitePageService`, `SitePageApiTest`, `SitePageAccessTest`, `TenantSitePageSeeder` |
 | Bank Hub sandbox: kết nối theo shop, checkout QR, IPN đối soát, nút mô phỏng | `BankHubService`, `BankHubConnectionController`, `BankHubCheckoutController`, `BankHubIpnController`, `BankHubCheckoutTest` |

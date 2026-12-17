@@ -16,7 +16,7 @@ Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện
 | Host | Vai trò |
 |---|---|
 | `<root-domain>` (`localhost`) | Marketing, auth merchant, tạo cửa hàng, `/api/admin/*` |
-| `platform.<root-domain>` (`platform.localhost`) | `/api/superadmin/*`, Filament `/superadmin` |
+| `platform.<root-domain>` (`platform.localhost`) | `/api/superadmin/*` (cổng superadmin Next.js) |
 | `<shop>.<root-domain>` (`lshop.localhost`) | Storefront, giỏ hàng, checkout, customer account; không có admin API |
 
 - Admin merchant chỉ chạy trên root host. Tenant được chọn bằng header `X-Tenant-Id` nếu có; nếu không, backend dùng membership đầu tiên của user.
@@ -29,7 +29,7 @@ Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện
 - PHP 8.3+
 - Composer 2
 - PostgreSQL 14+ (dev/production)
-- Node.js 20+ (build asset Vite/Filament)
+- Node.js 20+ (chỉ cần khi build asset frontend)
 - Redis khuyến nghị cho cache/queue ở production; dev có thể dùng file cache/queue
 
 ## Cài đặt
@@ -111,7 +111,7 @@ php artisan demo-catalog:seed <tenant-id> goc-so
 | Biến | Ý nghĩa | Mặc định |
 |---|---|---|
 | `TENANCY_ROOT_DOMAIN` | Domain gốc cho merchant admin/auth | `localhost` |
-| `TENANCY_PLATFORM_DOMAIN` | Domain superadmin + Filament | `platform.localhost` |
+| `TENANCY_PLATFORM_DOMAIN` | Domain superadmin API (platform host) | `platform.localhost` |
 | `TENANT_POOL_MAX` | Số tenant mẫu tối đa | `10` |
 | `TENANT_POOL_MIN` | Ngưỡng bù pool giờ cao điểm | `3` |
 | `TENANT_POOL_OFFPEAK_START` / `_END` | Khung giờ thấp điểm (giờ Việt Nam) | `1` / `5` |
@@ -245,7 +245,7 @@ FRONTEND_PORT=3000
 - `POST /api/auth/password/forgot|reset`: merchant/superadmin; liên kết trỏ `FRONTEND_URL/auth/reset-password`; reset thu hồi token cũ.
 - `POST /api/customer/otp/request|verify`: khách tại tenant host; gửi mã 6 số qua email, không dùng mật khẩu. Mã lưu hash central, hạn 10 phút, dùng một lần.
 - Checkout có `customer_email` sẽ queue `OrderConfirmationMail`; lỗi SMTP chỉ log, không chặn đơn.
-- Filament superadmin đã bật `passwordReset()` (dùng broker `users`).
+- Superadmin dùng cùng luồng `POST /api/auth/password/forgot|reset` (broker `users`) trên platform host.
 
 ## Kiểm thử
 
@@ -279,14 +279,13 @@ composer test
 ```text
 app/
 ├── Console/Commands/           # tenant-pool:replenish, site-pages:verify-isolation
-├── Filament/                   # Superadmin panel (platform host)
 ├── Http/
 │   ├── Controllers/Api/        # Auth, SuperAdmin, Tenant controllers
 │   ├── Middleware/             # host scope, tenancy admin, RBAC, idempotency
 │   └── Requests/               # Form requests
 ├── Jobs/                       # Seed, webhook, tenant pool
 ├── Models/                     # Central + tenant models
-├── Providers/                  # App, Tenancy, Filament
+├── Providers/                  # App, Tenancy
 └── Services/                   # Inventory, Return, VNPay, SitePage, TenantPool
 
 config/
