@@ -43,6 +43,13 @@ return [
         'ipn_key' => env('SEPAY_BANK_HUB_IPN_KEY'),
     ],
 
+    'sepay_saas' => [
+        // Sandbox-only SaaS billing. Never enable real collection without an approved plan.
+        'environment' => env('SEPAY_SAAS_ENVIRONMENT', 'sandbox'),
+        'webhook_secret' => env('SEPAY_SAAS_WEBHOOK_SECRET'),
+        'gateway' => 'sepay_sandbox',
+    ],
+
     'vnpay' => [
         'tmn_code' => env('VNP_TMN_CODE', ''),
         'hash_secret' => env('VNP_HASH_SECRET', ''),

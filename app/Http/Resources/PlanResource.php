@@ -31,6 +31,10 @@ class PlanResource extends JsonResource
                 array_key_exists('subscriptions_count', $this->resource->getAttributes()),
                 fn () => (int) $this->subscriptions_count,
             ),
+            'trial_days' => $this->when(
+                $request->boolean('extended'),
+                fn () => (int) $this->trial_days,
+            ),
         ];
     }
 }

@@ -15,12 +15,15 @@ class Subscription extends Model
         'starts_at',
         'ends_at',
         'trial_ends_at',
+        'request_key',
+        'cancelled_at',
     ];
 
     protected $casts = [
         'starts_at' => 'datetime',
         'ends_at' => 'datetime',
         'trial_ends_at' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     public function getConnectionName()
@@ -40,6 +43,6 @@ class Subscription extends Model
 
     public function plan(): BelongsTo
     {
-        return $this->belongsTo(Plan::class);
+        return $this->belongsTo(Plan::class)->withTrashed();
     }
 }

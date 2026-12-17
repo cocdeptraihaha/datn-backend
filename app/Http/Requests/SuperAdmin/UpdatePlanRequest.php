@@ -22,6 +22,7 @@ class UpdatePlanRequest extends FormRequest
             'slug' => 'sometimes|nullable|string|max:255|unique:plans,slug,'.$plan->id,
             'price' => 'sometimes|required|numeric|min:0',
             'interval' => 'sometimes|required|string|in:month,year',
+            'trial_days' => 'sometimes|nullable|integer|min:0|max:365',
             'limits' => 'nullable|array',
             'features' => 'nullable|array',
             'is_active' => 'nullable|boolean',

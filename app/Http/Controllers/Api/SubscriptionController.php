@@ -84,6 +84,7 @@ class SubscriptionController extends Controller
             'days_remaining' => $this->subscriptions->daysRemaining($subscription),
             'trial_available' => $this->subscriptions->trialAvailable($user),
             'can_create_store' => $this->subscriptions->hasAccess($user),
+            'can_provision_new_store' => $this->subscriptions->canProvisionStore($user),
         ];
     }
 

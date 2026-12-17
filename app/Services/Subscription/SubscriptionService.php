@@ -8,19 +8,20 @@ use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
- * Nguồn sự thật phía server cho gói cước của tài khoản.
+ * Gói cước phía merchant.
  *
- * Mỗi tài khoản có tối đa một bản ghi subscription (bản ghi được tái sử dụng
- * qua các lần dùng thử/đăng ký/gia hạn). Cho đến khi tạo cửa hàng đầu tiên,
- * subscription chỉ gắn với user; tenant_id được gắn sau đó.
- *
- * Thanh toán được mô phỏng: các kỳ gia hạn sinh PlatformInvoice trạng thái
- * "paid" thay vì gọi cổng thanh toán thật.
+ * - Subscription chưa gắn tenant là gói "tài khoản" dùng trước khi tạo shop đầu tiên.
+ * - Khi shop được cấp, gói chưa gắn được gắn tường minh vào đúng shop đó.
+ * - Sau khi đã gắn, shop chỉ dùng đúng bản ghi của mình; không mượn/gia hạn chéo.
+ * - Shop mới cần một gói chưa gắn mới (subscribe/plan) trước khi cấp.
+ * - Hoá đơn phát sinh luôn ở trạng thái pending sandbox, không tự đánh dấu đã thu tiền.
  */
 class SubscriptionService
 {
@@ -35,7 +36,7 @@ class SubscriptionService
         $subscription = Subscription::query()
             ->with('plan')
             ->where('user_id', $user->id)
-            ->latest('id')
+            ->orderByDesc('id')
             ->first();
 
         if (! $subscription) {
@@ -47,11 +48,29 @@ class SubscriptionService
         return $subscription->fresh('plan');
     }
 
+    /**
+     * Tài khoản còn bất kỳ gói hiệu lực nào (dùng cho hiển thị trạng thái tổng).
+     */
     public function hasAccess(User $user): bool
     {
-        $subscription = $this->current($user);
+        foreach ($this->subscriptionsForUser($user) as $subscription) {
+            $this->advance($subscription);
 
-        return $subscription !== null && $this->usable($subscription);
+            if ($this->usable($subscription)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Có thể cấp thêm shop không? Cần đúng một gói chưa gắn tenant còn hiệu lực.
+     * Gói đã gắn shop A không bao giờ được dùng để cấp shop B.
+     */
+    public function canProvisionStore(User $user): bool
+    {
+        return $this->usableUnassigned($user) !== null;
     }
 
     public function status(?Subscription $subscription): string
@@ -86,12 +105,16 @@ class SubscriptionService
 
     public function startTrial(User $user, ?int $planId = null): Subscription
     {
-        $subscription = $this->current($user);
+        $subscription = $this->latestUnassigned($user);
 
-        if ($subscription && $this->usable($subscription)) {
-            throw ValidationException::withMessages([
-                'subscription' => ['Tài khoản đang có gói cước hoạt động.'],
-            ]);
+        if ($subscription !== null) {
+            $this->advance($subscription);
+
+            if ($this->usable($subscription)) {
+                throw ValidationException::withMessages([
+                    'subscription' => ['Tài khoản đang có gói cước hoạt động.'],
+                ]);
+            }
         }
 
         if ($subscription?->trial_ends_at !== null || ! $this->trialAvailable($user)) {
@@ -104,7 +127,7 @@ class SubscriptionService
         $startsAt = now();
         $trialEndsAt = $startsAt->copy()->addDays($this->trialDays());
 
-        $subscription ??= new Subscription(['user_id' => $user->id]);
+        $subscription ??= new Subscription(['user_id' => $user->id, 'tenant_id' => null]);
 
         $subscription->fill([
             'plan_id' => $plan->id,
@@ -119,19 +142,23 @@ class SubscriptionService
 
     public function subscribe(User $user, ?int $planId = null): Subscription
     {
-        $subscription = $this->current($user);
+        $subscription = $this->latestUnassigned($user);
 
-        if ($subscription && $this->usable($subscription)) {
-            throw ValidationException::withMessages([
-                'subscription' => ['Tài khoản đang có gói cước hoạt động.'],
-            ]);
+        if ($subscription !== null) {
+            $this->advance($subscription);
+
+            if ($this->usable($subscription)) {
+                throw ValidationException::withMessages([
+                    'subscription' => ['Tài khoản đang có gói cước hoạt động.'],
+                ]);
+            }
         }
 
         $plan = $this->resolvePlan($planId);
         $startsAt = now();
         $endsAt = $startsAt->copy()->addMonthNoOverflow();
 
-        $subscription ??= new Subscription(['user_id' => $user->id]);
+        $subscription ??= new Subscription(['user_id' => $user->id, 'tenant_id' => null]);
 
         $subscription->fill([
             'plan_id' => $plan->id,
@@ -140,42 +167,54 @@ class SubscriptionService
             'ends_at' => $endsAt,
         ])->save();
 
-        $this->recordInvoice($subscription, $startsAt, $endsAt, 'Đăng ký gói '.$plan->name);
-
+        // Chưa gắn tenant: hoá đơn sẽ phát sinh khi gắn shop đầu tiên.
         return $subscription->fresh('plan');
     }
 
     /**
-     * Gắn cửa hàng đầu tiên vào gói cước và ghi nhận hoá đơn cho kỳ hiện tại
-     * nếu gói đã trả phí (gói dùng thử chưa phát sinh hoá đơn).
+     * Gắn tường minh gói chưa gắn tenant còn hiệu lực vào shop mới được cấp.
+     * Không bao giờ lấy gói đã thuộc shop khác.
      */
     public function attachTenant(User $user, Tenant $tenant): ?Subscription
     {
-        $subscription = $this->current($user);
+        return DB::connection($this->centralConnection())->transaction(function () use ($user, $tenant) {
+            $subscription = Subscription::query()
+                ->with('plan')
+                ->where('user_id', $user->id)
+                ->whereNull('tenant_id')
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
 
-        if (! $subscription) {
-            return null;
-        }
+            if (! $subscription) {
+                return null;
+            }
 
-        if (! $subscription->tenant_id) {
+            $this->advance($subscription);
+
+            if (! $this->usable($subscription)) {
+                return null;
+            }
+
             $subscription->forceFill(['tenant_id' => $tenant->id])->save();
-        }
 
-        if ($subscription->status === self::ACTIVE && $subscription->starts_at && $subscription->ends_at) {
-            $this->recordInvoice(
-                $subscription,
-                $subscription->starts_at->copy(),
-                $subscription->ends_at->copy(),
-                'Kích hoạt cửa hàng '.$tenant->id,
-            );
-        }
+            if ($subscription->status === self::ACTIVE && $subscription->starts_at && $subscription->ends_at) {
+                $this->recordInvoice(
+                    $subscription,
+                    $subscription->starts_at->copy(),
+                    $subscription->ends_at->copy(),
+                    'Kích hoạt cửa hàng '.$tenant->id,
+                );
+            }
 
-        return $subscription->fresh('plan');
+            return $subscription->fresh('plan');
+        });
     }
 
     /**
-     * Chuyển trạng thái theo thời gian: hết dùng thử thì chuyển sang trả phí
-     * (nếu đã có cửa hàng), gói trả phí hết kỳ thì tự gia hạn theo tháng.
+     * Chuyển trạng thái theo thời gian. Không tự động gia hạn gói trả phí:
+     * hết kỳ thì hết hiệu lực cho đến khi hoá đơn được thanh toán/xác nhận.
+     * Hết dùng thử có shop thì chuyển sang active kèm hoá đơn pending (chưa thu tiền).
      */
     public function advance(Subscription $subscription): Subscription
     {
@@ -207,27 +246,7 @@ class SubscriptionService
         if ($subscription->status === self::ACTIVE
             && $subscription->ends_at !== null
             && $subscription->ends_at->lessThanOrEqualTo($now)) {
-            if (! $subscription->tenant_id) {
-                $subscription->forceFill(['status' => self::EXPIRED])->save();
-
-                return $subscription;
-            }
-
-            // Gia hạn tự động theo tháng; giới hạn số vòng để tránh dữ liệu
-            // lỗi thời gian gây vòng lặp vô hạn.
-            $periods = 0;
-            while ($subscription->ends_at->lessThanOrEqualTo($now) && $periods < 60) {
-                $startsAt = $subscription->ends_at->copy();
-                $endsAt = $startsAt->copy()->addMonthNoOverflow();
-
-                $subscription->forceFill([
-                    'starts_at' => $startsAt,
-                    'ends_at' => $endsAt,
-                ])->save();
-
-                $this->recordInvoice($subscription, $startsAt, $endsAt, 'Gia hạn tự động');
-                $periods++;
-            }
+            $subscription->forceFill(['status' => self::EXPIRED])->save();
         }
 
         return $subscription;
@@ -244,6 +263,48 @@ class SubscriptionService
             : $subscription->ends_at;
 
         return $date === null || $date->isFuture();
+    }
+
+    /**
+     * @return Collection<int, Subscription>
+     */
+    private function subscriptionsForUser(User $user): Collection
+    {
+        return Subscription::query()
+            ->with('plan')
+            ->where('user_id', $user->id)
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    private function latestUnassigned(User $user): ?Subscription
+    {
+        return Subscription::query()
+            ->with('plan')
+            ->where('user_id', $user->id)
+            ->whereNull('tenant_id')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    private function usableUnassigned(User $user): ?Subscription
+    {
+        $subscriptions = Subscription::query()
+            ->with('plan')
+            ->where('user_id', $user->id)
+            ->whereNull('tenant_id')
+            ->orderByDesc('id')
+            ->get();
+
+        foreach ($subscriptions as $subscription) {
+            $this->advance($subscription);
+
+            if ($this->usable($subscription)) {
+                return $subscription->fresh('plan');
+            }
+        }
+
+        return null;
     }
 
     private function resolvePlan(?int $planId): Plan
@@ -309,18 +370,31 @@ class SubscriptionService
             return;
         }
 
+        $invoiceNumber = 'INV-'.$billingStart->format('Ym').'-'.Str::upper(Str::random(6));
+
         PlatformInvoice::create([
             'tenant_id' => $subscription->tenant_id,
             'plan_id' => $subscription->plan_id,
-            'invoice_number' => 'INV-'.$billingStart->format('Ym').'-'.Str::upper(Str::random(6)),
+            'subscription_id' => $subscription->id,
+            'invoice_number' => $invoiceNumber,
+            'subtotal' => $plan->price,
+            'discount_amount' => 0,
             'amount' => $plan->price,
-            'status' => 'paid',
-            'payment_method' => 'simulated',
-            'transaction_id' => 'SIM-'.Str::upper(Str::random(10)),
-            'paid_at' => now(),
+            'currency' => (string) config('subscription.currency', 'VND'),
+            'status' => 'pending',
+            'payment_method' => null,
+            'transaction_id' => null,
+            'paid_at' => null,
+            'expires_at' => now()->addDays(max(1, (int) config('platform.billing.invoice_expiry_days', 7))),
             'billing_start' => $billingStart->toDateString(),
             'billing_end' => $billingEnd->toDateString(),
+            'environment' => 'sandbox',
             'notes' => $note,
         ]);
+    }
+
+    private function centralConnection(): string
+    {
+        return (string) config('tenancy.database.central_connection', config('database.default'));
     }
 }

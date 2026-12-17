@@ -4,17 +4,30 @@ namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
+use App\Models\PlatformInvoice;
 use App\Models\Subscription;
+use App\Services\Platform\BillingService;
+use App\Services\Subscription\SubscriptionManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class SuperAdminSubscriptionController extends Controller
 {
+    public function __construct(
+        private readonly SubscriptionManager $subscriptions,
+        private readonly BillingService $billing,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'filter' => ['sometimes', 'nullable', 'string', 'in:active,expiring,expired'],
             'plan_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'tenant_id' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'from' => ['sometimes', 'nullable', 'date'],
+            'to' => ['sometimes', 'nullable', 'date'],
+            'status' => ['sometimes', 'nullable', 'string', Rule::in(SubscriptionManager::ALLOWED_STATUSES)],
             'page' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
         ]);
@@ -30,7 +43,7 @@ class SuperAdminSubscriptionController extends Controller
         $expirySql = 'CASE WHEN status = ? THEN COALESCE(trial_ends_at, ends_at) ELSE ends_at END';
 
         $query = Subscription::query()
-            ->select(['id', 'tenant_id', 'plan_id', 'status', 'starts_at', 'ends_at', 'trial_ends_at'])
+            ->select(['id', 'user_id', 'tenant_id', 'plan_id', 'status', 'starts_at', 'ends_at', 'trial_ends_at', 'cancelled_at'])
             ->where(function ($scope) {
                 $scope->whereNull('tenant_id')
                     ->orWhereHas('tenant', fn ($tenant) => $tenant->assigned());
@@ -39,6 +52,22 @@ class SuperAdminSubscriptionController extends Controller
 
         if ($planId !== null) {
             $query->where('plan_id', $planId);
+        }
+
+        if (($validated['tenant_id'] ?? null) !== null) {
+            $query->where('tenant_id', $validated['tenant_id']);
+        }
+
+        if (($validated['status'] ?? null) !== null) {
+            $query->where('status', $validated['status']);
+        }
+
+        if (($validated['from'] ?? null) !== null) {
+            $query->where('starts_at', '>=', $validated['from']);
+        }
+
+        if (($validated['to'] ?? null) !== null) {
+            $query->where('starts_at', '<=', $validated['to'].' 23:59:59');
         }
 
         if ($filter === 'active') {
@@ -102,5 +131,66 @@ class SuperAdminSubscriptionController extends Controller
             });
 
         return ApiResponse::paginated($subscriptions);
+    }
+
+    public function renew(Request $request, Subscription $subscription): JsonResponse
+    {
+        $validated = $request->validate([
+            'idempotency_key' => 'nullable|string|max:120',
+        ]);
+
+        try {
+            $result = $this->billing->renewSubscription($subscription, $request->user(), $validated['idempotency_key'] ?? null);
+        } catch (\RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'code' => 'billing_unconfigured',
+            ], 503);
+        }
+
+        return ApiResponse::entity(
+            [
+                'subscription' => $this->subscriptions->row($result['subscription']),
+                'invoice' => $this->invoiceRow($result['invoice']),
+                'transaction' => $result['transaction'] ? $this->billing->transactionRow($result['transaction']) : null,
+            ],
+            'Subscription renewed in sandbox mode.',
+        );
+    }
+
+    public function cancel(Request $request, Subscription $subscription): JsonResponse
+    {
+        $validated = $request->validate(['reason' => 'nullable|string|max:1000']);
+        $subscription = $this->subscriptions->cancel($subscription, $request->user(), $validated['reason'] ?? null);
+
+        return ApiResponse::entity($this->subscriptions->row($subscription), 'Subscription cancelled.');
+    }
+
+    public function expire(Request $request, Subscription $subscription): JsonResponse
+    {
+        $validated = $request->validate(['reason' => 'nullable|string|max:1000']);
+        $subscription = $this->subscriptions->expire($subscription, $request->user(), $validated['reason'] ?? null);
+
+        return ApiResponse::entity($this->subscriptions->row($subscription), 'Subscription expired.');
+    }
+
+    private function invoiceRow(PlatformInvoice $invoice): array
+    {
+        return [
+            'id' => $invoice->id,
+            'invoice_number' => $invoice->invoice_number,
+            'tenant_id' => $invoice->tenant_id,
+            'plan_id' => $invoice->plan_id,
+            'subscription_id' => $invoice->subscription_id,
+            'amount' => (string) $invoice->amount,
+            'subtotal' => $invoice->subtotal === null ? null : (string) $invoice->subtotal,
+            'discount_amount' => (string) $invoice->discount_amount,
+            'refunded_amount' => (string) $invoice->refunded_amount,
+            'currency' => $invoice->currency,
+            'status' => $invoice->status,
+            'payment_method' => $invoice->payment_method,
+            'paid_at' => $invoice->paid_at?->toIso8601String(),
+            'environment' => $invoice->environment,
+        ];
     }
 }
