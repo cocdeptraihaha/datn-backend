@@ -15,7 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'is_super_admin'])]
+#[Fillable(['name', 'email', 'password', 'is_super_admin', 'platform_role', 'locked_at', 'locked_reason', 'failed_login_attempts', 'last_login_at', 'last_login_ip'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -29,7 +29,15 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return (bool) $this->is_super_admin;
+        // Filament stays restricted to active, effective super admins until feature parity is reviewed.
+        return ! $this->isLocked()
+            && (bool) $this->is_super_admin
+            && ($this->platform_role === null || $this->platform_role === 'super_admin');
+    }
+
+    public function isLocked(): bool
+    {
+        return $this->locked_at !== null;
     }
 
     /**
@@ -43,6 +51,8 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_super_admin' => 'boolean',
+            'locked_at' => 'datetime',
+            'last_login_at' => 'datetime',
         ];
     }
 

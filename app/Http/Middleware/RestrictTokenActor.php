@@ -23,6 +23,15 @@ class RestrictTokenActor
             default => false,
         };
 
+        if ($allowed && $user instanceof User && $user->isLocked()) {
+            $user->currentAccessToken()?->delete();
+
+            return response()->json([
+                'message' => 'Tài khoản đã bị khóa.',
+                'code' => 'account_locked',
+            ], 403);
+        }
+
         abort_unless($allowed, 403, 'Loại tài khoản không được phép truy cập tài nguyên này.');
 
         return $next($request);

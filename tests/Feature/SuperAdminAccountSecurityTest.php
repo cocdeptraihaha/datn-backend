@@ -1,0 +1,292 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PersonalAccessToken;
+use App\Models\PlatformLoginAttempt;
+use App\Models\User;
+use Database\Factories\TenantFactory;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class SuperAdminAccountSecurityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'tenancy.root_domain' => 'localhost',
+            'tenancy.platform_domain' => 'platform.localhost',
+            'tenancy.bootstrappers' => [],
+        ]);
+    }
+
+    public function test_lock_invalidates_existing_tokens_blocks_login_and_unlock_requires_new_login(): void
+    {
+        $admin = User::factory()->create(['is_super_admin' => true]);
+        $target = User::factory()->create(['email' => 'locked@example.test', 'password' => 'Secret123!']);
+        $adminToken = $admin->createToken('admin')->plainTextToken;
+        $oldToken = $target->createToken('browser')->plainTextToken;
+        $otherToken = $target->createToken('mobile')->plainTextToken;
+
+        $this->withToken($adminToken)
+            ->putJson("http://platform.localhost/api/superadmin/users/{$target->id}/lock", ['reason' => 'Nghi ngờ gian lận'])
+            ->assertOk()
+            ->assertJsonPath('data.is_locked', true)
+            ->assertJsonPath('data.locked_reason', 'Nghi ngờ gian lận');
+
+        $this->assertSame(0, PersonalAccessToken::query()->where('tokenable_id', $target->id)->count());
+        $this->app['auth']->forgetGuards();
+        $this->withToken($oldToken)->getJson('http://localhost/api/auth/me')->assertUnauthorized();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($otherToken)->getJson('http://localhost/api/auth/me')->assertUnauthorized();
+
+        $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'locked@example.test',
+            'password' => 'Secret123!',
+        ])->assertStatus(403)->assertJsonPath('code', 'account_locked');
+
+        $this->withToken($adminToken)
+            ->postJson("http://platform.localhost/api/superadmin/users/{$target->id}/unlock")
+            ->assertOk()
+            ->assertJsonPath('data.is_locked', false);
+
+        // Mở khóa không khôi phục token cũ.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($oldToken)->getJson('http://localhost/api/auth/me')->assertUnauthorized();
+
+        $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'locked@example.test',
+            'password' => 'Secret123!',
+        ])->assertOk()->assertJsonStructure(['data', 'meta' => ['token']]);
+
+        $loginToken = $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'locked@example.test',
+            'password' => 'Secret123!',
+        ])->json('meta.token');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($loginToken)->getJson('http://localhost/api/auth/me')->assertOk()->assertJsonPath('data.email', 'locked@example.test');
+
+        $this->assertDatabaseHas('audit_logs', ['action' => 'user.locked', 'status' => 'success']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'user.unlocked', 'status' => 'success']);
+    }
+
+    public function test_user_resource_exposes_platform_fields_and_locked_filament_is_denied(): void
+    {
+        $restricted = User::factory()->create([
+            'email' => 'viewer@example.test',
+            'password' => 'Secret123!',
+            'is_super_admin' => false,
+            'platform_role' => 'platform_viewer',
+        ]);
+        $regular = User::factory()->create([
+            'email' => 'regular@example.test',
+            'password' => 'Secret123!',
+            'is_super_admin' => false,
+        ]);
+        $legacySuper = User::factory()->create([
+            'email' => 'legacy@example.test',
+            'password' => 'Secret123!',
+            'is_super_admin' => true,
+        ]);
+
+        $login = $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'viewer@example.test',
+            'password' => 'Secret123!',
+        ])->assertOk()
+            ->assertJsonPath('data.is_super_admin', false)
+            ->assertJsonPath('data.is_platform_user', true)
+            ->assertJsonPath('data.platform_role', 'platform_viewer');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($login->json('meta.token'))
+            ->getJson('http://localhost/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.is_super_admin', false)
+            ->assertJsonPath('data.is_platform_user', true)
+            ->assertJsonPath('data.platform_role', 'platform_viewer');
+
+        $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'regular@example.test',
+            'password' => 'Secret123!',
+        ])->assertOk()
+            ->assertJsonPath('data.is_super_admin', false)
+            ->assertJsonPath('data.is_platform_user', false)
+            ->assertJsonPath('data.platform_role', null);
+
+        $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'legacy@example.test',
+            'password' => 'Secret123!',
+        ])->assertOk()
+            ->assertJsonPath('data.is_super_admin', true)
+            ->assertJsonPath('data.is_platform_user', true)
+            ->assertJsonPath('data.platform_role', 'super_admin');
+
+        $panel = Filament::getPanel('superadmin');
+        $this->assertTrue($legacySuper->fresh()->canAccessPanel($panel));
+
+        $lockedSuper = User::factory()->create(['is_super_admin' => true, 'locked_at' => now()]);
+        $this->assertFalse($lockedSuper->canAccessPanel($panel));
+
+        // Khóa qua API cũng chặn Filament.
+        $activeSuper = User::factory()->create(['is_super_admin' => true]);
+        $otherSuper = User::factory()->create(['is_super_admin' => true]);
+        Sanctum::actingAs($activeSuper);
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$otherSuper->id}/lock", ['reason' => 'Khóa thử'])
+            ->assertOk();
+        $this->assertFalse($otherSuper->fresh()->canAccessPanel($panel));
+        $this->assertFalse($restricted->canAccessPanel($panel));
+    }
+
+    public function test_last_active_superadmin_cannot_be_locked_or_demoted_and_access_can_be_removed_completely(): void
+    {
+        $superadmin = User::factory()->create(['is_super_admin' => true, 'platform_role' => 'super_admin']);
+        $platformAdmin = User::factory()->create(['is_super_admin' => false, 'platform_role' => 'platform_admin']);
+
+        Sanctum::actingAs($platformAdmin);
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$superadmin->id}/lock", ['reason' => 'x'])
+            ->assertStatus(422)->assertJsonValidationErrors('user');
+        $this->assertNull($superadmin->fresh()->locked_at);
+
+        Sanctum::actingAs($superadmin);
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$superadmin->id}/lock", ['reason' => 'x'])
+            ->assertStatus(422);
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$superadmin->id}/platform-role", [
+            'platform_role' => 'platform_viewer',
+        ])->assertStatus(422)->assertJsonValidationErrors('platform_role');
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$superadmin->id}/super-admin", [
+            'is_super_admin' => false,
+        ])->assertStatus(422);
+        $this->assertSame('super_admin', $superadmin->fresh()->platform_role);
+        $this->assertTrue((bool) $superadmin->fresh()->is_super_admin);
+
+        // Kể cả đường Eloquent/Filament trực tiếp cũng không hạ được super admin cuối cùng.
+        $guardBlocked = false;
+        try {
+            $superadmin->fresh()->forceFill(['platform_role' => 'platform_viewer', 'is_super_admin' => false])->save();
+        } catch (ValidationException) {
+            $guardBlocked = true;
+        }
+        $this->assertTrue($guardBlocked);
+        $this->assertSame('super_admin', $superadmin->fresh()->platform_role);
+
+        // Non-superadmin không được hạ quyền super admin qua role endpoint.
+        Sanctum::actingAs($platformAdmin);
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$superadmin->id}/platform-role", [
+            'platform_role' => 'platform_viewer',
+        ])->assertForbidden();
+
+        // Hai super admin: hạ một người được, nhưng bản thân actor vẫn không tự hạ.
+        $second = User::factory()->create(['is_super_admin' => true, 'platform_role' => 'super_admin']);
+        Sanctum::actingAs($superadmin);
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$second->id}/platform-role", [
+            'platform_role' => 'platform_viewer',
+            'reason' => 'Hạ xuống chỉ xem',
+        ])->assertOk()
+            ->assertJsonPath('data.platform_role', 'platform_viewer')
+            ->assertJsonPath('data.is_super_admin', false);
+
+        // Tỷ lệ true removal: toggle false gỡ cả platform_role lẫn is_super_admin.
+        $this->putJson("http://platform.localhost/api/superadmin/users/{$second->id}/super-admin", [
+            'is_super_admin' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.platform_role', null)
+            ->assertJsonPath('data.is_platform_user', false)
+            ->assertJsonPath('data.is_super_admin', false);
+        $this->assertNull($second->fresh()->platform_role);
+        $this->assertFalse((bool) $second->fresh()->is_super_admin);
+    }
+
+    public function test_role_changes_and_platform_access_removal_respected_by_existing_session_token(): void
+    {
+        $superadmin = User::factory()->create(['is_super_admin' => true, 'platform_role' => 'super_admin']);
+        $superadminToken = $superadmin->createToken('super')->plainTextToken;
+        $target = User::factory()->create(['is_super_admin' => false, 'platform_role' => 'platform_admin']);
+        $targetToken = $target->createToken('target')->plainTextToken;
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'role-session-shop', 'status' => 'active']));
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($targetToken)->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
+        $this->withToken($targetToken)->putJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/status", [
+            'status' => 'active',
+        ])->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($superadminToken)->putJson("http://platform.localhost/api/superadmin/users/{$target->id}/platform-role", [
+            'platform_role' => 'platform_viewer',
+            'reason' => 'Giảm quyền',
+        ])->assertOk();
+
+        // Cùng token cũ: quyền bị kiểm lại theo DB.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($targetToken)->putJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/status", [
+            'status' => 'suspended',
+        ])->assertForbidden();
+        $this->withToken($targetToken)->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
+
+        // Gỡ sạch quyền nền tảng -> cùng token mất toàn bộ truy cập.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($superadminToken)->putJson("http://platform.localhost/api/superadmin/users/{$target->id}/platform-role", [
+            'platform_role' => null,
+            'reason' => 'Gỡ quyền nền tảng',
+        ])->assertOk()
+            ->assertJsonPath('data.platform_role', null)
+            ->assertJsonPath('data.is_platform_user', false);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($targetToken)->getJson('http://platform.localhost/api/superadmin/dashboard')->assertForbidden();
+        $this->assertSame('active', $tenant->fresh()->status);
+    }
+
+    public function test_revoke_single_session_keeps_other_sessions_and_records_login_attempts(): void
+    {
+        $admin = User::factory()->create(['is_super_admin' => true]);
+        $adminToken = $admin->createToken('admin')->plainTextToken;
+        $user = User::factory()->create(['email' => 'multi@example.test', 'password' => 'Secret123!']);
+        $tokenOne = $user->createToken('one')->plainTextToken;
+        $tokenTwo = $user->createToken('two')->plainTextToken;
+
+        $this->postJson('http://localhost/api/auth/login', [
+            'email' => 'multi@example.test',
+            'password' => 'wrong-password',
+        ])->assertStatus(422);
+
+        $this->withToken($adminToken)
+            ->postJson("http://platform.localhost/api/superadmin/users/{$user->id}/verify-email")
+            ->assertOk();
+
+        $sessions = $this->withToken($adminToken)
+            ->getJson("http://platform.localhost/api/superadmin/users/{$user->id}/sessions")
+            ->assertOk()
+            ->assertJsonPath('meta.count', 2);
+
+        $tokenId = $sessions->json('data.0.id');
+
+        $this->withToken($adminToken)
+            ->deleteJson("http://platform.localhost/api/superadmin/users/{$user->id}/sessions/{$tokenId}")
+            ->assertOk();
+
+        $survivor = $tokenOne === $tokenTwo ? null : ((PersonalAccessToken::query()->where('tokenable_id', $user->id)->first()?->id) === $tokenId ? $tokenTwo : $tokenOne);
+
+        $this->assertNotNull($survivor);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($survivor)->getJson('http://localhost/api/auth/me')->assertOk();
+        $this->assertNotNull($user->fresh()->email_verified_at);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)
+            ->getJson('http://platform.localhost/api/superadmin/security/login-attempts?email=multi@example.test')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.outcome', 'failed');
+
+        $this->assertSame(1, PlatformLoginAttempt::query()->where('email', 'multi@example.test')->where('outcome', 'failed')->count());
+    }
+}
