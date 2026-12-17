@@ -93,6 +93,10 @@ Quy ước kiểm tra chung:
 
 Các field mới là hợp đồng bổ sung: payload 6 khối cũ và zones cũ không đổi shape, không cần migration dữ liệu.
 
+### Hình dạng JSON ở biên phản hồi
+
+Response admin (create/show/draft/restore) và public (site-pages/product-layout) chuẩn hóa các container rỗng về JSON object đúng schema Puck: `root.props = {}`, block `props = {}` (kể cả block trong `zones` và slot `GridSection`), `zones = {}`. Các danh sách như `content`, giá trị từng zone và `GridSection.column1..4` vẫn là JSON array. Dữ liệu lưu DB không đổi.
+
 ## 3. Kiểm thử
 
 Chạy trong `puck-work/backend` trên SQLite `:memory:` (`phpunit.xml`), không cần `.env` thật:

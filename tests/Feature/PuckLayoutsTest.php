@@ -7,6 +7,7 @@ use App\Models\Media;
 use App\Models\Product;
 use App\Models\SitePage;
 use App\Models\User;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
 
@@ -338,6 +339,95 @@ class PuckLayoutsTest extends TenantApiTestCase
             'draft_version' => 2,
         ]);
         $this->getJson($url)->assertOk()->assertJsonPath('data.published_data.content.0.type', 'ProductVariants');
+    }
+
+    public function test_responses_keep_puck_object_and_list_shapes(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $product = Product::create(['name' => 'SP', 'slug' => 'sp', 'base_price' => 1000, 'is_active' => true]);
+
+        $created = $this->postJson($this->adminUrl('admin/site-pages'), [
+            'slug' => 'product-layout', 'title' => 'Bố cục', 'page_type' => 'product',
+        ])->assertCreated();
+        $createdData = $this->assertPuckRootShape($created, 'draft_data');
+        $this->assertIsArray($createdData->content);
+
+        $draft = $this->putJson($this->adminUrl('admin/site-pages/product-layout/draft'), [
+            'expected_version' => 1,
+            'data' => [
+                'content' => [
+                    ['type' => 'RichTextSection', 'props' => (object) []],
+                    ['type' => 'GridSection', 'props' => [
+                        'preset' => 'halves',
+                        'column1' => [['type' => 'FaqCategories', 'props' => (object) []]],
+                        'column2' => [],
+                    ]],
+                ],
+                'root' => ['props' => (object) []],
+                'zones' => (object) [],
+            ],
+        ])->assertOk();
+
+        $draftData = $this->assertPuckRootShape($draft, 'draft_data');
+        $this->assertInstanceOf(\stdClass::class, $draftData->content[0]->props);
+        $grid = $draftData->content[1]->props;
+        $this->assertInstanceOf(\stdClass::class, $grid);
+        $this->assertIsArray($grid->column1);
+        $this->assertInstanceOf(\stdClass::class, $grid->column1[0]->props);
+        $this->assertIsArray($grid->column2);
+        $this->assertInstanceOf(\stdClass::class, $draftData->zones);
+
+        $show = $this->getJson($this->adminUrl('admin/site-pages/product-layout'))->assertOk();
+        $this->assertPuckRootShape($show, 'draft_data');
+
+        $withZone = $this->putJson($this->adminUrl('admin/site-pages/product-layout/draft'), [
+            'expected_version' => 2,
+            'data' => [
+                'content' => [['type' => 'ProductHeading', 'props' => (object) []]],
+                'root' => ['props' => (object) []],
+                'zones' => ['hero-slot' => [['type' => 'FaqCategories', 'props' => (object) []]]],
+            ],
+        ])->assertOk();
+
+        $zoneData = $this->assertPuckRootShape($withZone, 'draft_data');
+        $this->assertInstanceOf(\stdClass::class, $zoneData->content[0]->props);
+        $this->assertInstanceOf(\stdClass::class, $zoneData->zones);
+        $this->assertIsArray($zoneData->zones->{'hero-slot'});
+        $this->assertInstanceOf(\stdClass::class, $zoneData->zones->{'hero-slot'}[0]->props);
+
+        $this->postJson($this->adminUrl('admin/site-pages/product-layout/publish'), ['expected_version' => 3])->assertOk();
+
+        $public = $this->getJson($this->tenantUrl($domain, 'site-pages/product-layout'))->assertOk();
+        $publicData = $this->assertPuckRootShape($public, 'published_data');
+        $this->assertInstanceOf(\stdClass::class, $publicData->content[0]->props);
+        $this->assertInstanceOf(\stdClass::class, $publicData->zones);
+        $this->assertIsArray($publicData->zones->{'hero-slot'});
+
+        $layout = $this->getJson($this->tenantUrl($domain, 'product-layout/'.$product->id))->assertOk();
+        $this->assertPuckRootShape($layout, 'published_data');
+
+        $this->putJson($this->adminUrl('admin/site-pages/product-layout/draft'), [
+            'expected_version' => 3, 'title' => 'Bản mới', 'data' => $this->payload([]),
+        ])->assertOk();
+        $restored = $this->postJson($this->adminUrl('admin/site-pages/product-layout/versions/3/restore'), ['expected_version' => 4])->assertOk();
+        $restoredData = $this->assertPuckRootShape($restored, 'draft_data');
+        $this->assertInstanceOf(\stdClass::class, $restoredData->content[0]->props);
+        $this->assertInstanceOf(\stdClass::class, $restoredData->zones);
+    }
+
+    private function assertPuckRootShape(TestResponse $response, string $field): object
+    {
+        $data = $this->decodeRaw($response)->data->{$field};
+
+        $this->assertInstanceOf(\stdClass::class, $data->root->props);
+        $this->assertIsArray($data->content);
+
+        return $data;
+    }
+
+    private function decodeRaw(TestResponse $response): object
+    {
+        return json_decode($response->getContent(), false, 512, JSON_THROW_ON_ERROR);
     }
 
     public function test_legacy_published_page_gets_a_snapshot_for_versions_and_restore(): void
