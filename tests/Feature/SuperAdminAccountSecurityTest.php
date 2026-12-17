@@ -6,9 +6,9 @@ use App\Models\PersonalAccessToken;
 use App\Models\PlatformLoginAttempt;
 use App\Models\User;
 use Database\Factories\TenantFactory;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -78,7 +78,7 @@ class SuperAdminAccountSecurityTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'user.unlocked', 'status' => 'success']);
     }
 
-    public function test_user_resource_exposes_platform_fields_and_locked_filament_is_denied(): void
+    public function test_user_resource_exposes_platform_fields_and_removed_panel_is_absent(): void
     {
         $restricted = User::factory()->create([
             'email' => 'viewer@example.test',
@@ -129,20 +129,40 @@ class SuperAdminAccountSecurityTest extends TestCase
             ->assertJsonPath('data.is_platform_user', true)
             ->assertJsonPath('data.platform_role', 'super_admin');
 
-        $panel = Filament::getPanel('superadmin');
-        $this->assertTrue($legacySuper->fresh()->canAccessPanel($panel));
+        $this->assertFalse(class_exists('Filament\\Panel'));
+        $this->assertFalse(Route::has('filament.superadmin.auth.login'));
 
-        $lockedSuper = User::factory()->create(['is_super_admin' => true, 'locked_at' => now()]);
-        $this->assertFalse($lockedSuper->canAccessPanel($panel));
+        $this->get('http://platform.localhost/superadmin')->assertNotFound();
 
-        // Khóa qua API cũng chặn Filament.
+        $this->app['auth']->forgetGuards();
+        Sanctum::actingAs($legacySuper);
+        $this->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
+        $this->getJson('http://platform.localhost/api/superadmin/access-context')
+            ->assertOk()
+            ->assertJsonPath('data.role', 'super_admin');
+
+        $lockedSuper = User::factory()->create([
+            'is_super_admin' => true,
+            'platform_role' => 'super_admin',
+            'locked_at' => now(),
+        ]);
+        Sanctum::actingAs($lockedSuper);
+        $this->getJson('http://platform.localhost/api/superadmin/dashboard')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'account_locked');
+
+        // Khóa qua API vẫn có hiệu lực và không mở lại đường truy cập cũ.
         $activeSuper = User::factory()->create(['is_super_admin' => true]);
         $otherSuper = User::factory()->create(['is_super_admin' => true]);
         Sanctum::actingAs($activeSuper);
         $this->putJson("http://platform.localhost/api/superadmin/users/{$otherSuper->id}/lock", ['reason' => 'Khóa thử'])
             ->assertOk();
-        $this->assertFalse($otherSuper->fresh()->canAccessPanel($panel));
-        $this->assertFalse($restricted->canAccessPanel($panel));
+        $this->assertNotNull($otherSuper->fresh()->locked_at);
+
+        Sanctum::actingAs($restricted);
+        $this->getJson('http://platform.localhost/api/superadmin/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.metrics.total_tenants', 0);
     }
 
     public function test_last_active_superadmin_cannot_be_locked_or_demoted_and_access_can_be_removed_completely(): void
@@ -167,7 +187,7 @@ class SuperAdminAccountSecurityTest extends TestCase
         $this->assertSame('super_admin', $superadmin->fresh()->platform_role);
         $this->assertTrue((bool) $superadmin->fresh()->is_super_admin);
 
-        // Kể cả đường Eloquent/Filament trực tiếp cũng không hạ được super admin cuối cùng.
+        // Kể cả đường Eloquent trực tiếp cũng không hạ được super admin cuối cùng.
         $guardBlocked = false;
         try {
             $superadmin->fresh()->forceFill(['platform_role' => 'platform_viewer', 'is_super_admin' => false])->save();

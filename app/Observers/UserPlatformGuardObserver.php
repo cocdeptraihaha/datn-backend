@@ -7,7 +7,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Keeps is_super_admin truthful with platform_role and blocks demoting or
- * locking the last active super admin through any path (API or Filament).
+ * locking the last active super admin through any path.
  */
 class UserPlatformGuardObserver
 {

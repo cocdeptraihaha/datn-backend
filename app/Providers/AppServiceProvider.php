@@ -7,7 +7,6 @@ use App\Models\Plan;
 use App\Models\PlatformInvoice;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Observers\FilamentAuditObserver;
 use App\Observers\UserPlatformGuardObserver;
 use App\Policies\PlanPolicy;
 use App\Policies\PlatformInvoicePolicy;
@@ -56,10 +55,6 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(User::class, UserPolicy::class);
         Gate::policy(Plan::class, PlanPolicy::class);
         Gate::policy(PlatformInvoice::class, PlatformInvoicePolicy::class);
-
-        foreach ([Tenant::class, User::class, Plan::class, PlatformInvoice::class] as $modelClass) {
-            $modelClass::observe(FilamentAuditObserver::class);
-        }
 
         User::observe(UserPlatformGuardObserver::class);
 

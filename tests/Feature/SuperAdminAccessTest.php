@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -166,7 +167,7 @@ class SuperAdminAccessTest extends TestCase
         $this->postJson('http://localhost/api/superadmin/users', [])->assertNotFound();
     }
 
-    public function test_legacy_web_invoice_pdf_requires_platform_host_and_platform_permission(): void
+    public function test_legacy_web_pdf_route_is_removed_and_api_pdf_remains_protected(): void
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'pdflegacy', 'status' => 'active']));
         $invoice = PlatformInvoice::create([
@@ -176,14 +177,24 @@ class SuperAdminAccessTest extends TestCase
             'status' => 'paid',
             'paid_at' => now(),
         ]);
-        $regular = User::factory()->create();
-        $url = 'http://platform.localhost/platform-invoices/'.$invoice->id.'/pdf';
 
-        $this->actingAs($regular)->get($url)->assertForbidden();
-        $this->get('http://localhost/platform-invoices/'.$invoice->id.'/pdf')->assertNotFound();
+        $this->assertFalse(Route::has('platform-invoices.pdf'));
+        $this->assertFalse(Route::has('filament.superadmin.auth.login'));
+        $this->assertFalse(class_exists('Filament\\Panel'));
+
+        $this->get('http://platform.localhost/platform-invoices/'.$invoice->id.'/pdf')->assertNotFound();
+
+        $apiUrl = 'http://platform.localhost/api/superadmin/invoices/'.$invoice->id.'/pdf';
+
+        $this->getJson($apiUrl)->assertUnauthorized();
+
+        $regular = User::factory()->create();
+        Sanctum::actingAs($regular);
+        $this->get($apiUrl)->assertForbidden();
 
         $super = User::factory()->create(['is_super_admin' => true]);
-        $response = $this->actingAs($super)->get($url)->assertOk();
+        Sanctum::actingAs($super);
+        $response = $this->get($apiUrl)->assertOk();
 
         $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
         $this->assertStringStartsWith('%PDF', $response->getContent());
