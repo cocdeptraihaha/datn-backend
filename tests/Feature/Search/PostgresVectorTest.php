@@ -6,6 +6,9 @@ namespace Tests\Feature\Search;
 
 use App\Models\Product;
 use App\Models\Tenant;
+use App\Services\Search\KeywordProductSearch;
+use App\Services\Search\SearchQueryNormalizer;
+use App\Services\Search\SemanticProductSearch;
 use App\Tenancy\DatabaseTenancyBootstrapper;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
@@ -73,6 +76,7 @@ class PostgresVectorTest extends TestCase
             'mail.default' => config('mail.default'),
             'session.driver' => config('session.driver'),
             'broadcasting.default' => config('broadcasting.default'),
+            'semantic-search' => config('semantic-search'),
         ];
 
         $this->connection = 'search_pg_test_'.bin2hex(random_bytes(4));
@@ -106,6 +110,9 @@ class PostgresVectorTest extends TestCase
             'mail.default' => 'array',
             'session.driver' => 'array',
             'broadcasting.default' => 'null',
+            'semantic-search.enabled' => false,
+            'semantic-search.model' => 'embeddinggemma-300m-q4',
+            'semantic-search.dimensions' => 768,
         ]);
         DB::purge($this->connection);
         DB::setDefaultConnection($this->connection);
@@ -267,17 +274,73 @@ class PostgresVectorTest extends TestCase
                AND NOT a.attisdropped"
         );
         $this->assertSame('public', $type->type_schema);
-        $this->assertSame('vector(768)', $type->type_name);
+        $this->assertMatchesRegularExpression('/^(?:public\.)?vector\(768\)$/', (string) $type->type_name);
     }
 
-    private function seedProduct(int $id, string $name, string $slug): void
+    public function test_search_services_isolate_tenants_and_match_accentless_keywords(): void
     {
-        $product = new Product([
+        $tenantA = $this->createTenant('searcha', 'searcha.localhost');
+        $tenantB = $this->createTenant('searchb', 'searchb.localhost');
+
+        $near = $this->unitVector(0);
+        $far = $this->unitVector(1);
+
+        $tenantA->run(function () use ($near, $far): void {
+            $this->seedProduct(910001, 'Chảo chống dính đá mây', 'chao-chong-dinh', ['brand' => 'Sunhouse']);
+            $this->seedProduct(910002, 'Bình giữ nhiệt', 'binh-giu-nhiet');
+            $this->seedProduct(910003, 'Sản phẩm ẩn', 'san-pham-an', ['is_active' => false]);
+            $this->insertEmbedding(910001, $near, hash('sha256', 'chao-chong-dinh'));
+            $this->insertEmbedding(910002, $far, hash('sha256', 'binh-giu-nhiet'));
+            $this->insertEmbedding(910003, $near, hash('sha256', 'san-pham-an'));
+        });
+
+        $tenantB->run(function () use ($near): void {
+            $this->seedProduct(920001, 'Sản phẩm riêng B', 'san-pham-rieng-b', ['brand' => 'ShopB']);
+            $this->insertEmbedding(920001, $near, hash('sha256', 'san-pham-rieng-b'));
+        });
+
+        $tenantA->run(function () use ($near): void {
+            $semanticRows = app(SemanticProductSearch::class)->search($near);
+            $semanticIds = array_map(static fn (array $row): int => (int) $row['product_id'], $semanticRows);
+            $this->assertSame([910001, 910002], $semanticIds);
+            $this->assertNotContains(920001, $semanticIds);
+            $this->assertGreaterThan((float) $semanticRows[1]['similarity'], (float) $semanticRows[0]['similarity']);
+
+            $normalizer = app(SearchQueryNormalizer::class);
+            $keyword = app(KeywordProductSearch::class);
+            $accentless = $keyword->search($normalizer->normalize('chao chong dinh'));
+            $this->assertContains(910001, $accentless['ids']);
+            $this->assertNotContains(910002, $accentless['ids']);
+            $this->assertNotContains(910003, $accentless['ids']);
+
+            $foreign = $keyword->search($normalizer->normalize('Sản phẩm riêng B'));
+            $this->assertSame([], $foreign['ids']);
+        });
+
+        $tenantB->run(function () use ($near): void {
+            $semanticRows = app(SemanticProductSearch::class)->search($near);
+            $semanticIds = array_map(static fn (array $row): int => (int) $row['product_id'], $semanticRows);
+            $this->assertSame([920001], $semanticIds);
+            $this->assertNotContains(910001, $semanticIds);
+            $this->assertNotContains(910002, $semanticIds);
+
+            $normalizer = app(SearchQueryNormalizer::class);
+            $keyword = app(KeywordProductSearch::class);
+            $accentless = $keyword->search($normalizer->normalize('chao chong dinh'));
+            $this->assertSame([], $accentless['ids']);
+            $foreign = $keyword->search($normalizer->normalize('Chảo chống dính đá mây'));
+            $this->assertSame([], $foreign['ids']);
+        });
+    }
+
+    private function seedProduct(int $id, string $name, string $slug, array $attributes = []): void
+    {
+        $product = new Product(array_merge([
             'name' => $name,
             'slug' => $slug,
             'base_price' => 100000,
             'is_active' => true,
-        ]);
+        ], $attributes));
         $product->id = $id;
         $product->save();
     }
@@ -291,7 +354,15 @@ class PostgresVectorTest extends TestCase
         DB::insert(
             'INSERT INTO product_embeddings (product_id, embedding, content_hash, model_version, embedded_at, created_at, updated_at)
              VALUES (?, CAST(? AS public.vector), ?, ?, ?, ?, ?)',
-            [$productId, $this->vectorLiteral($vector), $hash, 'embeddinggemma-300m-q4', $now, $now, $now]
+            [
+                $productId,
+                $this->vectorLiteral($vector),
+                $hash,
+                (string) config('semantic-search.model', 'embeddinggemma-300m-q4'),
+                $now,
+                $now,
+                $now,
+            ]
         );
     }
 
