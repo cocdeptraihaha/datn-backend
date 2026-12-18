@@ -55,7 +55,7 @@ return new class extends Migration
         $type = DB::selectOne("SELECT to_regtype('public.vector') AS type");
 
         if ($extension === null || $type === null || $type->type === null) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'PostgreSQL extension "vector" (pgvector) must already be installed in schema public before creating product_embeddings. '
                 .'Install it with a database administrator; this migration will not create extensions.'
             );
