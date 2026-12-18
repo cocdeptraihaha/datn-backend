@@ -308,6 +308,15 @@ class ProductEmbeddingSyncTest extends TenantApiTestCase
         Queue::assertPushed(GenerateProductEmbedding::class, 2);
     }
 
+    public function test_database_queue_connection_defaults_to_an_explicit_central_connection(): void
+    {
+        $connection = config('queue.connections.database.connection');
+
+        $this->assertIsString($connection);
+        $this->assertNotSame('', $connection);
+        $this->assertNotSame('tenant', $connection);
+    }
+
     public function test_reindex_validates_options_and_refuses_sync_queue(): void
     {
         [$tenant] = $this->actingAsTenantRole('owner');
