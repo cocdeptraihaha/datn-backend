@@ -18,14 +18,14 @@ class HybridRankingServiceTest extends TestCase
         $this->assertCount(SearchQueryNormalizer::MAX_TOKENS, $result['tokens']);
     }
 
-    public function test_product_index_route_resolves_throttle_api_middleware(): void
+    public function test_product_index_route_resolves_product_search_throttle(): void
     {
         $route = collect(Route::getRoutes())->first(
             fn ($route): bool => $route->uri() === 'api/products' && in_array('GET', $route->methods(), true),
         );
 
         $this->assertNotNull($route);
-        $this->assertContains(ThrottleRequests::class.':api', app('router')->gatherRouteMiddleware($route));
+        $this->assertContains(ThrottleRequests::class.':product-search', app('router')->gatherRouteMiddleware($route));
     }
 
     public function test_rrf_combines_ranks_prefers_exact_matches_and_breaks_ties_deterministically(): void
