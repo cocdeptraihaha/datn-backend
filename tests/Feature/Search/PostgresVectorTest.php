@@ -1,0 +1,354 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Search;
+
+use App\Models\Product;
+use App\Models\Tenant;
+use App\Tenancy\DatabaseTenancyBootstrapper;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use RuntimeException;
+use Stancl\Tenancy\Jobs\CreateDatabase;
+use Tests\TestCase;
+use Throwable;
+
+class PostgresVectorTest extends TestCase
+{
+    private const EXPECTED_COLUMNS = [
+        'content_hash',
+        'created_at',
+        'embedded_at',
+        'embedding',
+        'id',
+        'model_version',
+        'product_id',
+        'updated_at',
+    ];
+
+    private ?string $connection = null;
+
+    /** @var array<int, string> */
+    private array $tenantSchemas = [];
+
+    private bool $booted = false;
+
+    /** @var array<string, mixed>|null */
+    private ?array $originalConfig = null;
+
+    protected function setUp(): void
+    {
+        if ($this->envValue('SEARCH_PG_TEST') !== '1') {
+            $this->markTestSkipped('Opt-in isolated pgvector test: set SEARCH_PG_TEST=1 with a disposable datn_search_test* database.');
+        }
+
+        parent::setUp();
+        $this->booted = true;
+
+        if (! app()->environment('testing')) {
+            throw new RuntimeException('PostgresVectorTest only runs with APP_ENV=testing.');
+        }
+        if (! extension_loaded('pdo_pgsql')) {
+            throw new RuntimeException('PostgresVectorTest requires the pdo_pgsql extension.');
+        }
+
+        $host = $this->envValue('SEARCH_PG_HOST') ?? '127.0.0.1';
+        $port = (int) ($this->envValue('SEARCH_PG_PORT') ?? '5432');
+        $database = $this->envValue('SEARCH_PG_DATABASE') ?? '';
+        if (! in_array($host, ['127.0.0.1', 'localhost'], true)) {
+            throw new RuntimeException('PostgresVectorTest only connects to loopback PostgreSQL.');
+        }
+        if (preg_match('/^datn_search_test(_[a-z0-9]+)?$/', $database) !== 1 || $database === 'postgres') {
+            throw new RuntimeException('PostgresVectorTest requires a disposable datn_search_test* database.');
+        }
+
+        $this->originalConfig = [
+            'database' => config('database'),
+            'tenancy' => config('tenancy'),
+            'cache.default' => config('cache.default'),
+            'queue.default' => config('queue.default'),
+            'mail.default' => config('mail.default'),
+            'session.driver' => config('session.driver'),
+            'broadcasting.default' => config('broadcasting.default'),
+        ];
+
+        $this->connection = 'search_pg_test_'.bin2hex(random_bytes(4));
+        $connection = [
+            'driver' => 'pgsql',
+            'url' => null,
+            'host' => $host,
+            'port' => $port,
+            'database' => $database,
+            'username' => $this->envValue('SEARCH_PG_USERNAME') ?? 'postgres',
+            'password' => $this->envValue('SEARCH_PG_PASSWORD') ?? '',
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => $this->envValue('SEARCH_PG_SSLMODE') ?? 'disable',
+            'options' => [],
+        ];
+
+        config([
+            'database.connections.'.$this->connection => $connection,
+            'database.default' => $this->connection,
+            'tenancy.database.central_connection' => $this->connection,
+            'tenancy.database.template_tenant_connection' => $this->connection,
+            'tenancy.database.prefix' => 'tenant',
+            'tenancy.database.suffix' => '',
+            'tenancy.database.schema_check' => 'never',
+            'tenancy.bootstrappers' => [DatabaseTenancyBootstrapper::class],
+            'cache.default' => 'array',
+            'queue.default' => 'sync',
+            'mail.default' => 'array',
+            'session.driver' => 'array',
+            'broadcasting.default' => 'null',
+        ]);
+        DB::purge($this->connection);
+        DB::setDefaultConnection($this->connection);
+
+        $conn = DB::connection($this->connection);
+        $connectedDatabase = (string) $conn->selectOne('SELECT current_database() AS db')->db;
+        if ($connectedDatabase !== $database) {
+            throw new RuntimeException('Unexpected PostgreSQL database connection.');
+        }
+
+        $extension = $conn->selectOne(
+            "SELECT e.extversion AS version, n.nspname AS namespace
+             FROM pg_extension e
+             JOIN pg_namespace n ON n.oid = e.extnamespace
+             WHERE e.extname = 'vector'"
+        );
+        if ($extension === null) {
+            throw new RuntimeException('pgvector extension must be installed in the disposable test database before tests run.');
+        }
+        $this->assertSame('public', $extension->namespace, 'pgvector must be installed in the public schema.');
+
+        $this->artisanOrFail('migrate:fresh', ['--database' => $this->connection, '--force' => true], 'Central fresh migration');
+    }
+
+    protected function tearDown(): void
+    {
+        if (! $this->booted) {
+            return;
+        }
+
+        $errors = [];
+        try {
+            if (app()->bound('tenancy') && tenancy()->initialized) {
+                tenancy()->end();
+            }
+            DB::purge('tenant');
+
+            if ($this->connection !== null) {
+                $conn = DB::connection($this->connection);
+                foreach ($this->tenantSchemas as $schema) {
+                    if (preg_match('/^tenant[a-z0-9_]+$/', $schema) !== 1) {
+                        throw new RuntimeException('Refusing to drop an unexpected tenant schema name.');
+                    }
+                    $conn->statement('DROP SCHEMA IF EXISTS "'.$schema.'" CASCADE');
+                }
+            }
+        } catch (Throwable $exception) {
+            $errors[] = $exception->getMessage();
+        }
+
+        try {
+            DB::purge('tenant');
+            if ($this->connection !== null) {
+                DB::purge($this->connection);
+            }
+            if ($this->originalConfig !== null) {
+                $snapshot = $this->originalConfig;
+                $this->originalConfig = null;
+                config($snapshot);
+                try {
+                    DB::setDefaultConnection((string) config('database.default'));
+                } catch (Throwable) {
+                }
+            }
+        } finally {
+            $this->connection = null;
+            $this->tenantSchemas = [];
+            $this->booted = false;
+            parent::tearDown();
+        }
+
+        if ($errors !== []) {
+            throw new RuntimeException('PostgresVectorTest cleanup failed: '.implode('; ', $errors));
+        }
+    }
+
+    public function test_migration_and_vector_retrieval_are_isolated_across_two_tenant_schemas(): void
+    {
+        $tenantA = $this->createTenant('searcha', 'searcha.localhost');
+        $tenantB = $this->createTenant('searchb', 'searchb.localhost');
+
+        $this->assertSame('tenantsearcha', $tenantA->database()->getName());
+        $this->assertSame('tenantsearchb', $tenantB->database()->getName());
+        $this->assertNotSame($tenantA->database()->getName(), $tenantB->database()->getName());
+
+        $near = $this->unitVector(0);
+        $far = $this->unitVector(1);
+        $query = $this->unitVector(0);
+        $queryLiteral = $this->vectorLiteral($query);
+
+        $tenantA->run(function () use ($near, $far, $queryLiteral): void {
+            $this->assertSame('tenantsearcha', DB::selectOne('SELECT current_schema() AS schema')->schema);
+            $this->assertProductEmbeddingSchema();
+
+            $this->seedProduct(910001, 'Synthetic A near', 'synthetic-a-near');
+            $this->seedProduct(910002, 'Synthetic A far', 'synthetic-a-far');
+            $this->insertEmbedding(910001, $near, hash('sha256', 'synthetic-a-near'));
+            $this->insertEmbedding(910002, $far, hash('sha256', 'synthetic-a-far'));
+
+            $duplicateBlocked = false;
+            try {
+                $this->insertEmbedding(910001, $far, hash('sha256', 'duplicate'));
+            } catch (QueryException) {
+                $duplicateBlocked = true;
+            }
+            $this->assertTrue($duplicateBlocked, 'product_id must be unique within a tenant schema.');
+
+            $rows = $this->cosineRows($queryLiteral);
+            $this->assertSame([910001, 910002], array_map(static fn ($row) => (int) $row->product_id, $rows));
+            $this->assertGreaterThan((float) $rows[1]->similarity, (float) $rows[0]->similarity);
+
+            DB::table('products')->where('id', 910002)->delete();
+            $this->assertSame(0, DB::table('product_embeddings')->where('product_id', 910002)->count());
+            $this->assertSame(1, DB::table('product_embeddings')->count());
+        });
+
+        $tenantB->run(function () use ($near, $queryLiteral): void {
+            $this->assertSame('tenantsearchb', DB::selectOne('SELECT current_schema() AS schema')->schema);
+            $this->assertProductEmbeddingSchema();
+
+            $this->seedProduct(920001, 'Synthetic B', 'synthetic-b');
+            $this->insertEmbedding(920001, $near, hash('sha256', 'synthetic-b'));
+
+            $rows = $this->cosineRows($queryLiteral);
+            $this->assertSame([920001], array_map(static fn ($row) => (int) $row->product_id, $rows));
+            $this->assertNotContains(910001, array_map(static fn ($row) => (int) $row->product_id, $rows));
+        });
+    }
+
+    private function createTenant(string $id, string $domain): Tenant
+    {
+        $tenant = Event::fakeFor(fn () => Tenant::create(['id' => $id, 'status' => 'active']));
+        app()->call([new CreateDatabase($tenant), 'handle']);
+        $tenant->domains()->create(['domain' => $domain]);
+        $this->tenantSchemas[] = $tenant->database()->getName();
+        $this->artisanOrFail('tenants:migrate', ['--tenants' => [$tenant->id]], 'Tenant migration for '.$id);
+
+        return $tenant->fresh();
+    }
+
+    private function assertProductEmbeddingSchema(): void
+    {
+        $columns = collect(DB::select(
+            "SELECT column_name FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'product_embeddings'"
+        ))->pluck('column_name')->sort()->values()->all();
+        $this->assertSame(self::EXPECTED_COLUMNS, $columns);
+
+        $type = DB::selectOne(
+            "SELECT tn.nspname AS type_schema, format_type(a.atttypid, a.atttypmod) AS type_name
+             FROM pg_attribute a
+             JOIN pg_class c ON c.oid = a.attrelid
+             JOIN pg_namespace cn ON cn.oid = c.relnamespace
+             JOIN pg_type t ON t.oid = a.atttypid
+             JOIN pg_namespace tn ON tn.oid = t.typnamespace
+             WHERE cn.nspname = current_schema()
+               AND c.relname = 'product_embeddings'
+               AND a.attname = 'embedding'
+               AND NOT a.attisdropped"
+        );
+        $this->assertSame('public', $type->type_schema);
+        $this->assertSame('vector(768)', $type->type_name);
+    }
+
+    private function seedProduct(int $id, string $name, string $slug): void
+    {
+        $product = new Product([
+            'name' => $name,
+            'slug' => $slug,
+            'base_price' => 100000,
+            'is_active' => true,
+        ]);
+        $product->id = $id;
+        $product->save();
+    }
+
+    /**
+     * @param  array<int, float>  $vector
+     */
+    private function insertEmbedding(int $productId, array $vector, string $hash): void
+    {
+        $now = now()->toDateTimeString();
+        DB::insert(
+            'INSERT INTO product_embeddings (product_id, embedding, content_hash, model_version, embedded_at, created_at, updated_at)
+             VALUES (?, CAST(? AS public.vector), ?, ?, ?, ?, ?)',
+            [$productId, $this->vectorLiteral($vector), $hash, 'embeddinggemma-300m-q4', $now, $now, $now]
+        );
+    }
+
+    /**
+     * @return array<int, object{product_id: int|string, similarity: float|string}>
+     */
+    private function cosineRows(string $queryLiteral): array
+    {
+        return DB::select(
+            'SELECT product_id, 1 - (embedding OPERATOR(public.<=>) CAST(? AS public.vector)) AS similarity
+             FROM product_embeddings
+             ORDER BY embedding OPERATOR(public.<=>) CAST(? AS public.vector) ASC
+             LIMIT 5',
+            [$queryLiteral, $queryLiteral]
+        );
+    }
+
+    /**
+     * @return array<int, float>
+     */
+    private function unitVector(int $axis): array
+    {
+        $vector = array_fill(0, 768, 0.0);
+        $vector[$axis] = 1.0;
+
+        return $vector;
+    }
+
+    /**
+     * @param  array<int, float>  $vector
+     */
+    private function vectorLiteral(array $vector): string
+    {
+        return '['.implode(',', array_map(static fn (float $value): string => sprintf('%.6F', $value), $vector)).']';
+    }
+
+    private function artisanOrFail(string $command, array $parameters, string $context): void
+    {
+        try {
+            $exitCode = Artisan::call($command, $parameters);
+        } catch (Throwable $exception) {
+            throw new RuntimeException($context.' threw: '.$exception->getMessage(), 0, $exception);
+        }
+        if ($exitCode !== 0) {
+            throw new RuntimeException($context.' failed (exit '.$exitCode.'): '.trim(Artisan::output()));
+        }
+    }
+
+    private function envValue(string $name): ?string
+    {
+        foreach ([$_ENV, $_SERVER] as $source) {
+            if (isset($source[$name]) && is_string($source[$name]) && $source[$name] !== '') {
+                return $source[$name];
+            }
+        }
+        $value = getenv($name);
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+}
