@@ -8,7 +8,9 @@ class SemanticProductSearch
 {
     public function search(array $queryVector, array $filters = [], ?int $limit = null): array
     {
-        if ($queryVector === []) {
+        $queryVector = $this->normalizeVector($queryVector);
+
+        if ($queryVector === null) {
             return [];
         }
 
@@ -26,10 +28,10 @@ class SemanticProductSearch
 
     private function searchPostgres($connection, array $queryVector, array $filters, int $limit): array
     {
-        $vector = json_encode(array_map('floatval', $queryVector), JSON_PRESERVE_ZERO_FRACTION);
+        $vector = json_encode($queryVector, JSON_PRESERVE_ZERO_FRACTION);
 
-        $where = ['p.is_active = TRUE'];
-        $whereBindings = [];
+        $where = ['p.is_active = TRUE', 'pe.model_version = ?'];
+        $whereBindings = [$this->modelVersion()];
 
         if (isset($filters['category_id'])) {
             $where[] = 'p.category_id = ?';
@@ -72,9 +74,10 @@ SELECT pe.product_id AS product_id,
 FROM product_embeddings pe
 INNER JOIN products p ON p.id = pe.product_id
 WHERE p.is_active = TRUE
+  AND pe.model_version = ?
 SQL;
 
-        $bindings = [];
+        $bindings = [$this->modelVersion()];
 
         if (isset($filters['category_id'])) {
             $sql .= ' AND p.category_id = ?';
@@ -85,9 +88,15 @@ SQL;
         $scored = [];
 
         foreach ($rows as $row) {
-            $embedding = json_decode((string) $row->embedding, true);
+            $decoded = json_decode((string) $row->embedding, true);
 
-            if (! is_array($embedding) || count($embedding) !== count($queryVector)) {
+            if (! is_array($decoded)) {
+                continue;
+            }
+
+            $embedding = $this->normalizeVector($decoded);
+
+            if ($embedding === null) {
                 continue;
             }
 
@@ -110,6 +119,42 @@ SQL;
         });
 
         return array_slice($scored, 0, $limit);
+    }
+
+    /**
+     * @return array<int, float>|null
+     */
+    private function normalizeVector(array $vector): ?array
+    {
+        $dimensions = (int) config('semantic-search.dimensions', 768);
+
+        if ($dimensions <= 0 || ! array_is_list($vector) || count($vector) !== $dimensions) {
+            return null;
+        }
+
+        $normalized = [];
+        $norm = 0.0;
+
+        foreach ($vector as $value) {
+            if (! is_int($value) && ! is_float($value)) {
+                return null;
+            }
+
+            $component = (float) $value;
+
+            if (! is_finite($component)) {
+                return null;
+            }
+
+            $normalized[] = $component;
+            $norm += $component * $component;
+        }
+
+        if ($norm <= 0.0) {
+            return null;
+        }
+
+        return $normalized;
     }
 
     private function cosineSimilarity(array $left, array $right): ?float
@@ -145,5 +190,10 @@ SQL;
         }
 
         return $dot / (sqrt($leftNorm) * sqrt($rightNorm));
+    }
+
+    private function modelVersion(): string
+    {
+        return (string) config('semantic-search.model', 'embeddinggemma-300m-q4');
     }
 }
