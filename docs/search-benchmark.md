@@ -1,10 +1,11 @@
 # Benchmark chất lượng và kiểm thử tải tìm kiếm Hybrid
 
 Tài liệu này mô tả bộ công cụ QA cô lập cho Phase 10 của
-`docs/requirements/PLAN_HYBRID_SEARCH_EMBEDDINGGEMMA.md`. Phạm vi chỉ gồm
-`backend/scripts/search/**` và tài liệu này; không sửa ứng dụng, không dùng
-tenant thật, không gọi production, không ghi dữ liệu thật và không mô phỏng
-điểm chất lượng của model để báo cáo như kết quả thật.
+`docs/requirements/PLAN_HYBRID_SEARCH_EMBEDDINGGEMMA.md`. Phạm vi công cụ và CI
+gồm `backend/scripts/search/**`, `backend/.github/workflows/search-benchmark.yml`
+và tài liệu này; không sửa ứng dụng, không dùng tenant thật, không gọi
+production, không ghi dữ liệu thật và không mô phỏng điểm chất lượng của model
+để báo cáo như kết quả thật.
 
 ## 1. Thành phần
 
@@ -55,6 +56,36 @@ python backend/scripts/search/load_harness.py --self-check
   ứng dụng hay model.
 
 ### 2.2 Benchmark chất lượng với AI thật (tuần tự, sau khi có loopback API)
+
+#### Chạy trên GitHub Actions (manual, main-only)
+
+Workflow `.github/workflows/search-benchmark.yml` chạy benchmark trên
+`ubuntu-latest` của GitHub runner, không chạy trên VPS (run `50281320376` thất
+bại vì VPS thiếu `pdo_sqlite`). Kích hoạt bằng `workflow_dispatch` trên `main`;
+giữ nguyên `concurrency` nhóm `search-benchmark` và `cancel-in-progress: false`.
+
+- Runner checkout `main`, cài PHP 8.3 kèm `pdo_sqlite`/`sqlite3`, cài Composer
+  dependencies và tạo APP_KEY test mới bằng
+  `php artisan key:generate --env=testing --force`. Benchmark vẫn ép cô lập
+  SQLite `:memory:`, `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`, mail/session
+  array và log tắt; không kết nối DB cấu hình hay VPS.
+- Một step SSH riêng (chỉ step này nhận các secret hiện có `VPS_HOST`,
+  `VPS_USER`, `VPS_PORT`, `VPS_PASSWORD`, `VPS_SSH_KEY`,
+  `VPS_SSH_PASSPHRASE`) tạo key tạm mode 0600, askpass tạm (hỗ trợ cả password
+  và passphrase), known_hosts tạm với `StrictHostKeyChecking accept-new` và
+  `GlobalKnownHostsFile /dev/null`. SSH chỉ mở local forwarding
+  `-N -T -L 127.0.0.1:8100:127.0.0.1:8100`; không gửi lệnh remote, không thay
+  đổi tunnel hiện có, không đưa secret lên command line/log.
+- Step benchmark trên runner (không có secret env) chạy tuần tự
+  `scripts/search/benchmark.php --embed-url=http://127.0.0.1:8100` qua tunnel
+  loopback, giữ nguyên kiểm tra health/model/768 chiều, product sync tuần tự và
+  aggregate validation; raw JSON chỉ nằm trong biến tạm và stderr bị chặn, chỉ in
+  bản tổng hợp đã lọc, không ghi raw data/log.
+- Step cleanup `always()` và trap khi khởi tạo lỗi dừng đúng PID SSH tunnel do
+  step tạo và xoá `${RUNNER_TEMP}/search-benchmark-ssh`; không chạy lệnh, deploy
+  hay ghi dữ liệu trên VPS.
+
+#### Chạy local (tuần tự, sau khi có loopback API)
 
 Chỉ dùng một cổng loopback trên máy đang phát triển/phát lại API EmbeddingGemma
 cục bộ; không trỏ vào production hoặc dùng thông tin xác thực thật. Script tự
@@ -192,6 +223,9 @@ Load harness trả:
 - **Không có production/live tenant**: mọi sản phẩm/truy vấn là tổng hợp trong
   fixture; không đọc bảng của shop thật, không dùng credential, không sửa `.env`
   và không gọi URL ngoài loopback.
+- **CI GitHub Actions**: workflow chỉ chạy trên runner tạm, không thực thi hay ghi
+  dữ liệu trên VPS; secret chỉ nằm trong step SSH local-forwarding, được dọn cùng
+  key/askpass/known_hosts tạm và tunnel PID trên runner.
 - **Không ghi dữ liệu live**: load harness chỉ GET; probe cart yêu cầu session
   cart đã tồn tại trong fixture; checkout chỉ kiểm GET availability, không chạy
   tạo quote/đặt hàng.
