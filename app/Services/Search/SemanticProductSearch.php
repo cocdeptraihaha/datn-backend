@@ -1,0 +1,149 @@
+<?php
+
+namespace App\Services\Search;
+
+use Illuminate\Support\Facades\DB;
+
+class SemanticProductSearch
+{
+    public function search(array $queryVector, array $filters = [], ?int $limit = null): array
+    {
+        if ($queryVector === []) {
+            return [];
+        }
+
+        $limit = $limit ?? (int) config('semantic-search.candidates', 50);
+        $limit = max(1, $limit);
+
+        $connection = DB::connection();
+
+        if ($connection->getDriverName() === 'pgsql') {
+            return $this->searchPostgres($connection, $queryVector, $filters, $limit);
+        }
+
+        return $this->searchPortable($connection, $queryVector, $filters, $limit);
+    }
+
+    private function searchPostgres($connection, array $queryVector, array $filters, int $limit): array
+    {
+        $vector = json_encode(array_map('floatval', $queryVector), JSON_PRESERVE_ZERO_FRACTION);
+
+        $where = ['p.is_active = TRUE'];
+        $whereBindings = [];
+
+        if (isset($filters['category_id'])) {
+            $where[] = 'p.category_id = ?';
+            $whereBindings[] = (int) $filters['category_id'];
+        }
+
+        $whereSql = implode(' AND ', $where);
+
+        $sql = <<<SQL
+SELECT pe.product_id AS product_id,
+       1 - (pe.embedding OPERATOR(public.<=>) CAST(? AS public.vector)) AS similarity,
+       p.base_price AS base_price,
+       p.created_at AS created_at
+FROM product_embeddings pe
+INNER JOIN products p ON p.id = pe.product_id
+WHERE {$whereSql}
+ORDER BY pe.embedding OPERATOR(public.<=>) CAST(? AS public.vector) ASC, pe.product_id ASC
+LIMIT {$limit}
+SQL;
+
+        $bindings = array_merge([$vector], $whereBindings, [$vector]);
+
+        $rows = $connection->select($sql, $bindings);
+
+        return array_map(fn ($row): array => [
+            'product_id' => (int) $row->product_id,
+            'similarity' => (float) $row->similarity,
+            'base_price' => (float) $row->base_price,
+            'created_at' => $row->created_at !== null ? (string) $row->created_at : null,
+        ], $rows);
+    }
+
+    private function searchPortable($connection, array $queryVector, array $filters, int $limit): array
+    {
+        $sql = <<<'SQL'
+SELECT pe.product_id AS product_id,
+       pe.embedding AS embedding,
+       p.base_price AS base_price,
+       p.created_at AS created_at
+FROM product_embeddings pe
+INNER JOIN products p ON p.id = pe.product_id
+WHERE p.is_active = TRUE
+SQL;
+
+        $bindings = [];
+
+        if (isset($filters['category_id'])) {
+            $sql .= ' AND p.category_id = ?';
+            $bindings[] = (int) $filters['category_id'];
+        }
+
+        $rows = $connection->select($sql, $bindings);
+        $scored = [];
+
+        foreach ($rows as $row) {
+            $embedding = json_decode((string) $row->embedding, true);
+
+            if (! is_array($embedding) || count($embedding) !== count($queryVector)) {
+                continue;
+            }
+
+            $similarity = $this->cosineSimilarity($queryVector, $embedding);
+
+            if ($similarity === null) {
+                continue;
+            }
+
+            $scored[] = [
+                'product_id' => (int) $row->product_id,
+                'similarity' => $similarity,
+                'base_price' => (float) $row->base_price,
+                'created_at' => $row->created_at !== null ? (string) $row->created_at : null,
+            ];
+        }
+
+        usort($scored, static function (array $left, array $right): int {
+            return [$right['similarity'], $left['product_id']] <=> [$left['similarity'], $right['product_id']];
+        });
+
+        return array_slice($scored, 0, $limit);
+    }
+
+    private function cosineSimilarity(array $left, array $right): ?float
+    {
+        $dot = 0.0;
+        $leftNorm = 0.0;
+        $rightNorm = 0.0;
+
+        foreach ($left as $index => $value) {
+            if (is_int($value) || is_float($value)) {
+                $a = (float) $value;
+            } else {
+                return null;
+            }
+
+            if (is_int($right[$index]) || is_float($right[$index])) {
+                $b = (float) $right[$index];
+            } else {
+                return null;
+            }
+
+            if (! is_finite($a) || ! is_finite($b)) {
+                return null;
+            }
+
+            $dot += $a * $b;
+            $leftNorm += $a * $a;
+            $rightNorm += $b * $b;
+        }
+
+        if ($leftNorm <= 0.0 || $rightNorm <= 0.0) {
+            return null;
+        }
+
+        return $dot / (sqrt($leftNorm) * sqrt($rightNorm));
+    }
+}
