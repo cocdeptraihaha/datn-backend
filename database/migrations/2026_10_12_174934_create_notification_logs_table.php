@@ -6,14 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('notification_logs', function (Blueprint $table) {
             $table->id();
-            $table->string('type'); // Zalo/SMS
+            $table->string('type');
             $table->string('recipient');
             $table->string('status')->default('pending');
             $table->json('payload')->nullable();
@@ -21,9 +18,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('notification_logs');

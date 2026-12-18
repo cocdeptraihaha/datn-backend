@@ -13,7 +13,7 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
             $table->string('tenant_id');
             $table->foreign('tenant_id')->references('id')->on('tenants')->cascadeOnDelete();
-            $table->string('role')->default('staff'); // owner, admin, staff
+            $table->string('role')->default('staff');
             $table->timestamps();
 
             $table->unique(['user_id', 'tenant_id']);

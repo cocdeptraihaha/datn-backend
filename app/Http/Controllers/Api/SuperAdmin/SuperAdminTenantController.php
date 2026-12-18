@@ -155,7 +155,6 @@ class SuperAdminTenantController extends Controller
                 }
             });
         } catch (\Throwable $e) {
-            // Schema might not be initialized yet
         }
 
         return ApiResponse::entity(TenantResource::make($tenant), null, [

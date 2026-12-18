@@ -93,7 +93,6 @@ class CatalogApiTest extends TenantApiTestCase
             ],
         ])->assertCreated()->json('data');
 
-        // Prime the public storefront cache with the old price.
         $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
             ->assertOk()
             ->assertJsonPath('data.variants.0.price', '0.00');
@@ -113,7 +112,6 @@ class CatalogApiTest extends TenantApiTestCase
             ->assertJsonPath('data.base_price', '100000.00')
             ->assertJsonPath('data.variants.0.price', '100000.00');
 
-        // The cached storefront response must be invalidated right away.
         $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
             ->assertOk()
             ->assertJsonPath('data.variants.0.price', '100000.00');
@@ -131,7 +129,6 @@ class CatalogApiTest extends TenantApiTestCase
             ],
         ])->assertCreated()->json('data');
 
-        // API clients without a variants payload: sync the "-DEF" variant price.
         $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
             'base_price' => 150000,
         ])->assertOk();

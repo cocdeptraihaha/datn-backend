@@ -21,8 +21,6 @@ class StoreStaffInvitationRequest extends FormRequest
             'groups' => ['required', 'array', 'min:1'],
             'groups.*' => ['string', Rule::in(StaffPermissionCatalog::groupKeys())],
 
-            // Chỉ nhận nhóm quyền đã khai báo. Các trường tự do như role hay
-            // permissions bị từ chối thay vì bị bỏ qua im lặng.
             'role' => ['prohibited'],
             'permissions' => ['prohibited'],
         ];

@@ -27,9 +27,6 @@ class CustomerAuthController extends Controller
 
     public function __construct(private readonly CustomerSessionService $sessions) {}
 
-    /**
-     * Send a passwordless login code. Unknown emails get an account on verify.
-     */
     public function requestOtp(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -38,7 +35,6 @@ class CustomerAuthController extends Controller
 
         $email = Str::lower($validated['email']);
 
-        // Only the newest code may be used.
         CustomerEmailOtp::where('email', $email)->whereNull('used_at')->update(['used_at' => now()]);
 
         $code = (string) random_int(100000, 999999);
@@ -110,7 +106,6 @@ class CustomerAuthController extends Controller
                 [
                     'name' => (string) Str::of($email)->before('@')->replace(['.', '_', '-'], ' ')->headline(),
                     'phone' => null,
-                    // Passwordless accounts still satisfy the existing NOT NULL column.
                     'password' => Str::random(64),
                 ],
             );
@@ -146,8 +141,6 @@ class CustomerAuthController extends Controller
 
     private function sessionPayload(CustomerAccount $account, Customer $customer): array
     {
-        // Dạng D (protocol): giữ PHẲNG vì frontend lưu nguyên payload này làm
-        // phiên đăng nhập và đọc thẳng `token`/`account`/`customer`.
         return [
             'account' => CustomerAccountResource::make($account),
             'customer' => CustomerResource::make($customer),

@@ -29,7 +29,6 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
             'grand_total' => 0.02,
         ])->assertOk();
 
-        // F1: 175.00 x 2 = 350 đồng exactly.
         $response->assertJsonPath('data.subtotal_dong', 350);
         $response->assertJsonPath('data.grand_total_dong', 350);
         $response->assertJsonPath('data.shipping_dong', 0);
@@ -54,7 +53,6 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
 
         $response->assertJsonPath('data.shipping_policy.code', 'flat_free');
         $response->assertJsonPath('data.shipping_policy.amount_dong', 0);
-        // No approved tax profile: unconfigured, never "exempt".
         $response->assertJsonPath('data.tax_profile.status', 'unconfigured');
         $response->assertJsonPath('data.tax_profile.determined', false);
         $this->assertNull($response->json('data.tax_profile.rate_basis_points'));
@@ -82,7 +80,6 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_two_fractional_cents_lines_allocate_without_losing_a_dong(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        // F2: two lines at 33.33 -> 67 đồng, allocated 34 + 33.
         $first = $this->makeVariant(price: '33.33', stock: 5, sku: 'F2-A');
         $second = $this->makeVariant(price: '33.33', stock: 5, sku: 'F2-B');
         $sessionId = $this->makeCartWith([$first, $second]);
@@ -95,7 +92,6 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
         $lines = collect($response->json('data.lines'))->pluck('line_total_dong')->all();
         $this->assertSame(67, array_sum($lines));
         $this->assertSame([34, 33], $lines);
-        // Stored hundredths are preserved honestly as a flag.
         $this->assertTrue($response->json('data.lines.0.legacy_fraction_present'));
         $this->assertSame('33.33', $response->json('data.lines.0.unit_price'));
     }
@@ -103,7 +99,6 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_three_fractional_lines_use_largest_remainder(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        // F6: 10.50, 10.50, 10.20 -> 31 đồng allocated 11, 10, 10.
         $sessionId = $this->makeCartWith([
             $this->makeVariant(price: '10.50', stock: 5, sku: 'F6-A'),
             $this->makeVariant(price: '10.50', stock: 5, sku: 'F6-B'),

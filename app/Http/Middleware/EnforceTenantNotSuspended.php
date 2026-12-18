@@ -8,10 +8,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Enforce a suspended shop: merchant writes are blocked (except sending
- * support tickets), reads keep working and show the reason/support contact.
- */
 class EnforceTenantNotSuspended
 {
     public function __construct(private readonly PlatformSettingsService $settings) {}
@@ -34,7 +30,6 @@ class EnforceTenantNotSuspended
             return $next($request);
         }
 
-        // Owner can still contact support while the shop is suspended.
         if (str_contains($path, 'admin/support-tickets')) {
             return $next($request);
         }

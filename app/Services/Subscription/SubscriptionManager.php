@@ -87,7 +87,6 @@ class SubscriptionManager
             $actor,
             $reason,
         ) {
-            // Khóa dòng tenant để tuần tự hóa các yêu cầu đồng thời.
             Tenant::query()->whereKey($tenant->id)->lockForUpdate()->first();
 
             if ($requestKey !== null) {

@@ -18,7 +18,7 @@ return new class extends Migration
             $table->id();
             $table->char('token_hash', 64)->unique();
             $table->char('session_hash', 64);
-            $table->string('status', 20)->default('open'); // open, confirmed, expired
+            $table->string('status', 20)->default('open');
             $table->char('fingerprint', 64);
             $table->string('currency', 3)->default('VND');
             $table->bigInteger('subtotal_dong');

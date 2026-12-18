@@ -20,7 +20,6 @@ class TenantAccessFlowTest extends TestCase
     {
         parent::setUp();
 
-        // These feature tests exercise host-to-tenant resolution without creating tenant DB files.
         config(['tenancy.bootstrappers' => []]);
     }
 
@@ -62,7 +61,6 @@ class TenantAccessFlowTest extends TestCase
         $this->assertArrayNotHasKey('token', $response->json('data'));
         $this->assertArrayNotHasKey('token_hash', $response->json('data'));
 
-        // Lời mời chờ chấp nhận: chưa tạo tài khoản hay membership.
         $this->assertDatabaseMissing('user_tenants', [
             'tenant_id' => $tenant->id,
             'role' => 'staff',

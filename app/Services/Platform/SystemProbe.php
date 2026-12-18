@@ -182,7 +182,6 @@ class SystemProbe
 
             Cache::put($key, $samples, now()->addSeconds($ttl));
         } catch (Throwable) {
-            // Metrics must never break requests.
         }
     }
 

@@ -44,8 +44,6 @@ class TenantStaffController extends Controller
 
     public function destroy(Request $request, UserTenant $staff): JsonResponse
     {
-        // Giữ nguyên 3 mã khác nhau của bản gốc: 404 (sai tenant), 422 (owner),
-        // 403 (admin bị người không phải owner xoá).
         abort_unless((string) $staff->tenant_id === (string) tenant('id'), 404);
 
         if ($staff->role === 'owner') {

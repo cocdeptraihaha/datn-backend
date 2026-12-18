@@ -23,7 +23,6 @@ class CartContractTest extends TenantApiTestCase
 
         $this->assertEnvelope($response, ['session_id']);
         $this->assertJsonKeys($response, self::CART_KEYS);
-        // Giỏ rỗng vẫn phải là [] chứ không phải null/thiếu key.
         $response->assertJsonPath('data.items', []);
         $this->assertNotEmpty($response->json('meta.session_id'));
     }
@@ -57,7 +56,6 @@ class CartContractTest extends TenantApiTestCase
         foreach (self::ITEM_KEYS as $key) {
             $this->assertArrayHasKey($key, $item, "item thiếu key [{$key}]");
         }
-        // FE đọc variant.sku / variant.price / product.name / thumbnail.media.url.
         $this->assertSame($variant->sku, $item['variant']['sku']);
         $this->assertArrayHasKey('product', $item['variant']);
         $this->assertArrayHasKey('thumbnail', $item['variant']['product']);
@@ -141,7 +139,6 @@ class CartContractTest extends TenantApiTestCase
                 'quantity' => 1,
             ])->assertOk()->assertJsonPath('meta.session_id', 'session-abc');
 
-        // Phiên khác phải là giỏ khác.
         $this->withHeader('X-Cart-Session', 'session-xyz')
             ->getJson($this->tenantUrl($domain, 'cart'))
             ->assertOk()

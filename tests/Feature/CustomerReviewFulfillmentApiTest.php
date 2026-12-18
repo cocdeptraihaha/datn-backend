@@ -92,7 +92,6 @@ class CustomerReviewFulfillmentApiTest extends TenantApiTestCase
 
         $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
 
-        // Drop the merchant guard set by actingAsTenantRole so the bearer customer token is used.
         $this->app['auth']->forgetGuards();
 
         $response = $this->post($this->tenantUrl($domain, 'customer/products/'.$product->slug.'/reviews'), [

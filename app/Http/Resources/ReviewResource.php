@@ -23,11 +23,9 @@ class ReviewResource extends JsonResource
             'status' => $this->status,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // Storefront chỉ eager-load customer:id,first_name,last_name.
             'customer' => $this->whenLoaded('customer', fn () => $this->customer
                 ? CustomerSummaryResource::make($this->customer)
                 : null),
-            // Admin eager-load product:id,name.
             'product' => $this->whenLoaded('product', fn () => $this->product
                 ? ['id' => $this->product->id, 'name' => $this->product->name]
                 : null),

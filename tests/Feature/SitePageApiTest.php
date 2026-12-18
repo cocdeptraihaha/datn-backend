@@ -453,7 +453,6 @@ class SitePageApiTest extends TenantApiTestCase
 
         $response = $this->getJson($this->adminUrl('admin/site-pages'))->assertOk();
 
-        // FE đọc list qua unwrapList: phải là `data: [...]`, không phải `pages`.
         $this->assertArrayHasKey('data', $response->json());
         $this->assertArrayNotHasKey('pages', $response->json());
         $response->assertJsonCount(1, 'data');

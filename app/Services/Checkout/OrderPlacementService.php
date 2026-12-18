@@ -18,17 +18,6 @@ use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
-/**
- * Turns a verified quote into an order.
- *
- * Everything that decides money or stock happens inside one database
- * transaction: the cart and coupon are locked, the quote is recomputed and
- * compared, stock is reserved row-by-row, the order is written, the coupon is
- * redeemed once and the quote is consumed. A client can never supply a price.
- *
- * A stale quote is *not* an exception: throwing would roll back the replacement
- * quote it wants to hand back. `place()` returns a typed result instead.
- */
 class OrderPlacementService
 {
     public function __construct(
@@ -47,8 +36,6 @@ class OrderPlacementService
         $sessionId = (string) $intent['session_id'];
         $couponCode = $intent['coupon_code'] ?? null;
 
-        // 1. Recompute + reserve in a transaction that is allowed to commit the
-        //    replacement quote when the customer's snapshot is out of date.
         try {
             $outcome = DB::transaction(function () use ($intent, $quote, $sessionId, $couponCode, $idempotencyKey, $submissionId, $customer) {
                 /** @var Cart|null $cart */
@@ -62,8 +49,6 @@ class OrderPlacementService
                 $computed = $this->quotes->compute($cart, $couponCode, true);
 
                 if ($quote !== null && ! $this->quotes->isCurrent($quote, $computed)) {
-                    // Persist the replacement inside THIS transaction so it
-                    // survives the early return, then stop before any side effect.
                     $fresh = $this->quotes->persist($computed, $sessionId);
 
                     return [
@@ -93,18 +78,11 @@ class OrderPlacementService
         return $outcome;
     }
 
-    /**
-     * Replay an order that a previous submission with the same key produced.
-     */
     public function replay(int $orderId): ?Order
     {
         return Order::query()->with(['items', 'bankHubPayment'])->find($orderId);
     }
 
-    /**
-     * All side effects for a fresh, current quote. Runs inside the caller's
-     * transaction so stock reservation and order writes are atomic.
-     */
     private function commitOrder(array $intent, CheckoutQuote $quote, array $computed, Cart $cart, string $idempotencyKey, ?int $submissionId, ?Customer $customer = null): array
     {
         $grandTotalDong = (int) $computed['grand_total_dong'];
@@ -135,9 +113,6 @@ class OrderPlacementService
         $orderNumber = 'ORD-'.strtoupper(Str::random(4)).'-'.date('YmdHis');
 
         if ($customer === null) {
-            // A guest may only reuse a profile that is not linked to an
-            // account. Matching a linked row by phone or email would hand the
-            // guest someone else's history.
             $customer = Customer::firstOrCreate(
                 [
                     'phone' => $intent['customer_phone'],
@@ -151,8 +126,6 @@ class OrderPlacementService
             );
         }
 
-        // Reserve every line first: the reservation locks each level row, so a
-        // concurrent attempt for the last unit fails here, not after the order.
         foreach ($computed['lines'] as $line) {
             $this->inventory->reserve((int) $line['variant_id'], (int) $line['quantity'], $orderNumber);
         }
@@ -228,9 +201,6 @@ class OrderPlacementService
         $cart->items()->delete();
         $cart->delete();
 
-        // Complete the submission inside the SAME transaction as the order, so a
-        // committed order always has a durable replay pointer (and a rolled-back
-        // attempt never leaves a dangling "processing" row that misreports).
         if ($submissionId !== null) {
             $submission = CheckoutSubmission::query()->whereKey($submissionId)->lockForUpdate()->first();
 
@@ -277,11 +247,6 @@ class OrderPlacementService
         return $token;
     }
 
-    /**
-     * Map internal failures to explicit checkout errors. Only the reservation
-     * service's own sentinel becomes a stock error; anything else is surfaced
-     * as an unexpected failure instead of being mislabelled.
-     */
     private function translate(Throwable $exception): Throwable
     {
         if ($exception instanceof CheckoutException) {

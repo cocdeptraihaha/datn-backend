@@ -9,8 +9,6 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('user_tenants', function (Blueprint $table) {
-            // NULL giữ nguyên hành vi cũ: quyền suy ra từ role trong config.
-            // Mảng rỗng là phạm vi tường minh không có quyền, không được fallback.
             $table->json('permissions')->nullable()->after('role');
         });
     }

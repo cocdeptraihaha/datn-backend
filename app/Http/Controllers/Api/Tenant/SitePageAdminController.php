@@ -163,8 +163,6 @@ class SitePageAdminController extends Controller
 
     private function conflict(SitePageVersionConflict $exception): JsonResponse
     {
-        // Dạng D — payload xung đột phiên bản, giữ PHẲNG (frontend đọc thẳng
-        // `current_version` ở root để so sánh và tải lại).
         return response()->json([
             'message' => 'Bản nháp đã thay đổi ở phiên khác. Hãy tải lại trước khi lưu.',
             'current_version' => $exception->currentVersion,

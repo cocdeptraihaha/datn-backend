@@ -7,15 +7,6 @@ use App\Models\CheckoutSubmission;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Submission identity for checkout.
- *
- * One Idempotency-Key maps to exactly one normalized request payload. A retry
- * of the same submission replays its order; reusing the key with different
- * buyer details is a different intent and is rejected instead of producing a
- * second order (the token is deliberately *not* part of the cache identity, so
- * a fresh quote cannot be used to slip a second order past the same key).
- */
 class CheckoutSubmissionService
 {
     /**
@@ -44,7 +35,6 @@ class CheckoutSubmissionService
                 'status' => 'processing',
             ]);
         } catch (UniqueConstraintViolationException) {
-            // A concurrent request won the insert; treat it as the owner.
             $submission = CheckoutSubmission::query()->where('scope_hash', $scopeHash)->firstOrFail();
 
             return [

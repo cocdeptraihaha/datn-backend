@@ -15,9 +15,6 @@ class FeatureFlagService
 {
     public function __construct(private readonly AuditLogger $audit) {}
 
-    /**
-     * Priority: tenant override > tenant features_override > plan feature > global default.
-     */
     public function enabled(string $key, ?Tenant $tenant = null): bool
     {
         $flag = FeatureFlag::query()->where('key', $key)->first();

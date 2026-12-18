@@ -12,14 +12,6 @@ use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/**
- * Builds the authoritative, expiring checkout quote.
- *
- * A quote is derived only from server state (cart rows, live SKU prices,
- * inventory levels, discount rules). No price or total is ever taken from the
- * client. The fingerprint covers everything that can change the money, so a
- * later reprice can tell "same" from "different" without trusting the client.
- */
 class QuoteService
 {
     public const TTL_MINUTES = 30;
@@ -213,18 +205,11 @@ class QuoteService
             ->first();
     }
 
-    /**
-     * True when a stored quote's money still matches a freshly computed one.
-     */
     public function isCurrent(CheckoutQuote $quote, array $computed): bool
     {
         return hash_equals($quote->fingerprint, $computed['fingerprint']);
     }
 
-    /**
-     * API representation. Decimal strings keep the legacy wire shape while the
-     * integer đồng fields are the authoritative, exact values.
-     */
     public function present(CheckoutQuote $quote, string $token, array $extra = []): array
     {
         $payload = $quote->payload ?? [];
@@ -301,9 +286,6 @@ class QuoteService
         ];
     }
 
-    /**
-     * Stable hash over every input that changes the money.
-     */
     private function fingerprint(array $quote, ?string $couponCode): string
     {
         $lines = array_map(fn (array $line): array => [

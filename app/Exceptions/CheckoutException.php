@@ -4,10 +4,6 @@ namespace App\Exceptions;
 
 use RuntimeException;
 
-/**
- * A checkout rule failed. The reason drives the HTTP shape returned by the
- * checkout controllers, so legacy consumers keep their exact error bodies.
- */
 class CheckoutException extends RuntimeException
 {
     public function __construct(

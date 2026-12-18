@@ -14,8 +14,6 @@ class AssignProductImageRequest extends FormRequest
 
     public function rules(): array
     {
-        // Route tham số là `{id}` (không phải `{productId}`) vì chữ ký controller
-        // dùng `int $productId` và không có implicit binding.
         $productId = $this->route('id');
 
         return [
@@ -25,7 +23,6 @@ class AssignProductImageRequest extends FormRequest
                 Rule::exists('product_variants', 'id')->where('product_id', $productId),
             ],
             'is_thumbnail' => 'nullable|boolean',
-            // Giữ đúng như bản gốc: KHÔNG có min:0 ở đây (khác updateProductImage).
             'sort_order' => 'nullable|integer',
         ];
     }

@@ -13,11 +13,6 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class OrderResource extends JsonResource
 {
-    /**
-     * Merchant-admin detail (money evidence, allowed actions). Off by default so
-     * the same resource can back the public checkout and order-lookup responses
-     * without leaking courier/bank references or audit notes.
-     */
     protected bool $adminDetail = false;
 
     public function withAdminDetail(bool $enabled = true): self
@@ -48,8 +43,6 @@ class OrderResource extends JsonResource
             'notes' => $this->notes,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // Chỉ có khi call site dùng withExists('bankHubPayment as uses_bank_hub').
-            // Giữ nguyên kiểu boolean thật mà withExists sinh ra.
             'uses_bank_hub' => $this->when(
                 array_key_exists('uses_bank_hub', $this->resource->getAttributes()),
                 fn () => (bool) $this->uses_bank_hub,
@@ -116,8 +109,6 @@ class OrderResource extends JsonResource
 
         $legal = fn (string $axis, string $target): bool => $this->lifecycleAllows($axis, $target);
 
-        // "complete" is only meaningful once delivered; the lifecycle gate already
-        // enforces that, so deriving from it removes the earlier drift.
         $actions = [];
 
         if ($has('orders.update_status')) {
@@ -133,8 +124,6 @@ class OrderResource extends JsonResource
                 $actions[] = 'cancel';
             }
 
-            // COD collection is staff work gated by orders.update_status. An
-            // order already paid (any method) or cancelled has nothing to collect.
             if ($this->payment_method === 'cod'
                 && $this->cod_collected_at === null
                 && $this->financial_status !== 'paid'
@@ -164,10 +153,6 @@ class OrderResource extends JsonResource
         return $actions;
     }
 
-    /**
-     * Ask the authoritative lifecycle gate whether a transition is allowed,
-     * without duplicating its rules here.
-     */
     private function lifecycleAllows(string $axis, string $target): bool
     {
         $lifecycle = app(OrderLifecycleService::class);

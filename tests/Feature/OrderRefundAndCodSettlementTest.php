@@ -99,7 +99,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
         ])->assertCreated();
         $secondId = $second->json('data.id');
 
-        // Pending requests reserve the paid amount.
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
             'amount' => 1,
             'reason' => 'Vượt quá',
@@ -164,7 +163,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
             'is_sandbox' => false,
         ]);
 
-        // No restock or order status side effect.
         $this->assertSame(1, (int) $variant->fresh()->stock_quantity);
         $this->assertSame(0, InventoryLevel::query()->count());
         $this->assertSame('paid', $order->fresh()->financial_status);
@@ -294,7 +292,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
             ->where('event_type', PaymentEvent::MERCHANT_REMITTED)
             ->count());
 
-        // Re-posting the same orders is refused and does not create another batch.
         $this->postJson($this->adminUrl('admin/cod-settlements'), [
             'order_ids' => [$first->id],
             'received_amount' => 100000,
@@ -401,7 +398,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
         $this->assertNull($second->reference);
         $this->assertNull($second->confirmed_at);
 
-        // Trimmed-blank reference or proof note fails validation and stays approved.
         $this->postJson($this->adminUrl('admin/refunds/'.$secondId.'/confirm'), [
             'reference' => '   ',
             'proof_note' => 'Biên nhận 2',
@@ -439,7 +435,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
             'status' => OrderRefund::APPROVED,
         ]);
 
-        // Nullable references may repeat while not confirmed.
         $this->assertNull($first->reference);
         $this->assertNull($second->reference);
 
@@ -517,7 +512,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
         $this->assertSame(50000, $spy->calls[1]['confirmed_dong']);
         $this->assertSame(OrderRefund::CONFIRMED, $spy->calls[1]['status']);
 
-        // Money state on the order is untouched by partial refunds.
         $fresh = $order->fresh();
         $this->assertSame('paid', $fresh->financial_status);
         $this->assertSame('completed', $fresh->status);
@@ -535,7 +529,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
         [$tenant, $owner] = $this->actingAsTenantRole('owner');
         $order = $this->makePaidCodOrder('ORD-RF-RECHECK', 100000);
 
-        // Two legacy-approved 60k refunds exceed the 100k paid amount.
         $first = OrderRefund::create([
             'order_id' => $order->id,
             'amount_dong' => 60000,

@@ -12,9 +12,6 @@ use Illuminate\Support\Str;
 
 class AppInstallController extends Controller
 {
-    /**
-     * Install an app (Simple OAuth flow mock)
-     */
     public function install(AppInstallRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -29,7 +26,6 @@ class AppInstallController extends Controller
             return response()->json(['message' => 'App is inactive'], 403);
         }
 
-        // Generate a simple token (in real OAuth this would be more complex)
         $token = Str::random(60);
 
         AppInstallation::updateOrCreate(

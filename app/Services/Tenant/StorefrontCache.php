@@ -5,17 +5,6 @@ namespace App\Services\Tenant;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
-/**
- * Cache keys + invalidation for the public storefront product endpoints.
- *
- * Every key carries a fixed payload-version segment (catalog_json_v2), so
- * responses cached in an older, non-JSON-safe format are skipped
- * immediately after a deploy without flushing the cache.
- *
- * The configured cache store (file) does not support tags, so a per-tenant
- * version stamp is embedded in every key. Bumping the version makes all
- * previous entries unreachable without flushing the whole application cache.
- */
 class StorefrontCache
 {
     public static function indexKey(string $fingerprint): string
@@ -57,9 +46,6 @@ class StorefrontCache
         return (string) Str::uuid();
     }
 
-    /**
-     * Invalidate every cached storefront product response for this tenant.
-     */
     public static function invalidate(): void
     {
         Cache::forever(static::versionKey(), (string) Str::uuid());

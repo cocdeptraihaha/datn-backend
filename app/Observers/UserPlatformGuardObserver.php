@@ -5,10 +5,6 @@ namespace App\Observers;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Keeps is_super_admin truthful with platform_role and blocks demoting or
- * locking the last active super admin through any path.
- */
 class UserPlatformGuardObserver
 {
     public function saving(User $user): void

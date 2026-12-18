@@ -62,7 +62,6 @@ class MerchantSubscriptionInvoiceController extends Controller
             'coupon_code' => 'nullable|string|max:80',
             'notes' => 'nullable|string|max:1000',
             'idempotency_key' => 'nullable|string|max:120',
-            // Giá và hạn thanh toán do server quyết định từ gói; client không được gửi.
             'amount' => 'prohibited',
             'expires_at' => 'prohibited',
         ]);

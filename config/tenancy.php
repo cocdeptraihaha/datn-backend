@@ -18,26 +18,11 @@ return [
 
     'domain_model' => Domain::class,
 
-    /**
-     * Root domain used for merchant admin/auth, and the platform subdomain
-     * used exclusively by superadmins. Tenant storefronts live under
-     * "<shop>.<root_domain>".
-     */
     'root_domain' => env('TENANCY_ROOT_DOMAIN', 'localhost'),
     'platform_domain' => env('TENANCY_PLATFORM_DOMAIN', 'platform.localhost'),
 
-    /**
-     * Optional dedicated API host (e.g. api.example.com). When set, the API
-     * middleware accepts it for admin, auth and platform routes; the browser
-     * can call a single HTTPS origin while the frontend lives elsewhere.
-     */
     'api_domain' => env('TENANCY_API_DOMAIN'),
 
-    /**
-     * The list of domains hosting your central app.
-     *
-     * Only relevant if you're using the domain or subdomain identification middleware.
-     */
     'central_domains' => array_values(array_unique(array_filter([
         env('TENANCY_ROOT_DOMAIN', 'localhost'),
         env('TENANCY_PLATFORM_DOMAIN', 'platform.localhost'),
@@ -45,31 +30,15 @@ return [
         '127.0.0.1',
     ]))),
 
-    /**
-     * Tenancy bootstrappers are executed when tenancy is initialized.
-     * Their responsibility is making Laravel features tenant-aware.
-     *
-     * To configure their behavior, see the config keys below.
-     */
     'bootstrappers' => [
         DatabaseTenancyBootstrapper::class,
-        // CacheTenancyBootstrapper needs a taggable store; tenant cache keys are already prefixed with tenant_id manually.
-        // Stancl\Tenancy\Bootstrappers\CacheTenancyBootstrapper::class,
         FilesystemTenancyBootstrapper::class,
         QueueTenancyBootstrapper::class,
-        // Stancl\Tenancy\Bootstrappers\RedisTenancyBootstrapper::class, // Note: phpredis is needed
     ],
 
-    /**
-     * Database tenancy config. Used by DatabaseTenancyBootstrapper.
-     */
     'database' => [
         'central_connection' => env('DB_CONNECTION', 'central'),
 
-        /**
-         * Local-only schema existence check: cached (default), always or never.
-         * The `always` mode restores Stancl's per-request debugging check.
-         */
         'schema_check' => env('TENANCY_SCHEMA_CHECK', 'cached'),
 
         /**
@@ -78,37 +47,19 @@ return [
          */
         'template_tenant_connection' => env('TENANCY_TEMPLATE_CONNECTION', null),
 
-        /**
-         * Tenant database names are created like this:
-         * prefix + tenant_id + suffix.
-         */
         'prefix' => 'tenant',
         'suffix' => '',
 
-        /**
-         * TenantDatabaseManagers are classes that handle the creation & deletion of tenant databases.
-         */
         'managers' => [
             'sqlite' => SQLiteDatabaseManager::class,
             'mysql' => MySQLDatabaseManager::class,
             'mariadb' => MySQLDatabaseManager::class,
-            'pgsql' => PostgreSQLSchemaManager::class, // Separate by schema instead of database
+            'pgsql' => PostgreSQLSchemaManager::class,
         ],
     ],
 
-    /**
-     * Cache tenancy config. Used by CacheTenancyBootstrapper.
-     *
-     * This works for all Cache facade calls, cache() helper
-     * calls and direct calls to injected cache stores.
-     *
-     * Each key in cache will have a tag applied on it. This tag is used to
-     * scope the cache both when writing to it and when reading from it.
-     *
-     * You can clear cache selectively by specifying the tag.
-     */
     'cache' => [
-        'tag_base' => 'tenant', // This tag_base, followed by the tenant_id, will form a tag that will be applied on each cache call.
+        'tag_base' => 'tenant',
     ],
 
     /**
@@ -116,14 +67,10 @@ return [
      * https://tenancyforlaravel.com/docs/v3/tenancy-bootstrappers/#filesystem-tenancy-boostrapper.
      */
     'filesystem' => [
-        /**
-         * Each disk listed in the 'disks' array will be suffixed by the suffix_base, followed by the tenant_id.
-         */
         'suffix_base' => 'tenant',
         'disks' => [
             'local',
             'public',
-            // 's3',
         ],
 
         /**
@@ -132,7 +79,6 @@ return [
          * See https://tenancyforlaravel.com/docs/v3/tenancy-bootstrappers/#filesystem-tenancy-boostrapper
          */
         'root_override' => [
-            // Disks whose roots should be overridden after storage_path() is suffixed.
             'local' => '%storage_path%/app/',
             'public' => '%storage_path%/app/public/',
         ],
@@ -148,25 +94,9 @@ return [
          */
         'suffix_storage_path' => true,
 
-        /**
-         * By default, asset() calls are made multi-tenant too. You can use global_asset() and mix()
-         * for global, non-tenant-specific assets. However, you might have some issues when using
-         * packages that use asset() calls inside the tenant app. To avoid such issues, you can
-         * disable asset() helper tenancy and explicitly use tenant_asset() calls in places
-         * where you want to use tenant-specific assets (product images, avatars, etc).
-         */
         'asset_helper_tenancy' => true,
     ],
 
-    /**
-     * Redis tenancy config. Used by RedisTenancyBootstrapper.
-     *
-     * Note: You need phpredis to use Redis tenancy.
-     *
-     * Note: You don't need to use this if you're using Redis only for cache.
-     * Redis tenancy is only relevant if you're making direct Redis calls,
-     * either using the Redis facade or by injecting it as a dependency.
-     */
     'redis' => [
         'prefix_base' => 'tenant', // Each key in Redis will be prepended by this prefix_base, followed by the tenant id.
         'prefixed_connections' => [ // Redis connections whose keys are prefixed, to separate one tenant's keys from another.
@@ -174,46 +104,20 @@ return [
         ],
     ],
 
-    /**
-     * Features are classes that provide additional functionality
-     * not needed for tenancy to be bootstrapped. They are run
-     * regardless of whether tenancy has been initialized.
-     *
-     * See the documentation page for each class to
-     * understand which ones you want to enable.
-     */
     'features' => [
-        // Stancl\Tenancy\Features\UserImpersonation::class,
-        // Stancl\Tenancy\Features\TelescopeTags::class,
-        // Stancl\Tenancy\Features\UniversalRoutes::class,
         // Stancl\Tenancy\Features\TenantConfig::class, // https://tenancyforlaravel.com/docs/v3/features/tenant-config
         // Stancl\Tenancy\Features\CrossDomainRedirect::class, // https://tenancyforlaravel.com/docs/v3/features/cross-domain-redirect
-        // Stancl\Tenancy\Features\ViteBundler::class,
     ],
 
-    /**
-     * Should tenancy routes be registered.
-     *
-     * Tenancy routes include tenant asset routes. By default, this route is
-     * enabled. But it may be useful to disable them if you use external
-     * storage (e.g. S3 / Dropbox) or have a custom asset controller.
-     */
     'routes' => true,
 
-    /**
-     * Parameters used by the tenants:migrate command.
-     */
     'migration_parameters' => [
-        '--force' => true, // This needs to be true to run migrations in production.
+        '--force' => true,
         '--path' => [database_path('migrations/tenant')],
         '--realpath' => true,
     ],
 
-    /**
-     * Parameters used by the tenants:seed command.
-     */
     'seeder_parameters' => [
-        '--class' => 'DatabaseSeeder', // root seeder class
-        // '--force' => true, // This needs to be true to seed tenant databases in production
+        '--class' => 'DatabaseSeeder',
     ],
 ];

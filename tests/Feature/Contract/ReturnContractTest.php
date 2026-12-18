@@ -33,7 +33,6 @@ class ReturnContractTest extends TenantApiTestCase
         $response = $this->getJson($this->adminUrl('admin/returns'))->assertOk();
 
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        // index eager-load `order`, nên item có thêm key đó.
         $this->assertJsonListKeys($response, [...self::RETURN_KEYS, 'order']);
         $response->assertJsonPath('meta.total', 1);
     }
@@ -48,13 +47,10 @@ class ReturnContractTest extends TenantApiTestCase
         ])->assertCreated();
 
         $response->assertJsonPath('message', 'Return processed successfully');
-        // processReturn không load `order`, nên payload không có key đó.
         $this->assertJsonKeys($response, self::RETURN_KEYS);
         $response->assertJsonPath('data.status', 'pending');
-        // `images` là accessor append: mảng rỗng vẫn phải hiện diện.
         $response->assertJsonPath('data.images', []);
 
-        // Side effect trên đơn hàng: mất contract này nếu không assert.
         $this->assertDatabaseHas('orders', [
             'id' => $order->id,
             'status' => 'cancelled',
@@ -100,7 +96,6 @@ class ReturnContractTest extends TenantApiTestCase
             ->assertJsonPath('message', 'Return restocked successfully')
             ->assertJsonPath('data.status', 'restocked');
 
-        // Lần 2: giữ nguyên key `error` + 400 của bản gốc.
         $this->postJson($this->adminUrl('admin/returns/'.$returnId.'/restock'))
             ->assertStatus(400)
             ->assertJsonPath('error', 'Return is already restocked.');

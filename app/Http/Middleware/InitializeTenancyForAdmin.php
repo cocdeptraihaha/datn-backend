@@ -85,8 +85,6 @@ class InitializeTenancyForAdmin
             return response()->json(['message' => 'Forbidden: You do not belong to this store.'], 403);
         }
 
-        // Reused by the role/permission middleware so the membership table is
-        // queried once per request instead of three times.
         $request->attributes->set('tenant_membership', $membership);
 
         tenancy()->initialize($tenant);

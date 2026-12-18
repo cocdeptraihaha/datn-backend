@@ -42,7 +42,6 @@ class TenantCartController extends Controller
     {
         $cart = $this->getOrCreateCart($request);
 
-        // `session_id` là thông tin vận chuyển phiên, không phải ruột giỏ hàng.
         return ApiResponse::entity(CartResource::make($cart), null, ['session_id' => $cart->session_id]);
     }
 

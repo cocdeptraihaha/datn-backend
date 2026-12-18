@@ -41,19 +41,15 @@ use App\Http\Middleware\EnforceSupportAccess;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
 
-// The default `api` middleware group already applies throttle:api.
-
 Route::post('/webhooks/sepay-bank-hub', BankHubIpnController::class);
 Route::middleware('host.scope:auth')->post('/webhooks/sepay-saas', SaasWebhookController::class);
 
-// Central / Platform API routes
 Route::prefix('auth')->group(function () {
     Route::middleware('host.scope:auth')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/password/forgot', [AuthController::class, 'forgotPassword']);
         Route::post('/password/reset', [AuthController::class, 'resetPassword']);
 
-        // Chấp nhận lời mời nhân viên bằng POST; mở link không tạo membership.
         Route::post('/staff-invitations/accept', StaffInvitationAcceptanceController::class);
     });
 
@@ -76,7 +72,6 @@ Route::prefix('auth')->group(function () {
     });
 });
 
-// Merchant subscription: account-level plan required before creating a store.
 Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])
     ->prefix('subscription')
     ->group(function () {
@@ -91,7 +86,6 @@ Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])
         Route::get('/invoices/{invoice}/payment-instructions', [MerchantSubscriptionInvoiceController::class, 'instructions']);
     });
 
-// Merchant admin APIs run on the root host and resolve the tenant from the user.
 Route::middleware([
     'host.scope:admin',
     'auth:sanctum',
@@ -103,7 +97,6 @@ Route::middleware([
     'tenant.role:owner,admin,staff',
 ])->prefix('admin')->group(base_path('routes/admin.php'));
 
-// Super Admin APIs
 Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant', 'superadmin'])->prefix('superadmin')->group(function () {
     Route::get('/access-context', [PlatformAccessController::class, 'show']);
     Route::get('/roles', [PlatformAccessController::class, 'roles'])->middleware('platform.permission:platform.view');
@@ -117,7 +110,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::get('/audit-logs/{auditLog}', [AuditLogController::class, 'show']);
     });
 
-    // Tenant management
     Route::middleware('platform.permission:tenants.view')->group(function () {
         Route::get('/tenants', [SuperAdminTenantController::class, 'index']);
         // Must stay before /tenants/{id}
@@ -142,7 +134,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/tenants/{id}/transfer-owner', [OwnershipTransferController::class, 'execute']);
     });
 
-    // Subscriptions & SaaS Plans
     Route::middleware('platform.permission:subscriptions.view')->group(function () {
         Route::get('/subscriptions', [SuperAdminSubscriptionController::class, 'index']);
         Route::get('/plans', [SuperAdminPlanController::class, 'index']);
@@ -160,7 +151,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::delete('/plans/{plan}', [SuperAdminPlanController::class, 'destroy']);
     });
 
-    // Apps (platform OAuth clients)
     Route::middleware('platform.permission:apps.view')->group(function () {
         Route::get('/apps', [SuperAdminAppController::class, 'index']);
         Route::get('/apps/{app}', [SuperAdminAppController::class, 'show']);
@@ -172,7 +162,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::delete('/apps/{app}', [SuperAdminAppController::class, 'destroy']);
     });
 
-    // Billing & Invoices (sandbox SePay SaaS)
     Route::middleware('platform.permission:billing.view')->group(function () {
         Route::get('/invoices', [SuperAdminPlatformInvoiceController::class, 'index']);
         Route::get('/invoices/{invoice}', [SuperAdminPlatformInvoiceController::class, 'show']);
@@ -196,7 +185,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::delete('/coupons/{coupon}', [CouponController::class, 'destroy']);
     });
 
-    // Platform users & security
     Route::middleware('platform.permission:users.view')->group(function () {
         Route::get('/users', [SuperAdminUserController::class, 'index']);
         Route::get('/users/{user}', [PlatformSecurityController::class, 'show']);
@@ -217,7 +205,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
 
     Route::put('/users/{user}/platform-role', [PlatformSecurityController::class, 'updateRole'])->middleware('platform.permission:roles.manage');
 
-    // Settings
     Route::middleware('platform.permission:settings.view')->group(function () {
         Route::get('/settings', [PlatformSettingController::class, 'index']);
         Route::get('/settings/history', [PlatformSettingController::class, 'history']);
@@ -228,7 +215,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/settings/test-email', [PlatformSettingController::class, 'testEmail']);
     });
 
-    // Templates & components (Puck)
     Route::middleware('platform.permission:templates.view')->group(function () {
         Route::get('/templates', [TemplateController::class, 'index']);
         Route::get('/templates/{template}', [TemplateController::class, 'show']);
@@ -245,7 +231,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::put('/components/{component}', [ComponentController::class, 'update']);
     });
 
-    // Payment monitoring (shop VietQR/SePay)
     Route::middleware('platform.permission:operations.view')->group(function () {
         Route::get('/payment-monitoring', [PaymentMonitoringController::class, 'index']);
         Route::get('/payment-monitoring/{tenantId}', [PaymentMonitoringController::class, 'show']);
@@ -259,7 +244,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::put('/tenants/{id}/feature-flags', [PlatformResourceController::class, 'updateTenantFlags']);
     });
 
-    // Support tickets
     Route::middleware('platform.permission:tickets.view')->group(function () {
         Route::get('/support-tickets', [SupportTicketController::class, 'index']);
         Route::get('/support-tickets/{ticket}', [SupportTicketController::class, 'show']);
@@ -271,7 +255,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/support-tickets/{ticket}/reopen', [SupportTicketController::class, 'reopen']);
     });
 
-    // Announcements
     Route::middleware('platform.permission:announcements.view')->group(function () {
         Route::get('/announcements', [AnnouncementController::class, 'index']);
         Route::get('/announcements/{announcement}', [AnnouncementController::class, 'show']);
@@ -282,7 +265,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/announcements/{announcement}/revoke', [AnnouncementController::class, 'revoke']);
     });
 
-    // Feature flags
     Route::middleware('platform.permission:flags.view')->group(function () {
         Route::get('/feature-flags', [FeatureFlagController::class, 'index']);
         Route::get('/feature-flags/{featureFlag}', [FeatureFlagController::class, 'show']);
@@ -293,7 +275,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::delete('/feature-flags/{featureFlag}', [FeatureFlagController::class, 'destroy']);
     });
 
-    // System health & backups
     Route::get('/system-health', [SystemHealthController::class, 'index'])->middleware('platform.permission:system.health.view');
     Route::post('/system-health/check', [SystemHealthController::class, 'check'])->middleware('platform.permission:system.health.view');
     Route::middleware('platform.permission:backups.view')->group(function () {
@@ -305,7 +286,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/backups/{backup}/restore-drill', [BackupController::class, 'restoreDrill']);
     });
 
-    // Controlled support access (impersonation)
     Route::middleware('platform.permission:support.access')->group(function () {
         Route::get('/support-access', [SupportAccessController::class, 'index']);
         Route::post('/support-access', [SupportAccessController::class, 'store']);
@@ -315,5 +295,4 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     });
 });
 
-// App installation API
 Route::post('/apps/install', [AppInstallController::class, 'install']);

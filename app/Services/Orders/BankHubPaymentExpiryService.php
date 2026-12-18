@@ -10,13 +10,6 @@ use App\Services\InventoryService;
 use App\Services\Tenant\DashboardCache;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Cancels unpaid Bank Hub payments whose deadline has passed.
- *
- * The payment row is always locked before the order, matching the IPN, simulate
- * and resume controllers, so every concurrent path serializes on the same order.
- * Old payment rows without a deadline are never selected.
- */
 class BankHubPaymentExpiryService
 {
     public function __construct(

@@ -5,12 +5,6 @@ namespace App\Services\Checkout;
 use App\Models\ProductVariant;
 use App\Support\Money;
 
-/**
- * Pure pricing maths for one checkout line.
- *
- * Line money stays in integer cents until allocation, so a subtotal is always
- * the sum of its allocated lines and never drifts from float multiplication.
- */
 final class CheckoutPricing
 {
     /**
@@ -21,10 +15,8 @@ final class CheckoutPricing
         $unitCents = Money::toCents($variant->price);
 
         return [
-            // Display unit price is the stored decimal rounded half-up to đồng.
             'unit_price_dong' => Money::centsToDong($unitCents),
             'line_cents' => $unitCents * $quantity,
-            // Stored hundredths that are not a whole đồng are preserved honestly.
             'legacy_fraction_present' => $unitCents % Money::SCALE !== 0,
         ];
     }

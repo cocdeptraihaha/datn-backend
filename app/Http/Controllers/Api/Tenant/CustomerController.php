@@ -14,17 +14,11 @@ use Illuminate\Support\Facades\Validator;
 
 class CustomerController extends Controller
 {
-    /**
-     * Orders that count as a purchase (cancelled orders are excluded from stats).
-     */
     private function purchasedOrders(): \Closure
     {
         return fn ($query) => $query->where('status', '!=', 'cancelled');
     }
 
-    /**
-     * Display a listing of the resource.
-     */
     public function index(Request $request): JsonResponse
     {
         $validated = Validator::make($request->all(), [
@@ -56,13 +50,10 @@ class CustomerController extends Controller
         }
 
         $customers = $query
-            // Buyers with recent orders first; customers who never bought last.
             ->orderByRaw('last_order_at DESC NULLS LAST')
             ->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 15);
 
-        // Mỗi row là Customer resource + 3 chỉ số mua hàng; đây là envelope
-        // dựng tay (không phải paginator mặc định), nên build thẳng.
         $rows = $customers->getCollection()->map(fn (Customer $customer) => [
             ...CustomerResource::make($customer)->resolve(),
             'orders_count' => (int) ($customer->orders_count ?? 0),
@@ -86,9 +77,6 @@ class CustomerController extends Controller
         ]);
     }
 
-    /**
-     * Display the specified resource with purchase history.
-     */
     public function show(Customer $customer): JsonResponse
     {
         $ordersQuery = fn () => $customer->orders()->where('status', '!=', 'cancelled');
@@ -125,9 +113,6 @@ class CustomerController extends Controller
         );
     }
 
-    /**
-     * Update loyalty points for the specified customer.
-     */
     public function updateLoyaltyPoints(UpdateLoyaltyPointsRequest $request, Customer $customer): JsonResponse
     {
         $points = (int) $request->validated('points');

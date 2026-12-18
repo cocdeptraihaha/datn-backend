@@ -69,7 +69,6 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->assertSame('trialing', $subA->status);
         $this->assertSame($owner->id, $subA->user_id);
 
-        // Gói đã gắn shop A không cấp shop B; B phải có gói chưa gắn riêng.
         $this->getJson('http://localhost/api/subscription')
             ->assertOk()
             ->assertJsonPath('data.can_create_store', true)
@@ -104,7 +103,6 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->assertSame($poolA->id, $subA->fresh()->tenant_id);
         $this->assertSame($poolB->id, $subB->fresh()->tenant_id);
 
-        // Merchant shop-scoped endpoint trả đúng gói của từng shop.
         $this->withHeader('X-Tenant-Id', $poolA->id)->getJson('http://localhost/api/admin/subscription')
             ->assertOk()
             ->assertJsonPath('data.subscription.id', $subA->id)
@@ -116,7 +114,6 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
             ->assertJsonPath('data.subscription.tenant_id', $poolB->id)
             ->assertJsonPath('data.status', 'active');
 
-        // Platform đổi gói A không đổi B cùng chủ.
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         Sanctum::actingAs($superadmin);
         $this->postJson("http://platform.localhost/api/superadmin/tenants/{$poolA->id}/subscription", [
@@ -139,7 +136,6 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->getJson("http://platform.localhost/api/superadmin/subscriptions?tenant_id={$poolB->id}")
             ->assertOk()->assertJsonPath('meta.total', 1);
 
-        // Phiên merchant hiện hữu thấy đúng thay đổi theo scope shop.
         Sanctum::actingAs($owner);
         $this->withHeader('X-Tenant-Id', $poolA->id)->getJson('http://localhost/api/admin/subscription')
             ->assertOk()->assertJsonPath('data.subscription.plan.slug', 'pro');
@@ -147,7 +143,6 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
             ->assertOk()->assertJsonPath('data.subscription.id', $subB->id)
             ->assertJsonPath('data.subscription.plan.slug', 'starter');
 
-        // Hoá đơn sinh ra khi gắn gói là pending sandbox, không tự paid.
         $this->assertSame(0, SaasTransaction::query()->count());
         $invoiceB = PlatformInvoice::query()->where('tenant_id', $poolB->id)->sole();
         $this->assertSame('pending', $invoiceB->status);
@@ -200,14 +195,12 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->assertSame(0, SaasTransaction::query()->count());
         $this->assertSame(0, PlatformInvoice::query()->where('status', 'paid')->count());
 
-        // Gói A hết kỳ -> expired, không tự gia hạn, không kéo theo B.
         $subA->forceFill(['ends_at' => now()->subMinute()])->save();
         $this->artisan('subscriptions:process')->assertSuccessful();
         $this->assertSame('expired', $subA->fresh()->status);
         $this->assertSame('active', $subB->fresh()->status);
         $this->assertSame(1, PlatformInvoice::query()->where('tenant_id', $poolA->id)->count());
 
-        // Hết hiệu lực -> admin scope shop A không còn gói hiệu lực; B vẫn có.
         Sanctum::actingAs($owner);
         $this->withHeader('X-Tenant-Id', $poolA->id)->getJson('http://localhost/api/admin/subscription')
             ->assertOk()
@@ -218,7 +211,6 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
             ->assertJsonPath('data.subscription.id', $subB->id)
             ->assertJsonPath('data.status', 'active');
 
-        // Không còn gói chưa gắn -> không cấp shop thứ ba.
         $this->postJson('http://localhost/api/auth/stores', [
             'store_id' => 'expire-c',
             'domain' => 'expire-c',

@@ -34,11 +34,8 @@ class StaffContractTest extends TenantApiTestCase
         $this->assertJsonListKeys($response, self::STAFF_KEYS);
         $response->assertJsonPath('data.0.role', 'owner');
 
-        // `is_super_admin` phải là boolean thật, không phải 0/1 hay "0".
         $this->assertIsBool($response->json('data.0.user.is_super_admin'));
 
-        // Membership cũ chưa gán nhóm trả null (dùng allowlist theo role),
-        // khác với [] là phạm vi tường minh rỗng.
         $this->assertNull($response->json('data.0.permissions'));
         $this->assertNull($response->json('data.0.groups'));
     }
@@ -47,7 +44,6 @@ class StaffContractTest extends TenantApiTestCase
     {
         $this->actingAsTenantRole('owner');
 
-        // Tài khoản chỉ được tạo qua lời mời; POST trực tiếp đã bị gỡ khỏi route.
         $this->postJson($this->adminUrl('admin/staff'), [
             'name' => 'Nhân viên',
             'email' => 'nhanvien@example.test',
@@ -60,7 +56,6 @@ class StaffContractTest extends TenantApiTestCase
         [, $owner] = $this->actingAsTenantRole('owner');
         Mail::fake();
 
-        // Không thể thêm trùng một người đã là thành viên của cửa hàng.
         $this->postJson($this->adminUrl('admin/staff/invitations'), [
             'name' => 'Trùng thành viên',
             'email' => $owner->email,
@@ -72,16 +67,13 @@ class StaffContractTest extends TenantApiTestCase
     {
         [$tenant] = $this->actingAsTenantRole('owner');
 
-        // 422: không thể xoá owner.
         $ownerMembershipId = $this->getJson($this->adminUrl('admin/staff'))->json('data.0.id');
         $this->deleteJson($this->adminUrl('admin/staff/'.$ownerMembershipId))
             ->assertStatus(422)
             ->assertJsonPath('message', 'The store owner cannot be removed.');
 
-        // Bị từ chối thì membership phải còn nguyên (không side effect).
         $this->assertDatabaseHas('user_tenants', ['id' => $ownerMembershipId]);
 
-        // 200: xoá staff bình thường, body chỉ có message.
         $staff = UserTenant::create([
             'user_id' => User::factory()->create()->id,
             'tenant_id' => $tenant->id,

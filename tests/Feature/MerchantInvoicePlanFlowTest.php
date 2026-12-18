@@ -104,13 +104,11 @@ class MerchantInvoicePlanFlowTest extends TestCase
         Sanctum::actingAs($owner);
         $url = 'http://localhost/api/subscription/invoices';
 
-        // Client không được gửi giá/hạn thanh toán.
         $this->postJson($url, ['tenant_id' => $tenant->id, 'plan_id' => $planA->id, 'amount' => 1])
             ->assertStatus(422)->assertJsonValidationErrors('amount');
         $this->postJson($url, ['tenant_id' => $tenant->id, 'plan_id' => $planA->id, 'expires_at' => now()->addMonth()->toIso8601String()])
             ->assertStatus(422)->assertJsonValidationErrors('expires_at');
 
-        // Gói phải active/required.
         $this->postJson($url, ['tenant_id' => $tenant->id, 'plan_id' => $inactive->id])
             ->assertStatus(422)->assertJsonValidationErrors('plan_id');
         $this->postJson($url, ['tenant_id' => $tenant->id])
@@ -133,7 +131,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
         $this->assertNotNull($created->json('data.expires_at'));
         $invoiceId = $created->json('data.id');
 
-        // Idempotency key trả cùng hoá đơn, không tạo trùng.
         $this->postJson($url, [
             'tenant_id' => $tenant->id,
             'plan_id' => $planA->id,
@@ -146,20 +143,17 @@ class MerchantInvoicePlanFlowTest extends TestCase
             'idempotency_key' => 'merchant-inv-1',
         ])->assertStatus(422)->assertJsonValidationErrors('idempotency_key');
 
-        // Tenant binding: người khác không tạo hoá đơn cho shop này.
         $outsider = User::factory()->create();
         Sanctum::actingAs($outsider);
         $this->postJson($url, ['tenant_id' => $tenant->id, 'plan_id' => $planA->id])
             ->assertForbidden();
 
-        // Chu kỳ năm server-side.
         Sanctum::actingAs($owner);
         $yearly = $this->postJson($url, ['tenant_id' => $tenant->id, 'plan_id' => $planYear->id])
             ->assertCreated();
         $yearly->assertJsonPath('data.amount', '500000.00')
             ->assertJsonPath('data.billing_end', $yearEnd);
 
-        // Coupon plan/cycle/per-tenant usage.
         $couponPlanA = Coupon::create([
             'code' => 'PLANA10',
             'discount_type' => 'percent',
@@ -189,7 +183,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
             'idempotency_key' => 'coupon-use-1',
         ])->assertCreated()->assertJsonPath('data.amount', '180000.00');
 
-        // Vượt lượt/tenant của coupon.
         $this->postJson($url, [
             'tenant_id' => $tenant->id,
             'plan_id' => $planA->id,
@@ -197,7 +190,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
             'idempotency_key' => 'coupon-use-2',
         ])->assertStatus(422)->assertJsonValidationErrors('coupon_code');
 
-        // Tenant khác cùng coupon vẫn áp dụng được (per-tenant limit).
         $otherTenant = $this->makeTenant('inv-tenant-b');
         $otherOwner = $this->addOwner($otherTenant);
         Sanctum::actingAs($otherOwner);
@@ -207,7 +199,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
             'coupon_code' => $couponPlanA->code,
         ])->assertCreated()->assertJsonPath('data.amount', '180000.00');
 
-        // Coupon admin lưu được ràng buộc plan/cycle/per-tenant.
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         Sanctum::actingAs($superadmin);
         $this->postJson('http://platform.localhost/api/superadmin/coupons', [
@@ -222,7 +213,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
             ->assertJsonPath('data.billing_interval', 'month')
             ->assertJsonPath('data.max_redemptions_per_tenant', 2);
 
-        // Payment amount forged/under -> vẫn pending.
         $discountedId = $discounted->json('data.id');
         $this->assertSame('underpaid', $this->payViaWebhook($discounted, 179999));
         $this->assertSame('pending', PlatformInvoice::query()->find($discountedId)->status);
@@ -269,13 +259,11 @@ class MerchantInvoicePlanFlowTest extends TestCase
         $this->assertTrue($subscription->ends_at->equalTo($expectedEnd));
         $this->assertNotNull($invoiceModel->fresh()->renewed_at);
 
-        // Gửi lặp cùng hoặc khác event không gia hạn lần nữa.
         $this->assertSame('duplicate_payment', $this->payViaWebhook($invoiceModel));
         $this->assertSame('duplicate_payment', $this->payViaWebhook($invoiceModel, null, null, 'evt-second-renew'));
         $this->assertTrue($subscription->fresh()->ends_at->equalTo($expectedEnd));
         $this->assertSame(1, SaasTransaction::query()->where('type', 'payment')->count());
 
-        // Renewal stale: superadmin đổi shop sang gói khác trước khi thanh toán invoice gia hạn cũ.
         $staleInvoice = $this->postJson('http://localhost/api/subscription/invoices', [
             'tenant_id' => $tenant->id,
             'plan_id' => $planA->id,
@@ -341,13 +329,11 @@ class MerchantInvoicePlanFlowTest extends TestCase
         $this->assertNotNull($paid->renewed_at);
         $this->assertSame(2, Subscription::query()->where('tenant_id', $tenant->id)->count());
 
-        // Duplicate event không tạo gói thứ ba, không đổi gói.
         $this->assertSame('duplicate_payment', $this->payViaWebhook($paid));
         $this->assertSame('duplicate_payment', $this->payViaWebhook($paid, null, null, 'evt-change-b-2'));
         $this->assertSame(2, Subscription::query()->where('tenant_id', $tenant->id)->count());
         $this->assertSame(1, Subscription::query()->where('tenant_id', $tenant->id)->where('status', 'active')->count());
 
-        // Shop chưa có gói: plan_change tạo đúng 1 subscription active.
         $freshTenant = $this->makeTenant('fresh-tenant');
         $freshOwner = $this->addOwner($freshTenant);
         Sanctum::actingAs($freshOwner);
@@ -361,7 +347,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
         $this->assertSame(1, Subscription::query()->where('tenant_id', $freshTenant->id)->count());
         $this->assertSame(1, Subscription::query()->where('tenant_id', $freshTenant->id)->where('status', 'active')->where('plan_id', $planA->id)->count());
 
-        // Stale plan change: shop đã bị đổi sang Plan C trước khi invoice Plan B được trả.
         $staleTenant = $this->makeTenant('stale-tenant');
         $staleOwner = $this->addOwner($staleTenant);
         $staleOld = Subscription::create([
@@ -394,7 +379,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
         $this->assertSame(0, Subscription::query()->where('tenant_id', $staleTenant->id)->where('plan_id', $planB->id)->count());
         $this->assertSame(0, SaasTransaction::query()->where('platform_invoice_id', $staleModel->id)->count());
 
-        // Tenant binding khi thanh toán: tenant không còn được gán (pool) bị từ chối.
         $poolTenant = $this->makeTenant('pool-invoice-tenant', 'pool');
         $poolInvoice = PlatformInvoice::create([
             'tenant_id' => $poolTenant->id,

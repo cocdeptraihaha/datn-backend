@@ -211,7 +211,6 @@ class DomainService
                 continue;
             }
 
-            // Chỉ coi là subdomain mặc định nếu không phải custom record đã lưu.
             $existing = TenantDomain::query()->where('domain', $domain->domain)->first();
 
             if ($existing === null) {

@@ -14,7 +14,6 @@ class StoreProductVariantRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // store dùng `distinct`, còn ở đây là `unique` — giữ nguyên sự khác biệt.
             'sku' => 'required|string|max:255|unique:product_variants,sku',
             'price' => 'required|numeric|min:0',
             'compare_at_price' => 'nullable|numeric|min:0',

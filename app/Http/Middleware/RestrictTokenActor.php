@@ -8,9 +8,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Keeps customer tokens and merchant/superadmin tokens on separate APIs.
- */
 class RestrictTokenActor
 {
     public function handle(Request $request, Closure $next, string $actor): Response

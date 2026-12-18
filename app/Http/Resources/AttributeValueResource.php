@@ -21,8 +21,6 @@ class AttributeValueResource extends JsonResource
             'color_code' => $this->color_code,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // Cart/storefront eager-load `attributeValues.attribute` để hiển thị
-            // nhãn thuộc tính (Size, Màu...). Chỉ có khi đã load.
             'attribute' => $this->whenLoaded('attribute', fn () => $this->attribute
                 ? [
                     'id' => $this->attribute->id,

@@ -57,7 +57,6 @@ class SuperAdminAccountSecurityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.is_locked', false);
 
-        // Mở khóa không khôi phục token cũ.
         $this->app['auth']->forgetGuards();
         $this->withToken($oldToken)->getJson('http://localhost/api/auth/me')->assertUnauthorized();
 
@@ -151,7 +150,6 @@ class SuperAdminAccountSecurityTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('code', 'account_locked');
 
-        // Khóa qua API vẫn có hiệu lực và không mở lại đường truy cập cũ.
         $activeSuper = User::factory()->create(['is_super_admin' => true]);
         $otherSuper = User::factory()->create(['is_super_admin' => true]);
         Sanctum::actingAs($activeSuper);
@@ -187,7 +185,6 @@ class SuperAdminAccountSecurityTest extends TestCase
         $this->assertSame('super_admin', $superadmin->fresh()->platform_role);
         $this->assertTrue((bool) $superadmin->fresh()->is_super_admin);
 
-        // Kể cả đường Eloquent trực tiếp cũng không hạ được super admin cuối cùng.
         $guardBlocked = false;
         try {
             $superadmin->fresh()->forceFill(['platform_role' => 'platform_viewer', 'is_super_admin' => false])->save();
@@ -197,13 +194,11 @@ class SuperAdminAccountSecurityTest extends TestCase
         $this->assertTrue($guardBlocked);
         $this->assertSame('super_admin', $superadmin->fresh()->platform_role);
 
-        // Non-superadmin không được hạ quyền super admin qua role endpoint.
         Sanctum::actingAs($platformAdmin);
         $this->putJson("http://platform.localhost/api/superadmin/users/{$superadmin->id}/platform-role", [
             'platform_role' => 'platform_viewer',
         ])->assertForbidden();
 
-        // Hai super admin: hạ một người được, nhưng bản thân actor vẫn không tự hạ.
         $second = User::factory()->create(['is_super_admin' => true, 'platform_role' => 'super_admin']);
         Sanctum::actingAs($superadmin);
         $this->putJson("http://platform.localhost/api/superadmin/users/{$second->id}/platform-role", [
@@ -213,7 +208,6 @@ class SuperAdminAccountSecurityTest extends TestCase
             ->assertJsonPath('data.platform_role', 'platform_viewer')
             ->assertJsonPath('data.is_super_admin', false);
 
-        // Tỷ lệ true removal: toggle false gỡ cả platform_role lẫn is_super_admin.
         $this->putJson("http://platform.localhost/api/superadmin/users/{$second->id}/super-admin", [
             'is_super_admin' => false,
         ])->assertOk()
@@ -244,14 +238,12 @@ class SuperAdminAccountSecurityTest extends TestCase
             'reason' => 'Giảm quyền',
         ])->assertOk();
 
-        // Cùng token cũ: quyền bị kiểm lại theo DB.
         $this->app['auth']->forgetGuards();
         $this->withToken($targetToken)->putJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/status", [
             'status' => 'suspended',
         ])->assertForbidden();
         $this->withToken($targetToken)->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
 
-        // Gỡ sạch quyền nền tảng -> cùng token mất toàn bộ truy cập.
         $this->app['auth']->forgetGuards();
         $this->withToken($superadminToken)->putJson("http://platform.localhost/api/superadmin/users/{$target->id}/platform-role", [
             'platform_role' => null,

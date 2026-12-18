@@ -103,7 +103,6 @@ class StaffInvitationFlowTest extends TenantApiTestCase
         );
         $this->assertNotNull(StaffInvitation::where('email', 'accept@example.test')->firstOrFail()->accepted_at);
 
-        // Dùng lại token đã chấp nhận không tạo thêm membership.
         $this->accept($token, 'accept@example.test')
             ->assertUnprocessable()
             ->assertJsonValidationErrors('token');
@@ -245,7 +244,6 @@ class StaffInvitationFlowTest extends TenantApiTestCase
         $context = $this->getJson($this->adminUrl('admin/access-context'))->assertOk();
         $this->assertSame([], $context->json('data.permissions'));
 
-        // Membership cũ (NULL) vẫn dùng allowlist theo role.
         $membership->forceFill(['permissions' => null])->save();
         $this->getJson($this->adminUrl('admin/products'))->assertOk();
     }

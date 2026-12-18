@@ -7,10 +7,6 @@ use App\Models\CustomerAccount;
 
 class CustomerSessionService
 {
-    /**
-     * Each tenant keeps its own customer profile row; the central account owns identity.
-     * Existing unlinked customer rows are intentionally not claimed by email (account takeover risk).
-     */
     public function tenantCustomerFor(CustomerAccount $account): Customer
     {
         return Customer::firstOrCreate(

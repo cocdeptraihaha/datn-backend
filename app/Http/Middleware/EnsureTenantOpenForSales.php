@@ -8,10 +8,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Storefront: stop taking new orders while the shop is suspended. Payment
- * callbacks/simulations for existing orders and read-only lookup stay open.
- */
 class EnsureTenantOpenForSales
 {
     public function __construct(private readonly PlatformSettingsService $settings) {}

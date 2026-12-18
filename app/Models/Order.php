@@ -101,9 +101,6 @@ class Order extends Model
         return $this->hasMany(DiscountRedemption::class);
     }
 
-    /**
-     * Grand total in whole đồng, read from the stored decimal without float.
-     */
     public function grandTotalDong(): int
     {
         return Money::centsToDong(Money::toCents((string) $this->grand_total));

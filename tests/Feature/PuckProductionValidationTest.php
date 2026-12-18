@@ -87,7 +87,6 @@ class PuckProductionValidationTest extends TenantApiTestCase
             'data' => $payload,
         ])->assertUnprocessable()->assertJsonValidationErrors('data');
 
-        // 100 exactly (content 60 + zone 40) is still allowed.
         $payload['zones']['hero-slot'] = array_map($block, range(61, 100));
         $this->putJson($this->adminUrl('admin/site-pages/about/draft'), [
             'expected_version' => 1,
@@ -177,7 +176,6 @@ class PuckProductionValidationTest extends TenantApiTestCase
             'published_at' => null,
         ]);
 
-        // Draft palette must never be exposed publicly.
         $this->getJson($this->tenantUrl($domain, 'storefront-theme'))
             ->assertOk()
             ->assertExactJson(['data' => ['theme' => null, 'banners' => []]]);
@@ -226,7 +224,6 @@ class PuckProductionValidationTest extends TenantApiTestCase
             'published_at' => null,
         ]);
 
-        // Text #ffffff on the default-ish #ffffff surface fails 4.5:1 …
         $lowContrast = $this->themePayload(['foreground' => '#ffffff', 'surface' => '#ffffff']);
 
         $this->putJson($this->adminUrl('admin/site-pages/home/draft'), [
@@ -234,7 +231,6 @@ class PuckProductionValidationTest extends TenantApiTestCase
             'data' => $lowContrast,
         ])->assertOk()->assertJsonPath('data.draft_version', 2);
 
-        // … drafts may hold intermediate colors, but publishing must refuse.
         $this->postJson($this->adminUrl('admin/site-pages/home/publish'), [
             'expected_version' => 2,
         ])->assertUnprocessable()->assertJsonValidationErrors('data.root.props.theme');
@@ -252,7 +248,6 @@ class PuckProductionValidationTest extends TenantApiTestCase
             'published_at' => null,
         ]);
 
-        // Only foreground is set; the defaults (#f7f8fa / #ffffff) apply.
         $this->putJson($this->adminUrl('admin/site-pages/home/draft'), [
             'expected_version' => 1,
             'data' => $this->themePayload(['foreground' => '#eeeeee']),
@@ -361,12 +356,10 @@ class PuckProductionValidationTest extends TenantApiTestCase
 
         $homeA->update(['draft_data' => $draft, 'draft_version' => 1]);
 
-        // Draft must not be public before publish.
         $this->assertSame([], $service->publishedStorefrontAppearance()['banners']);
 
         $service->publish($homeA, 1);
 
-        // Published banner is now public.
         $published = $service->publishedStorefrontAppearance()['banners'];
         $this->assertSame('tenant-a-banner', $published[0]['id'] ?? null);
     }
@@ -380,7 +373,6 @@ class PuckProductionValidationTest extends TenantApiTestCase
             'published_version' => null,
             'published_at' => null,
         ]);
-        // An existing content page with no palette must publish as before.
         $this->page('about');
 
         $this->putJson($this->adminUrl('admin/site-pages/home/draft'), [

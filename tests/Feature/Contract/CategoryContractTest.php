@@ -22,7 +22,6 @@ class CategoryContractTest extends TenantApiTestCase
         $response = $this->getJson($this->adminUrl('admin/categories'))->assertOk();
 
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        // index eager-load parent + media (không load children).
         $this->assertJsonListKeys($response, [...self::BASE_KEYS, 'media', 'parent']);
         $response->assertJsonPath('meta.total', 1);
     }
@@ -33,7 +32,6 @@ class CategoryContractTest extends TenantApiTestCase
         $root = Category::create(['name' => 'Gốc', 'slug' => 'goc']);
         Category::create(['name' => 'Con', 'slug' => 'con', 'parent_id' => $root->id]);
 
-        // Tree dùng chung endpoint với index, chỉ khác query param.
         $response = $this->getJson($this->tenantUrl($domain, 'categories?tree=1'))->assertOk();
 
         $this->assertEnvelope($response);
@@ -63,7 +61,6 @@ class CategoryContractTest extends TenantApiTestCase
         ])->assertCreated();
 
         $response->assertJsonPath('message', 'Tạo danh mục thành công');
-        // store chỉ load parent + media.
         $this->assertJsonKeys($response, [...self::BASE_KEYS, 'media', 'parent']);
         $response->assertJsonPath('data.slug', 'dien-thoai');
     }
@@ -76,7 +73,6 @@ class CategoryContractTest extends TenantApiTestCase
         $response = $this->getJson($this->adminUrl('admin/categories/'.$category->id))->assertOk();
 
         $response->assertJsonPath('data.slug', 'may-tinh');
-        // show load thêm products nên payload không có key đó (Resource không khai báo).
         $this->assertArrayHasKey('children', $response->json('data'));
     }
 
@@ -107,9 +103,6 @@ class CategoryContractTest extends TenantApiTestCase
     public function test_destroy_reparents_children_and_keeps_the_message_body(): void
     {
         $this->actingAsTenantRole('owner');
-        // 3 cấp: grand -> root -> child. Xoá `root` phải đưa `child` lên `grand`,
-        // không chỉ để mồ côi (null) — nếu chỉ có 2 cấp thì phép so sánh
-        // parent_id chỉ là assertNull và không chứng minh được reparent.
         $grand = Category::create(['name' => 'Ông', 'slug' => 'ong-'.uniqid()]);
         $root = Category::create(['name' => 'Cha', 'slug' => 'cha-'.uniqid(), 'parent_id' => $grand->id]);
         $child = Category::create(['name' => 'Con', 'slug' => 'con-'.uniqid(), 'parent_id' => $root->id]);

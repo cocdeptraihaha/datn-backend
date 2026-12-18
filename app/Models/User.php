@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -51,10 +50,6 @@ class User extends Authenticatable
         return $this->hasMany(UserTenant::class);
     }
 
-    /**
-     * Gói cước của tài khoản. Mỗi tài khoản dùng một bản ghi và được tái sử
-     * dụng khi dùng thử, đăng ký hoặc gia hạn.
-     */
     public function subscriptions(): HasMany
     {
         return $this->hasMany(Subscription::class);

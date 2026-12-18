@@ -7,25 +7,10 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use Tests\TestCase;
 
-/**
- * Hồi quy cho lỗi "bảng invoices chỉ tồn tại ở schema public".
- *
- * Test suite chạy trên một database SQLite phẳng, nên cả migration central lẫn
- * tenant đều tạo bảng trong cùng file — đó là lý do lỗi này lọt qua toàn bộ
- * test trước đây. Hai test dưới đây khoá đúng thứ đã sai:
- *  1. Model Invoice là model tenant (không pin connection central).
- *  2. Có migration trong database/migrations/tenant tạo bảng.
- *
- * Không assert Schema::hasTable('invoices'): trên SQLite phẳng nó luôn đúng nhờ
- * migration central, nên assertion đó không thể fail vì lý do nó tuyên bố.
- */
 class InvoiceSchemaPlacementTest extends TestCase
 {
     public function test_invoice_model_uses_the_tenant_connection(): void
     {
-        // Model central phải tự khai báo getConnectionName(); model tenant thì
-        // không. Nếu ai đó thêm method này vào Invoice, endpoint tenant sẽ đọc
-        // nhầm schema central.
         $declaringClass = (new \ReflectionMethod(Invoice::class, 'getConnectionName'))->getDeclaringClass()->getName();
 
         $this->assertNotSame(

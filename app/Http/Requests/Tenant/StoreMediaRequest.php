@@ -13,8 +13,6 @@ class StoreMediaRequest extends FormRequest
 
     public function rules(): array
     {
-        // Site icon uploads are stricter: raster images only, 2 MiB cap. Every
-        // other purpose keeps the original broader rule set.
         if ($this->input('purpose') === 'site_icon') {
             return [
                 'purpose' => ['required', 'string', 'in:site_icon'],

@@ -13,25 +13,8 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 
-/**
- * The single write path for tenant inventory.
- *
- * Truth: `inventory_levels` (on_hand minus committed = available) at active
- * fulfilment locations. `product_variants.stock_quantity` is kept as a
- * compatibility mirror of total available so storefront, cart and legacy
- * consumers all read the same number. Every mutation writes a movement row.
- *
- * Reservations are order-scoped: `checkout_id` is the order number, and each
- * row remembers the exact location that was locked. Release/dispatch therefore
- * never guess a location and never touch another order's reservation.
- */
 class InventoryService
 {
-    /**
-     * Adjust a level explicitly (admin action). Creates a zero level at the
-     * requested location; legacy balances are moved by `backfillLegacyStock` or
-     * by the first reservation, never implicitly here.
-     */
     public function adjustInventory(int $locationId, int $variantId, int $qty, string $type, ?string $reason = null)
     {
         if (! in_array($type, ['on_hand', 'committed'])) {
@@ -55,13 +38,6 @@ class InventoryService
         });
     }
 
-    /**
-     * Available units shown to the storefront, cart and merchant.
-     *
-     * This equals what `reserve()` can actually allocate, because reserving
-     * spreads across the same active locations. A variant with no level yet
-     * falls back to the compatibility mirror (pre-backfill shops).
-     */
     public function availableFor(int $variantId): int
     {
         $levels = $this->activeLevels($variantId);
@@ -181,10 +157,6 @@ class InventoryService
         });
     }
 
-    /**
-     * Cancel path: give reserved units back at the exact locations that hold
-     * them. Only this order's reservations transition, and only once.
-     */
     public function releaseForOrder(Order $order): int
     {
         return DB::transaction(function () use ($order) {
@@ -211,9 +183,6 @@ class InventoryService
         });
     }
 
-    /**
-     * Dispatch path: reserved physical stock leaves the original location.
-     */
     public function dispatchForOrder(Order $order): int
     {
         return DB::transaction(function () use ($order) {
@@ -244,9 +213,6 @@ class InventoryService
         });
     }
 
-    /**
-     * Receive returned physical units back into stock.
-     */
     public function restock(int $variantId, int $quantity, ?int $locationId = null): void
     {
         DB::transaction(function () use ($variantId, $quantity, $locationId) {
@@ -262,9 +228,6 @@ class InventoryService
         });
     }
 
-    /**
-     * Recompute `product_variants.stock_quantity` from the active levels.
-     */
     public function syncVariantMirror(int $variantId): void
     {
         $levels = $this->activeLevels($variantId);
@@ -349,15 +312,6 @@ class InventoryService
         ];
     }
 
-    /**
-     * Resolve the location that should receive stock for a variant.
-     *
-     * Freshly provisioned and older shops can have no fulfilment location at
-     * all. Rather than blocking checkout with a fake "out of stock", create one
-     * active default location idempotently. Deliberately inactive locations are
-     * left untouched (never reactivated) and a new active one is added beside
-     * them.
-     */
     public function defaultLocationId(): int
     {
         $location = Location::query()->where('is_default', true)->where('is_active', true)->orderBy('id')->first()
@@ -370,12 +324,6 @@ class InventoryService
         return $this->createDefaultLocation();
     }
 
-    /**
-     * Idempotent creation of the fallback fulfilment location.
-     *
-     * Uses INSERT ... ON CONFLICT DO NOTHING against the unique `code` column so
-     * a concurrent checkout never aborts the surrounding transaction.
-     */
     private function createDefaultLocation(): int
     {
         $code = 'default';
@@ -399,10 +347,6 @@ class InventoryService
         return (int) Location::query()->where('code', $code)->value('id');
     }
 
-    /**
-     * Legacy order created before reservations: nothing was committed, so a
-     * cancellation re-adds the physical units at the default location.
-     */
     public function restoreLegacyStock(Order $order): void
     {
         DB::transaction(function () use ($order) {
@@ -414,10 +358,6 @@ class InventoryService
                 $variantId = (int) $item->variant_id;
                 $locationId = $this->defaultLocationId();
 
-                // Legacy orders predate levels, and their units were taken out of
-                // the `stock_quantity` mirror by the old checkout. Seed the level
-                // from that surviving balance before adding the returned units,
-                // otherwise the mirror would be clobbered instead of restored.
                 $mirror = max(0, (int) (ProductVariant::query()->whereKey($variantId)->value('stock_quantity') ?? 0));
                 $this->insertLevel($locationId, $variantId, $mirror);
 
@@ -432,13 +372,6 @@ class InventoryService
         });
     }
 
-    /**
-     * True when this order (by its checkout id) ever created reservations.
-     *
-     * A dispatched order already consumed physical stock, so cancelling it must
-     * not fall back to the legacy "re-add to mirror" path (which would inflate
-     * stock for goods still in transit).
-     */
     public function hasReservationHistory(Order $order): bool
     {
         return InventoryReservation::query()
@@ -476,11 +409,6 @@ class InventoryService
         }
     }
 
-    /**
-     * Create the first level for a variant once, from its compatibility mirror.
-     * Uses INSERT ... ON CONFLICT DO NOTHING so a racing insert never leaves the
-     * surrounding transaction aborted (PostgreSQL).
-     */
     private function ensureBaseLevelExists(int $variantId): void
     {
         if (InventoryLevel::query()->where('variant_id', $variantId)->exists()) {

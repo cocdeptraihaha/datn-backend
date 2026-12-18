@@ -9,12 +9,6 @@ use Illuminate\Testing\TestResponse;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TestCase;
 
-/**
- * Khoá hợp đồng envelope `{data, meta}` của ApiResponse.
- *
- * Test này độc lập DB: nó chỉ kiểm tra hình dạng JSON mà helper sinh ra,
- * để mọi module refactor sau đó có một chuẩn tham chiếu duy nhất.
- */
 class ResponsesContractTest extends TestCase
 {
     use AssertsJsonShape;
@@ -60,7 +54,6 @@ class ResponsesContractTest extends TestCase
         $response = $this->wrap(ApiResponse::collection(collect(['a' => 1, 'b' => 2])));
 
         $this->assertEnvelope($response);
-        // Collection của Laravel giữ key 'a'/'b'; helper phải trả list có chỉ số.
         $this->assertSame([1, 2], $response->json('data'));
     }
 
@@ -105,7 +98,6 @@ class ResponsesContractTest extends TestCase
         $paginator = new LengthAwarePaginator([], 7, 5, 1);
         $meta = $this->wrap(ApiResponse::paginated($paginator, ['total' => 999]))->json('meta');
 
-        // Paginator thắng: extras không được ghi đè số liệu phân trang thật.
         $this->assertSame(7, $meta['total']);
     }
 

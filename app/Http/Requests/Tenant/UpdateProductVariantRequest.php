@@ -15,8 +15,6 @@ class UpdateProductVariantRequest extends FormRequest
 
     public function rules(): array
     {
-        // Route là /admin/products/{id}/variants/{variantId} — không có implicit
-        // binding nên resolve tay bằng tên tham số trên route.
         $variantId = $this->route('variantId');
         $productId = $this->route('id');
 

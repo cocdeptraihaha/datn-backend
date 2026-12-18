@@ -142,8 +142,6 @@ class HostSeparationTest extends TestCase
     {
         [, , $domain] = $this->tenantWithMember('owner', 'header-shop.localhost');
 
-        // The browser calls the env API origin; the storefront hostname rides
-        // along in X-Tenant-Host so the tenant can still be resolved.
         $this->withHeader('X-Tenant-Host', $domain)
             ->getJson('http://localhost/api/tenant-info')
             ->assertOk()

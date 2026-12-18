@@ -2,15 +2,6 @@
 
 namespace App\Services\Tenant;
 
-/**
- * Compares a saved site page draft with its published snapshot.
- *
- * The comparison ignores editor hydration metadata (`media`, `url`, `src`),
- * object key order, the computed `activeColumns`, legacy empty zones and theme
- * colours that resolve to the storefront default. Blocks are identified by
- * `props.id`; legacy id-less blocks are paired by type and occurrence inside
- * the same container so old payloads do not read as removed plus added.
- */
 final class SitePageDiff
 {
     private const IGNORED_KEYS = ['media', 'url', 'src', 'activeColumns'];
@@ -19,12 +10,6 @@ final class SitePageDiff
 
     private const ROOT_PATH = ['root'];
 
-    /**
-     * Effective storefront palette. A colour equal to its default is not a
-     * change, because the storefront renders the same pixels without it.
-     * background/surface/foreground come from SitePageTheme; primary and accent
-     * are the storefront baseline (globals.css / frontend theme.ts).
-     */
     public const THEME_DEFAULTS = [
         'primary' => '#2563eb',
         'accent' => '#d97706',
@@ -142,10 +127,6 @@ final class SitePageDiff
                     continue;
                 }
 
-                // Anchor the child container on the grid's stable id so that
-                // inserting a sibling above it cannot re-key its children.
-                // Id-less grids fall back to their ordinal among sibling grids,
-                // so a non-grid sibling inserted above does not shift them.
                 if ($id === null) {
                     $ordinal = $gridOrdinals[$container] ?? 0;
                     $gridOrdinals[$container] = $ordinal + 1;
@@ -154,7 +135,6 @@ final class SitePageDiff
                     $gridKey = $container.'/grid:id='.rawurlencode($id);
                 }
 
-                // Duplicate ids inside one parent would otherwise collide.
                 $occurrence = $gridKeys[$gridKey] ?? 0;
                 $gridKeys[$gridKey] = $occurrence + 1;
                 if ($occurrence > 0) {
@@ -178,7 +158,6 @@ final class SitePageDiff
         $zones = $data['zones'] ?? null;
         if (is_array($zones)) {
             foreach ($zones as $zone => $list) {
-                // Legacy editors left empty zones behind; they are not content.
                 if (! is_array($list) || $list === [] || ! array_is_list($list)) {
                     continue;
                 }
@@ -199,7 +178,6 @@ final class SitePageDiff
         unset($props['id']);
 
         if ($type === 'GridSection') {
-            // Slot content is compared through the child blocks themselves.
             foreach (self::GRID_SLOTS as $slot) {
                 unset($props[$slot]);
             }
@@ -245,8 +223,6 @@ final class SitePageDiff
             }
         }
 
-        // Legacy payloads predate stable block ids: pair the leftovers by
-        // container, type and order, but never invent an id for either side.
         $claimed = array_flip(array_values($pairs));
         $legacyByBucket = [];
 
@@ -324,8 +300,6 @@ final class SitePageDiff
                 $publishedSequence[] = $publishedIndex;
             }
 
-            // Compare the relative order of blocks present on both sides only,
-            // so adding or removing a block never reads as a move.
             $shared = array_intersect($draftSequence, $publishedSequence);
             $expected = array_values(array_filter($publishedSequence, fn (int $index): bool => in_array($index, $shared, true)));
             $actual = array_values(array_filter($draftSequence, fn (int $index): bool => in_array($index, $shared, true)));
@@ -396,8 +370,6 @@ final class SitePageDiff
     ): array {
         $fields = self::changedFields(self::normalizedRoot($published), self::normalizedRoot($draft));
 
-        // A title is only comparable once the page has a published snapshot;
-        // before that every block is already reported as added.
         if ($draftTitle !== null && $publishedTitle !== null && $draftTitle !== $publishedTitle) {
             $fields[] = 'title';
         }
@@ -492,8 +464,6 @@ final class SitePageDiff
             $inDraft = array_key_exists($key, $draft);
 
             if ($inPublished !== $inDraft) {
-                // A whole sub-object appearing or disappearing is reported by
-                // its leaf names (theme.primary), not by the container name.
                 $present = $inPublished ? $published[$key] : $draft[$key];
 
                 if (is_array($present) && $present !== []) {
@@ -529,7 +499,6 @@ final class SitePageDiff
         $normalized = [];
 
         foreach ($value as $key => $item) {
-            // Hydrated media is resolved per request and must not read as an edit.
             if (in_array($key, self::IGNORED_KEYS, true)) {
                 continue;
             }
@@ -543,7 +512,6 @@ final class SitePageDiff
                 continue;
             }
 
-            // An omitted prop and an explicit null render the same.
             if ($item === null) {
                 continue;
             }

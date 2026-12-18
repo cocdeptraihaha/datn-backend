@@ -9,18 +9,6 @@ if ($rootDomain !== '' && $rootDomain !== 'localhost' && ! str_ends_with($rootDo
 
 return [
 
-    /*
-    |--------------------------------------------------------------------------
-    | Cross-Origin Resource Sharing (CORS) Configuration
-    |--------------------------------------------------------------------------
-    |
-    | The browser calls the API origin from the frontend origin (root, platform
-    | and tenant storefront hosts). Bearer tokens are used, so credentials are
-    | not enabled. CORS_ALLOWED_ORIGINS accepts a comma-separated list; the
-    | default keeps development permissive until production sets the list.
-    |
-    */
-
     'paths' => ['api/*', 'sanctum/csrf-cookie'],
 
     'allowed_methods' => ['*'],

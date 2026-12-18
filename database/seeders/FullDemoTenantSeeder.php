@@ -48,15 +48,6 @@ use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
 
-/**
- * Full demo fixtures for one tenant profile.
- *
- * `seedProfile()` is called inside an initialized tenancy. It seeds the
- * profile catalog through DemoCatalogSeeder, then layers customers, inventory,
- * lifecycle orders, COD/sandbox evidence, discounts, returns, reviews, invoices
- * and home page content on top. Every identifier is deterministic, so a rerun
- * only creates missing rows and never duplicates events, stock or orders.
- */
 class FullDemoTenantSeeder extends Seeder
 {
     public const ORDERS_PER_SHOP = 60;

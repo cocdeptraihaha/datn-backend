@@ -23,16 +23,6 @@ return [
         'fulfillments.update_status',
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Staff permission groups
-    |--------------------------------------------------------------------------
-    |
-    | Các nhóm quyền owner/admin chọn khi mời một staff. Mỗi nhóm chỉ chứa
-    | permission nằm trong allowlist `staff` ở trên. Hợp các nhóm phải phủ
-    | đúng allowlist đó — có test khoá điều kiện này.
-    |
-    */
     'staff_groups' => [
         'orders' => [
             'label' => 'Đơn hàng & xử lý giao hàng',

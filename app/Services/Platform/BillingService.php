@@ -256,8 +256,6 @@ class BillingService
             $verification = $this->verifyIncomingPayment($locked, $payload);
 
             if (! $verification['ok']) {
-                // Trả kết quả để ghi reconciliation sau khi transaction đóng,
-                // tránh rollback làm mất bản ghi đối soát.
                 return [
                     'failed' => [
                         'invoice' => $locked,

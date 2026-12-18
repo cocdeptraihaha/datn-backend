@@ -40,7 +40,6 @@ class TenantCategoryController extends Controller
     {
         $validated = $request->validated();
 
-        // Only root categories carry a cover image.
         if (! empty($validated['parent_id']) && ! empty($validated['media_id'])) {
             return response()->json(['message' => 'Danh mục con không nhận ảnh.'], 422);
         }

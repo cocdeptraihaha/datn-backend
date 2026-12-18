@@ -9,7 +9,6 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('customers', function (Blueprint $table) {
-            // Points to customer_accounts in the central database; no cross-database FK.
             $table->unsignedBigInteger('customer_account_id')->nullable()->unique();
         });
     }

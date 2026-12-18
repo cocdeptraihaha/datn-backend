@@ -46,7 +46,6 @@ class InventoryContractTest extends TenantApiTestCase
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
         $this->assertJsonListKeys($response, self::LEVEL_KEYS);
         $response->assertJsonPath('meta.total', 1);
-        // Cột integer giữ nguyên kiểu số.
         $response->assertJsonPath('data.0.on_hand', 12);
         $response->assertJsonPath('data.0.available', 10);
         $response->assertJsonPath('data.0.location.id', $location->id);
@@ -61,10 +60,8 @@ class InventoryContractTest extends TenantApiTestCase
 
         $response = $this->getJson($this->adminUrl('admin/inventory/levels'))->assertOk();
 
-        // Dropdown lọc kho đọc meta.locations, không phải một list riêng.
         $this->assertJsonListKeys($response, ['id', 'name', 'code', 'address', 'province_id', 'district_id', 'is_fulfillment', 'is_default', 'is_active', 'created_at', 'updated_at'], 'meta.locations');
         $response->assertJsonCount(2, 'meta.locations');
-        // Sắp theo tên để dropdown ổn định giữa các lần tải.
         $this->assertContains($location->id, array_column($response->json('meta.locations'), 'id'));
     }
 
@@ -98,7 +95,6 @@ class InventoryContractTest extends TenantApiTestCase
         ])->assertOk();
 
         $response->assertJsonPath('message', 'Inventory adjusted successfully.');
-        // adjustInventory trả row đã lockForUpdate, không eager-load relations.
         $this->assertJsonKeys($response, [
             'id', 'location_id', 'variant_id', 'on_hand', 'committed',
             'available', 'incoming', 'created_at', 'updated_at',
@@ -107,7 +103,6 @@ class InventoryContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.available', 7);
         $response->assertJsonPath('data.committed', 0);
 
-        // Sổ cái movement là contract riêng, không suy ra được từ payload.
         $this->assertDatabaseHas('inventory_movements', [
             'location_id' => $location->id,
             'variant_id' => $variant->id,
@@ -118,7 +113,6 @@ class InventoryContractTest extends TenantApiTestCase
 
     public function test_staff_role_can_adjust_inventory(): void
     {
-        // Nhân viên có quyền `inventory.adjust`.
         $this->actingAsTenantRole('staff');
         [$location, $variant] = $this->makeLocationAndVariant();
 

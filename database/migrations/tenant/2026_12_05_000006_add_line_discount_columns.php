@@ -4,10 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Per-line discount allocation, so a coupon can be audited line by line and
- * `sum(line_total) - sum(line_discount)` always equals the order totals.
- */
 return new class extends Migration
 {
     public function up(): void

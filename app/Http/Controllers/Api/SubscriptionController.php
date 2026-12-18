@@ -35,7 +35,6 @@ class SubscriptionController extends Controller
         $user = $request->user();
         $subscription = $this->subscriptions->current($user);
 
-        // Dạng C — payload trạng thái gói cước dựng tay.
         return ApiResponse::item($this->state($user, $subscription));
     }
 
@@ -69,9 +68,6 @@ class SubscriptionController extends Controller
         );
     }
 
-    /**
-     * Trạng thái gói cước dùng làm payload (dạng C) và làm meta của trial/subscribe.
-     */
     private function state(User $user, ?Subscription $subscription): array
     {
         return [

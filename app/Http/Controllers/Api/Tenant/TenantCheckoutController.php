@@ -57,9 +57,6 @@ class TenantCheckoutController extends Controller
         return $this->respondQuote(fn () => $this->quotes->compute($cart, $validated['coupon_code'] ?? null), $sessionId);
     }
 
-    /**
-     * Place an order from the cart, optionally confirming a previously quoted snapshot.
-     */
     public function placeOrder(PlaceOrderRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -77,7 +74,6 @@ class TenantCheckoutController extends Controller
             );
             $requestHash = $this->submissions->requestHash($validated);
         } catch (CheckoutException $exception) {
-            // No key supplied: legacy clients keep working without replay safety.
             return $this->placeWithoutSubmission($validated, $sessionId, $customer);
         }
 
@@ -90,9 +86,6 @@ class TenantCheckoutController extends Controller
             ], 409);
         }
 
-        // A retry that arrives while the first attempt is still in flight (no
-        // order yet) must not become a second order. A freshly created
-        // submission is marked `created`, so this only fires for a real retry.
         if (! $begin['created'] && $begin['replay_order_id'] === null) {
             return response()->json([
                 'message' => 'Đơn hàng đang được xử lý. Vui lòng thử lại sau giây lát.',
@@ -124,8 +117,6 @@ class TenantCheckoutController extends Controller
         try {
             $result = $this->placement->place($validated, $quote, $idempotencyKey, (int) $begin['submission']->id, $customer);
         } catch (CheckoutException $exception) {
-            // No order exists, so the same key may retry once the payload is
-            // fixed (e.g. a corrected coupon). This is safe: nothing was placed.
             $this->submissions->release((int) $begin['submission']->id);
 
             return $this->checkoutError($exception);
@@ -197,7 +188,6 @@ class TenantCheckoutController extends Controller
             abort(401, 'Unauthenticated.');
         }
 
-        // Actor first: currentAccessToken is only called on CustomerAccount.
         if (! $account instanceof CustomerAccount) {
             abort(403, 'Forbidden.');
         }
@@ -260,8 +250,6 @@ class TenantCheckoutController extends Controller
             $headers['Cache-Control'] = 'no-store';
         }
 
-        // A new order changes booked counts and stock, so the merchant dashboard
-        // must not serve its cached snapshot afterwards.
         DashboardCache::forget();
 
         return ApiResponse::entity(
@@ -288,8 +276,6 @@ class TenantCheckoutController extends Controller
             ], 422));
         }
 
-        // Banking availability keeps its historical `payment_method` validation
-        // error shape so existing clients and tests still match.
         if ($exception->reason === 'payment_method_unavailable') {
             throw ValidationException::withMessages([
                 'payment_method' => ['Cửa hàng chưa sẵn sàng nhận thanh toán qua SePay.'],
@@ -324,9 +310,6 @@ class TenantCheckoutController extends Controller
         );
     }
 
-    /**
-     * Xử lý xác thực phản hồi thanh toán từ VNPAY (Frontend redirect hoặc API)
-     */
     public function handleVNPayCallback(Request $request, VNPayService $vnPayService): JsonResponse
     {
         $inputData = $request->all();

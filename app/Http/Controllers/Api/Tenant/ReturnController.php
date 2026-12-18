@@ -40,7 +40,6 @@ class ReturnController extends Controller
                 201,
             );
         } catch (Exception $e) {
-            // Giữ nguyên key `error` và 400 của bản gốc.
             return response()->json(['error' => $e->getMessage()], 400);
         }
     }

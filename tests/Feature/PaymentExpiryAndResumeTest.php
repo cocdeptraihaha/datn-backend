@@ -231,7 +231,6 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
         $this->flushHeaders();
         $this->postJson($this->tenantUrl($domain, 'customer/orders/'.$order->id.'/payment/resume'))->assertForbidden();
 
-        // Unauthenticated requests are rejected.
         $this->flushHeaders();
         Auth::forgetGuards();
         $this->postJson($this->tenantUrl($domain, 'customer/orders/'.$order->id.'/payment/resume'))->assertUnauthorized();

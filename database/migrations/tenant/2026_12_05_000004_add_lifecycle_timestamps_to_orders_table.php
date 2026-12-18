@@ -4,12 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Lifecycle timestamps and pricing snapshot columns.
- *
- * Everything is additive and nullable: historical orders keep NULL and their
- * stored money is never rewritten, so legacy decimals stay honest.
- */
 return new class extends Migration
 {
     public function up(): void

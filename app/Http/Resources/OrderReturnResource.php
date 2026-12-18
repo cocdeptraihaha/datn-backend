@@ -25,7 +25,6 @@ class OrderReturnResource extends JsonResource
             'images' => $this->images,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // Chỉ có khi call site eager-load `order` (index và order show).
             'order' => $this->whenLoaded('order', fn () => $this->order
                 ? OrderResource::make($this->order)
                 : null),

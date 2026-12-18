@@ -69,7 +69,6 @@ class SuperAdminBillingTest extends TestCase
         ])->assertOk();
         $bSubId = $second->json('data.id');
 
-        // Đổi gói A không ảnh hưởng B cùng chủ.
         $this->postJson("http://platform.localhost/api/superadmin/tenants/{$a->id}/subscription", [
             'plan_id' => $basic->id,
             'idempotency_key' => 'key-a2',
@@ -201,7 +200,6 @@ class SuperAdminBillingTest extends TestCase
             ->assertJsonPath('data.totals.refunds', '4000.00')
             ->assertJsonPath('data.totals.net', '96000.00');
 
-        // Gateway events: sai thứ tự, trùng lặp và ghi tiền/gia hạn hai lần đều bị chặn.
         $couponInvoice = PlatformInvoice::query()->where('coupon_code', 'SAVE10')->sole();
 
         $this->postJson('http://platform.localhost/api/superadmin/billing/sepay-sandbox/events', [
@@ -252,7 +250,6 @@ class SuperAdminBillingTest extends TestCase
         ])->assertOk()->assertJsonPath('data.outcome', 'duplicate_payment');
         $this->assertSame(1, SaasTransaction::query()->where('platform_invoice_id', $couponInvoice->id)->count());
 
-        // Webhook công khai kiểm HMAC, chống trùng.
         $webhookInvoice = $this->postJson('http://platform.localhost/api/superadmin/invoices', [
             'tenant_id' => $tenant->id,
             'plan_id' => $plan->id,
@@ -297,20 +294,17 @@ class SuperAdminBillingTest extends TestCase
             'plan_id' => $plan->id,
         ])->assertCreated()->json('data');
 
-        // Underpayment -> unpaid + reconciliation case.
         $this->postJson("http://platform.localhost/api/superadmin/invoices/{$invoice['id']}/pay", [
             'amount' => 99000,
             'reference' => $invoice['invoice_number'],
         ])->assertStatus(422)->assertJsonValidationErrors('payment');
         $this->assertSame('pending', PlatformInvoice::query()->find($invoice['id'])->status);
 
-        // Overpayment -> unpaid + reconciliation case.
         $this->postJson("http://platform.localhost/api/superadmin/invoices/{$invoice['id']}/pay", [
             'amount' => 100001,
             'reference' => $invoice['invoice_number'],
         ])->assertStatus(422)->assertJsonValidationErrors('payment');
 
-        // Wrong reference and wrong environment fail closed.
         $this->postJson("http://platform.localhost/api/superadmin/invoices/{$invoice['id']}/pay", [
             'amount' => 100000,
             'reference' => 'WRONG-REFERENCE',
@@ -337,7 +331,6 @@ class SuperAdminBillingTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors('payment');
         $this->assertSame('pending', PlatformInvoice::query()->find($invoice['id'])->status);
 
-        // Gateway event underpayment stays unpaid and records reconciliation.
         $this->travelBack();
         $second = $this->postJson('http://platform.localhost/api/superadmin/invoices', [
             'tenant_id' => $tenant->id,
@@ -395,7 +388,6 @@ class SuperAdminBillingTest extends TestCase
         $this->assertSame($endsBefore, $subscription->fresh()->ends_at->toIso8601String());
         $this->assertSame('cancelled', $subscription->fresh()->status);
 
-        // Superseded plan: a newer active subscription exists for the same tenant.
         $oldSub = Subscription::create([
             'tenant_id' => $tenant->id,
             'user_id' => $owner->id,
@@ -471,7 +463,6 @@ class SuperAdminBillingTest extends TestCase
         $this->assertStringContainsString('amount=100000.00', $qr);
         $this->assertStringContainsString('addInfo='.$invoice['invoice_number'], $qr);
 
-        // Merchant invoice creation/status/instructions, chỉ chủ shop.
         Sanctum::actingAs($owner);
         $created = $this->postJson('http://localhost/api/subscription/invoices', [
             'tenant_id' => $tenant->id,

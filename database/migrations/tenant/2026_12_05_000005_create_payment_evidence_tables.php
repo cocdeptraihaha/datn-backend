@@ -4,12 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * COD collection vs merchant remittance, plus payment evidence.
- *
- * Two separate events with their own evidence: the customer paying the courier
- * and the shop receiving the money are not the same thing.
- */
 return new class extends Migration
 {
     public function up(): void
@@ -26,8 +20,8 @@ return new class extends Migration
         Schema::create('payment_events', function (Blueprint $table) {
             $table->id();
             $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
-            $table->string('event_type', 40); // cod_customer_collected, cod_merchant_remitted, bank_ipn_matched
-            $table->string('actor_type', 20); // user, system
+            $table->string('event_type', 40);
+            $table->string('actor_type', 20);
             $table->unsignedBigInteger('actor_id')->nullable();
             $table->bigInteger('amount_dong');
             $table->string('evidence_type', 40)->nullable();
@@ -43,14 +37,14 @@ return new class extends Migration
         Schema::create('payment_reconciliations', function (Blueprint $table) {
             $table->id();
             $table->foreignId('order_id')->nullable()->constrained('orders')->nullOnDelete();
-            $table->string('source', 30); // bank_hub_ipn, vnpay
-            $table->string('issue', 40); // duplicate, late, underpaid, overpaid, unmatched_reference, order_not_pending
+            $table->string('source', 30);
+            $table->string('issue', 40);
             $table->string('transaction_id', 100)->nullable();
             $table->string('transfer_code', 64)->nullable();
             $table->bigInteger('expected_dong')->nullable();
             $table->bigInteger('received_dong')->nullable();
             $table->json('payload')->nullable();
-            $table->string('status', 20)->default('open'); // open, resolved
+            $table->string('status', 20)->default('open');
             $table->timestamps();
 
             $table->index(['status', 'issue']);

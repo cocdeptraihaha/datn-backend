@@ -6,10 +6,6 @@ use App\Models\PaymentEvent;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Payment report keeping real receipts, refunds, COD awaiting remittance and
- * sandbox money visibly separate. No total ever folds sandbox into real money.
- */
 class PaymentReportService
 {
     /**

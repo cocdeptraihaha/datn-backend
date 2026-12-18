@@ -37,7 +37,6 @@ class InvoiceController extends Controller
         $order = Order::query()->findOrFail((int) $request->validated('order_id'));
         $result = $this->invoices->issueForOrder($order, $this->actorId($request));
 
-        // Bản gốc trả 201 với body là chính model và không có `message`.
         return ApiResponse::item(InvoiceResource::make($result['invoice']), $result['created'] ? 201 : 200);
     }
 

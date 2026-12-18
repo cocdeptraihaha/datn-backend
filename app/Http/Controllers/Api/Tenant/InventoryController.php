@@ -22,9 +22,6 @@ class InventoryController extends Controller
         $this->inventoryService = $inventoryService;
     }
 
-    /**
-     * Adjust inventory level manually.
-     */
     public function adjust(AdjustInventoryRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -43,9 +40,6 @@ class InventoryController extends Controller
         );
     }
 
-    /**
-     * Get current inventory levels.
-     */
     public function levels(ListInventoryLevelsRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -63,8 +57,6 @@ class InventoryController extends Controller
         return ApiResponse::paginated(
             $query->paginate((int) $request->get('per_page', 15))
                 ->through(fn (InventoryLevel $level) => InventoryLevelResource::make($level)->resolve()),
-            // FE cần danh sách kho cho dropdown lọc; đặt trong `meta` để không
-            // trộn dữ liệu phân trang.
             ['locations' => LocationResource::collection(Location::orderBy('name')->get())->resolve()],
         );
     }

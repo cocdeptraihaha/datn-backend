@@ -8,14 +8,12 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // 1. Thêm is_super_admin vào users
         Schema::table('users', function (Blueprint $table) {
             if (! Schema::hasColumn('users', 'is_super_admin')) {
                 $table->boolean('is_super_admin')->default(false)->after('password');
             }
         });
 
-        // 2. Thêm status và features_override vào tenants
         Schema::table('tenants', function (Blueprint $table) {
             if (! Schema::hasColumn('tenants', 'status')) {
                 $table->string('status')->default('active')->after('id');
@@ -25,25 +23,23 @@ return new class extends Migration
             }
         });
 
-        // 3. Tạo bảng plans (Gói cước SaaS)
         Schema::create('plans', function (Blueprint $table) {
             $table->id();
             $table->string('name');
             $table->string('slug')->unique();
             $table->decimal('price', 14, 2)->default(0);
-            $table->string('interval')->default('month'); // month, year
-            $table->json('limits')->nullable(); // {"max_products": 50, "max_storage_mb": 500}
-            $table->json('features')->nullable(); // ["custom_domain", "eav_advanced", "payment_gateways"]
+            $table->string('interval')->default('month');
+            $table->json('limits')->nullable();
+            $table->json('features')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
 
-        // 4. Tạo bảng subscriptions
         Schema::create('subscriptions', function (Blueprint $table) {
             $table->id();
             $table->string('tenant_id');
             $table->foreignId('plan_id')->constrained('plans')->cascadeOnDelete();
-            $table->string('status')->default('active'); // active, trialing, past_due, cancelled, suspended
+            $table->string('status')->default('active');
             $table->timestamp('starts_at');
             $table->timestamp('ends_at')->nullable();
             $table->timestamp('trial_ends_at')->nullable();

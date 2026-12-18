@@ -61,7 +61,6 @@ class ReviewContractTest extends TenantApiTestCase
         $customer = $this->getJson($this->tenantUrl($domain, 'products/'.$product->slug.'/reviews'))
             ->json('data.0.customer');
 
-        // Query chỉ load customer:id,name nên payload không được chứa field null thừa.
         $this->assertSame(['id', 'name'], array_keys($customer));
     }
 
@@ -105,7 +104,6 @@ class ReviewContractTest extends TenantApiTestCase
 
         $response->assertJsonPath('message', 'Review status updated successfully');
         $response->assertJsonPath('data.status', 'approved');
-        // updateStatus không eager-load customer/images, nên payload không có 2 key đó.
         $this->assertJsonKeys($response, [
             'id', 'tenant_id', 'product_id', 'customer_id', 'rating',
             'comment', 'status', 'created_at', 'updated_at',

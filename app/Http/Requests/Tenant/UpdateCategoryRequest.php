@@ -15,8 +15,6 @@ class UpdateCategoryRequest extends FormRequest
 
     public function rules(): array
     {
-        // Route tham số là `{category}` nhưng chữ ký controller dùng `int $id`,
-        // nên không có implicit binding: phải tự resolve theo route param.
         $category = Category::findOrFail($this->route('category'));
 
         return [

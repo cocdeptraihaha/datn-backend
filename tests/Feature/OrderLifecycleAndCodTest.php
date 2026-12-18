@@ -11,13 +11,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TenantApiTestCase;
 
-/**
- * Order lifecycle matrix, COD evidence separation, and dashboard measures.
- *
- * These lock in the P2 rules: impossible transitions are refused, cancelling
- * after dispatch cannot inflate stock, COD collection and remittance are
- * separate audited events, and "real receipt" excludes sandbox money.
- */
 class OrderLifecycleAndCodTest extends TenantApiTestCase
 {
     public function test_only_matrix_transitions_are_accepted_and_timestamps_are_stamped(): void
@@ -25,7 +18,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $order = $this->makeOrder('ORD-LC-1');
 
-        // open -> completed is not allowed (must confirm first).
         $this->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['status' => 'completed'])
             ->assertStatus(422)
             ->assertJsonPath('code', 'invalid_status_transition');
@@ -34,7 +26,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
         $confirmedAt = $order->fresh()->confirmed_at;
         $this->assertNotNull($confirmedAt);
 
-        // Re-confirming is a no-op: the timestamp must not move.
         $this->travel(2)->minutes();
         $this->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['status' => 'confirmed'])->assertOk();
         $this->assertSame($confirmedAt->toIso8601String(), $order->fresh()->confirmed_at->toIso8601String());
@@ -106,7 +97,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
             ->assertStatus(422)
             ->assertJsonPath('code', 'not_collected_yet');
 
-        // Collection records evidence but does NOT mark paid.
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [
             'reference' => 'COURIER-1',
         ])->assertOk()->assertJsonPath('data.financial_status', 'pending');
@@ -115,7 +105,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
         $this->assertSame(199000, (int) $collected->cod_collected_dong);
         $this->assertNull($collected->cod_remitted_at);
 
-        // A second collection is refused.
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [])
             ->assertStatus(422)
             ->assertJsonPath('code', 'already_collected');
@@ -126,7 +115,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
             ->assertJsonPath('code', 'remittance_mismatch');
         $this->assertSame('pending', $order->fresh()->financial_status);
 
-        // Full remittance marks paid and appends the second event.
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/remittance'), [
             'reference' => 'BANK-1',
         ])->assertOk()->assertJsonPath('data.financial_status', 'paid');
@@ -140,7 +128,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $order = $this->makeOrder('ORD-COD-2', paymentMethod: 'cod', grandTotal: '150000.50');
 
-        // Stored fraction is preserved honestly; collection defaults to it.
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [])->assertOk();
 
         $this->assertSame(150001, (int) $order->fresh()->cod_collected_dong);
@@ -152,8 +139,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $order = $this->makeOrder('ORD-COD-3', paymentMethod: 'cod', grandTotal: '200000.00');
 
-        // The courier only collected part of the amount: it is stored as-is and
-        // the order is NOT marked paid.
         $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/cod/collection'), [
             'amount_dong' => 150000,
             'reference' => 'COURIER-PARTIAL',
@@ -214,7 +199,6 @@ class OrderLifecycleAndCodTest extends TenantApiTestCase
 
     public function test_dashboard_invalidates_its_cache_after_a_cod_collection(): void
     {
-        // Uses the database cache (the real default), not just the array driver.
         config(['cache.default' => 'database']);
         Schema::hasTable('cache')
             || $this->artisan('cache:table');

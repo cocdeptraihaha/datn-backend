@@ -15,7 +15,6 @@ class UpdateProductImageRequest extends FormRequest
     {
         return [
             'is_thumbnail' => ['sometimes', 'boolean'],
-            // Khác assignToProduct: ở đây có min:0. Giữ nguyên sự khác biệt.
             'sort_order' => ['sometimes', 'integer', 'min:0'],
         ];
     }

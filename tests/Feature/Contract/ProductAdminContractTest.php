@@ -24,7 +24,6 @@ class ProductAdminContractTest extends TenantApiTestCase
         $response = $this->getJson($this->adminUrl('admin/products'))->assertOk();
 
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        // index load category + thumbnail + variants.
         $this->assertJsonListKeys($response, [...self::PRODUCT_KEYS, 'category', 'thumbnail', 'variants']);
         $response->assertJsonPath('meta.total', 1);
     }
@@ -56,11 +55,9 @@ class ProductAdminContractTest extends TenantApiTestCase
         ])->assertCreated();
 
         $response->assertJsonPath('message', 'Tạo sản phẩm thành công');
-        // store chỉ load category + variants + images (không load thumbnail).
         $this->assertJsonKeys($response, [...self::PRODUCT_KEYS, 'category', 'images', 'variants']);
         $response->assertJsonPath('data.slug', 'dien-thoai-mau');
         $response->assertJsonCount(2, 'data.variants');
-        // decimal:2 giữ dạng chuỗi.
         $response->assertJsonPath('data.base_price', '12000000.00');
     }
 
@@ -69,7 +66,6 @@ class ProductAdminContractTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $product = $this->makeProduct('Máy tính');
 
-        // Trước đây show trả model trần (không có key `product`); nay là {data}.
         $response = $this->getJson($this->adminUrl('admin/products/'.$product->id))->assertOk();
 
         $this->assertEnvelope($response);
@@ -144,7 +140,6 @@ class ProductAdminContractTest extends TenantApiTestCase
     {
         $this->actingAsTenantRole('owner');
 
-        // store dùng `distinct`, nên 2 SKU trùng trong cùng payload bị chặn.
         $this->postJson($this->adminUrl('admin/products'), [
             'name' => 'Trùng',
             'variants' => [
@@ -169,7 +164,6 @@ class ProductAdminContractTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $product = $this->makeProduct('Đơn giản', 100000);
 
-        // Tạo variant mặc định "-DEF" đúng như UI tạo sản phẩm đơn giản.
         $product->variants()->create([
             'sku' => 'SIMPLE-DEF',
             'price' => 100000,
@@ -183,7 +177,6 @@ class ProductAdminContractTest extends TenantApiTestCase
 
         $variant = $product->variants()->first();
         $this->assertSame('250000.00', $variant->price);
-        // Giữ nguyên tồn kho như hành vi cũ.
         $this->assertSame(7, $variant->stock_quantity);
     }
 

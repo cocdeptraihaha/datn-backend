@@ -14,7 +14,6 @@ class RecordCodCollectionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Optional: defaults to the order's canonical total when omitted.
             'amount_dong' => 'nullable|integer|min:0',
             'reference' => 'nullable|string|max:120',
             'note' => 'nullable|string|max:500',

@@ -6,16 +6,11 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\InventoryLevel;
 use App\Models\Location;
-use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\InventoryService;
 use Tests\TenantApiTestCase;
 
-/**
- * Inventory truth: one number at storefront, cart and merchant, and the
- * checkout switch to reservation-backed levels behaves safely.
- */
 class InventoryTruthTest extends TenantApiTestCase
 {
     public function test_storefront_cart_and_merchant_report_the_same_availability(): void
@@ -71,7 +66,6 @@ class InventoryTruthTest extends TenantApiTestCase
         $this->assertSame(5, $level->on_hand);
         $this->assertSame(2, $level->committed);
         $this->assertSame(3, $level->available);
-        // Compatibility mirror reflects available, not a second source.
         $this->assertSame(3, $variant->fresh()->stock_quantity);
         $this->assertDatabaseHas('inventory_reservations', [
             'variant_id' => $variant->id,
@@ -97,7 +91,6 @@ class InventoryTruthTest extends TenantApiTestCase
 
         [$cancelledId, $shippedId] = $this->placeTwoOrders($domain, $variant, $location);
 
-        // Cancel one order: reserved units come back, on_hand untouched.
         $this->putJson($this->adminUrl('admin/orders/'.$cancelledId.'/status'), ['status' => 'cancelled'])
             ->assertOk();
 
@@ -105,7 +98,6 @@ class InventoryTruthTest extends TenantApiTestCase
         $this->assertSame(4, $level->on_hand, 'Cancel must not remove physical stock.');
         $this->assertSame(1, $level->committed, 'Only the other order stays reserved.');
 
-        // Dispatch the other order: on_hand drops, committed clears for it.
         $this->putJson($this->adminUrl('admin/orders/'.$shippedId.'/status'), ['status' => 'confirmed'])->assertOk();
         $this->putJson($this->adminUrl('admin/orders/'.$shippedId.'/status'), ['fulfillment_status' => 'fulfilled'])->assertOk();
 
@@ -136,7 +128,6 @@ class InventoryTruthTest extends TenantApiTestCase
 
         $this->assertGreaterThanOrEqual(1, $report['created']);
         $this->assertDatabaseHas('inventory_levels', ['variant_id' => $unmigrated->id, 'on_hand' => 6]);
-        // The managed variant keeps its real balance, not the mirror 99.
         $this->assertDatabaseHas('inventory_levels', ['variant_id' => $already->id, 'on_hand' => 2]);
         $this->assertSame(2, (int) InventoryLevel::where('variant_id', $already->id)->sum('on_hand'));
     }

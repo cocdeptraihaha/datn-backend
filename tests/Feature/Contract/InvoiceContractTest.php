@@ -115,7 +115,6 @@ class InvoiceContractTest extends TenantApiTestCase
 
     public function test_staff_role_cannot_read_invoices(): void
     {
-        // `invoices.view` không nằm trong quyền của staff.
         $this->actingAsTenantRole('staff');
 
         $this->getJson($this->adminUrl('admin/invoices'))->assertForbidden();

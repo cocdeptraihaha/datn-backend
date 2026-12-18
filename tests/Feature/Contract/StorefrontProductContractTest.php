@@ -81,7 +81,6 @@ class StorefrontProductContractTest extends TenantApiTestCase
         $response->assertJsonPath('meta.tenant', $tenant->id);
         $response->assertJsonPath('data.slug', $product->slug);
         $response->assertJsonPath('data.variants.0.sku', 'AO-1');
-        // decimal:2 vẫn là chuỗi.
         $response->assertJsonPath('data.variants.0.price', '150000.00');
     }
 
@@ -90,12 +89,10 @@ class StorefrontProductContractTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $product = $this->makeProduct('Áo phông', 100000);
 
-        // Prime the cache.
         $this->getJson($this->tenantUrl($domain, 'products/'.$product->slug))
             ->assertOk()
             ->assertJsonPath('data.base_price', '100000.00');
 
-        // Write through the admin endpoint -> StorefrontCache version bump.
         $this->putJson($this->adminUrl('admin/products/'.$product->id), [
             'base_price' => 175000,
         ])->assertOk();

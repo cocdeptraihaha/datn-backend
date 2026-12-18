@@ -64,7 +64,6 @@ class AdminCustomerManagementApiTest extends TenantApiTestCase
         $this->assertEquals(1, $response->json('meta.summary.buyers'));
         $this->assertEquals(750000, $response->json('meta.summary.total_spent'));
 
-        // Buyers are ordered before customers who never bought.
         $this->assertSame($buyer->id, $response->json('data.0.id'));
     }
 
@@ -101,7 +100,6 @@ class AdminCustomerManagementApiTest extends TenantApiTestCase
         $older->forceFill(['created_at' => now()->subDays(2)])->save();
         $newer->forceFill(['created_at' => now()->subDay()])->save();
 
-        // History includes cancelled orders, newest first.
         $this->getJson($this->adminUrl('admin/customers/'.$buyer->id))
             ->assertOk()
             ->assertJsonPath('data.orders_count', 2)

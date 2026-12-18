@@ -8,10 +8,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Runs after InitializeTenancyForAdmin. Keeps support sessions read-only by
- * default, blocks sensitive targets, and logs every supported action.
- */
 class EnforceSupportAccess
 {
     public function __construct(

@@ -100,7 +100,6 @@ class SuperAdminDashboardController extends Controller
             $payload += $extended;
         }
 
-        // Dashboard là payload dựng tay, không phải một entity — dạng C.
         return ApiResponse::item($payload);
     }
 

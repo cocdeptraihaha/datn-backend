@@ -91,8 +91,6 @@ class ProductEmbeddingService
         $now = now();
 
         if (DB::connection()->getDriverName() === 'pgsql') {
-            // Bind the vector through an explicit public.vector cast so the
-            // PostgreSQL driver does not depend on search_path or text inference.
             DB::insert(
                 'INSERT INTO product_embeddings (product_id, embedding, content_hash, model_version, embedded_at, created_at, updated_at)
                  VALUES (?, CAST(? AS public.vector), ?, ?, ?, ?, ?)

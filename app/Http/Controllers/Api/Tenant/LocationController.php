@@ -28,7 +28,6 @@ class LocationController extends Controller
 
         $location = Location::create($validated);
 
-        // Endpoint này lịch sử trả 200 (không phải 201); frontend và test phụ thuộc.
         return ApiResponse::item(LocationResource::make($location));
     }
 

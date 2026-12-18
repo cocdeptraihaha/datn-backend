@@ -4,9 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/**
- * One-time email login code for the central customer identity. Central storage.
- */
 class CustomerEmailOtp extends Model
 {
     protected $fillable = [

@@ -79,9 +79,6 @@ class ProductSpecTemplateController extends Controller
         return ApiResponse::item($this->payload($template), 201);
     }
 
-    /**
-     * Cập nhật mẫu thông số sản phẩm.
-     */
     public function update(Request $request, string $template): JsonResponse
     {
         $id = filter_var($template, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -122,9 +119,6 @@ class ProductSpecTemplateController extends Controller
         return ApiResponse::item($this->payload($updated), 200);
     }
 
-    /**
-     * Xóa mẫu thông số sản phẩm.
-     */
     public function destroy(string $template): Response
     {
         $id = filter_var($template, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

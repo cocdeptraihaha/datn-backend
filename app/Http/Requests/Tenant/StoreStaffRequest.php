@@ -14,8 +14,6 @@ class StoreStaffRequest extends FormRequest
 
     public function rules(): array
     {
-        // Rule unique nhắm vào bảng `users` ở connection central, nên phải
-        // ghép tên connection vào trước tên bảng — đúng như bản gốc.
         $centralConnection = config('tenancy.database.central_connection', config('database.default'));
 
         return [

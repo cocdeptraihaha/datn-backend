@@ -192,8 +192,6 @@ class SitePageDiffTest extends TenantApiTestCase
             fn (array $change): bool => $change['kind'] === 'moved',
         ));
 
-        // Swapping two neighbours is ambiguous: either one may be reported as
-        // the moved block, but exactly one move and no other kind may appear.
         $this->assertCount(1, $moved);
         $this->assertContains($moved[0]['block_id'], ['hero-1', 'rich-1']);
     }

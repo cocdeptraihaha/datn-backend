@@ -15,8 +15,6 @@ class UpdateAttributeRequest extends FormRequest
 
     public function rules(): array
     {
-        // Route tham số là `{attribute}` nhưng chữ ký controller dùng `int $id`,
-        // nên không có implicit binding: phải tự resolve theo route param.
         $attribute = Attribute::findOrFail($this->route('attribute'));
 
         return [

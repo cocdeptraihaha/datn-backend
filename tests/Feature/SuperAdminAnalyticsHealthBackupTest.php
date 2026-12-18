@@ -339,14 +339,12 @@ class SuperAdminAnalyticsHealthBackupTest extends TestCase
             ->assertJsonPath('data.kpis.commerce.recorded_tenant_days', 2);
         $this->assertNotContains('commerce (scheduled tenant daily metrics)', $response->json('data.partial_sources'));
 
-        // Dashboard extended dùng cùng số liệu trung tâm, không fanout schema.
         $this->getJson("http://platform.localhost/api/superadmin/dashboard?extended=1&from={$day}&to={$day}")
             ->assertOk()
             ->assertJsonPath('data.commerce.gmv', 500000)
             ->assertJsonPath('data.commerce.available', true)
             ->assertJsonPath('data.commerce.partial', false);
 
-        // Một shop lỗi nguồn -> available vẫn true từ shop còn lại nhưng partial rõ ràng.
         $metricB->forceFill(['source_status' => 'error', 'error' => 'orders table missing'])->save();
         $partial = $this->getJson("http://platform.localhost/api/superadmin/analytics?from={$day}&to={$day}")
             ->assertOk()
@@ -356,7 +354,6 @@ class SuperAdminAnalyticsHealthBackupTest extends TestCase
             ->assertJsonPath('data.kpis.commerce.missing_tenant_days', 1);
         $this->assertContains('commerce (scheduled tenant daily metrics)', $partial->json('data.partial_sources'));
 
-        // Thiếu hẳn ngày/shop -> partial, không bịa số cho shop thiếu.
         TenantDailyMetric::query()->where('tenant_id', $tenantB->id)->delete();
         $this->getJson("http://platform.localhost/api/superadmin/analytics?from={$day}&to={$day}")
             ->assertOk()
@@ -517,7 +514,6 @@ class SuperAdminAnalyticsHealthBackupTest extends TestCase
 
             Process::assertNothingRan();
 
-            // createdb thất bại (tên đã tồn tại) -> không gọi pg_restore/dropdb.
             config(['platform.backup.pg_drill' => [
                 'enabled' => true,
                 'isolated' => true,

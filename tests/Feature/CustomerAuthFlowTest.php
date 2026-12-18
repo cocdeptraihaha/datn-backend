@@ -63,10 +63,6 @@ class CustomerAuthFlowTest extends TenantApiTestCase
         ])->assertOk()->json();
     }
 
-    /**
-     * Auth guards are cached between requests inside one test; drop them so the
-     * bearer token is re-read, matching a real request lifecycle.
-     */
     private function withBearer(string $token): static
     {
         $this->app['auth']->forgetGuards();

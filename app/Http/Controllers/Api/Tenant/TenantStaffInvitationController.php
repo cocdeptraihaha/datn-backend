@@ -66,8 +66,6 @@ class TenantStaffInvitationController extends Controller
                 'last_sent_at' => null,
             ];
 
-            // Gửi lại cho cùng email đang chờ sẽ tái sử dụng lời mời và xoay token
-            // thay vì tạo bản ghi trùng.
             $invitation = StaffInvitation::on($central)
                 ->where('tenant_id', $tenantId)
                 ->whereRaw('LOWER(email) = ?', [$email])
@@ -189,10 +187,6 @@ class TenantStaffInvitationController extends Controller
             ->exists();
     }
 
-    /**
-     * Gửi email sau khi giao dịch đã commit. Nếu hàng đợi lỗi, lời mời vẫn
-     * còn để quản lý bấm gửi lại; không có token nào bị ghi log.
-     */
     private function sendInvitation(StaffInvitation $invitation, string $token): bool
     {
         $tenant = Tenant::query()->find($invitation->tenant_id);

@@ -72,20 +72,11 @@ class TenantProductController extends Controller implements HasMiddleware
                 $query->latest();
             }
 
-            // Cache only pure JSON-compatible arrays. The configured cache
-            // store refuses to unserialize PHP objects
-            // (config('cache.serializable_classes') is a 3-class allowlist
-            // that does not include Product/Resource), and a top-level
-            // resolve() still leaves nested resources and timestamps as
-            // objects. normalizeProduct() JSON round-trips the resource so
-            // cold and warm responses are identical.
             return $query->paginate($request->input('per_page', 12))
                 ->through(fn (Product $product) => $this->normalizeProduct($product, withAvailability: false))
                 ->toArray();
         });
 
-        // Availability changes on every order, so it is never cached with the
-        // catalog; it is overlaid on each response from the authoritative levels.
         foreach ($products['data'] as $index => $product) {
             $products['data'][$index] = $this->withAvailability($product);
         }
@@ -232,10 +223,6 @@ class TenantProductController extends Controller implements HasMiddleware
         return ApiResponse::entity($product, null, ['tenant' => tenant('id')]);
     }
 
-    /**
-     * Convert a product resource into a plain array with no objects left at
-     * any depth, so it can be safely serialized by the cache store.
-     */
     private function normalizeProduct(Product $product, bool $withAvailability = true): array
     {
         $payload = json_decode(

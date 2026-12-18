@@ -15,8 +15,6 @@ class UpdateDiscountRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Không có `sometimes`: field vắng mặt thì tự được bỏ qua, đúng như
-            // hành vi cũ. `ignore($this->route('discount'))` nhận model đã bind.
             'code' => ['string', Rule::unique('discounts')->ignore($this->route('discount'))],
             'type' => [Rule::in(['percentage', 'fixed'])],
             'value' => 'numeric|min:0',

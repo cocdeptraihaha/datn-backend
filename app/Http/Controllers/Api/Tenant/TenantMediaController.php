@@ -53,7 +53,6 @@ class TenantMediaController extends Controller
         $file = $request->file('file');
         $incrementMb = max(1, (int) ceil(((int) $file->getSize()) / 1048576));
 
-        // Fall back to the local disk when R2 is not configured (tests/local dev).
         $disk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';
         $tenantId = tenant('id');
         $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;

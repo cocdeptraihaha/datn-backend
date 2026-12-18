@@ -248,12 +248,6 @@ class SitePageService
         return $this->publishedPayload($page);
     }
 
-    /**
-     * Resolve the published layout for a storefront product page:
-     * product-specific > category > shop > null (storefront hardcoded fallback).
-     * A layout whose published snapshot has no blocks counts as empty and falls
-     * through to the next level.
-     */
     public function publishedProductLayout(string $identifier): ?array
     {
         $product = Product::query()
@@ -326,10 +320,6 @@ class SitePageService
         return is_array($content) && $content !== [];
     }
 
-    /**
-     * Single snapshot for storefront appearance. Theme and banners always come
-     * from the same published home page so they stay consistent.
-     */
     public function publishedStorefrontAppearance(): array
     {
         $page = SitePage::query()->where('slug', 'home')->first();
@@ -391,13 +381,6 @@ class SitePageService
         return $this->hydrateValue($payload, $media);
     }
 
-    /**
-     * Laravel decodes an empty JSON object into an empty PHP array, which
-     * json_encode would then serialize back as an array. Restore the wire
-     * shape at the response boundary so the editor's strict Zod schema sees
-     * objects for root.props, block props and zones while content, zone lists
-     * and GridSection slots stay JSON arrays.
-     */
     private function normalizeWireShape(array $payload): array
     {
         if (array_key_exists('zones', $payload) && is_array($payload['zones'])) {
@@ -479,8 +462,6 @@ class SitePageService
         $this->validateTheme($data, $slug);
         $this->validateStorefrontBanners($data, $slug);
 
-        // One shared counter so content, zones and nested grid slots cannot
-        // each stay under the limit while the page as a whole explodes.
         $count = 0;
         $this->assertBlocks($data['content'], $count);
 
@@ -687,12 +668,6 @@ class SitePageService
         }
     }
 
-    /**
-     * Typed, bounded validation for the functional / page-layout blocks.
-     * Known fields are validated only when present, so older payloads and
-     * editor-only metadata keep working; unknown extra props stay bounded by
-     * the global payload/depth/block limits and the media/link checks.
-     */
     private function assertLayoutBlock(string $type, array $props): void
     {
         $headingStyle = ['sans', 'serif'];
@@ -1153,11 +1128,6 @@ class SitePageService
         SitePageTheme::assertValid($theme);
     }
 
-    /**
-     * Publish-only gate: a palette may be saved mid-edit, but it cannot go live
-     * with text that fails WCAG AA 4.5:1 against the storefront background or
-     * surface. Pages without a theme are never affected.
-     */
     private function validatePublishedContrast(array $data, ?string $slug): void
     {
         if ($slug !== 'home') {
@@ -1238,7 +1208,6 @@ class SitePageService
         $clean = [];
 
         foreach ($payload as $key => $value) {
-            // Server resolves media URLs from the tenant media table.
             if (in_array($key, ['media', 'url', 'src'], true)) {
                 continue;
             }

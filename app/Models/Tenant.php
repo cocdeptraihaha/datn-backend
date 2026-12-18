@@ -36,10 +36,6 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         ];
     }
 
-    /**
-     * Chỉ các tenant đã được gán (đang hoạt động hoặc tạm ngưng).
-     * Tenant pool/provisioning chưa được gán nên bị loại theo status.
-     */
     public function scopeAssigned(Builder $query): Builder
     {
         return $query->whereIn('status', ['active', 'suspended']);

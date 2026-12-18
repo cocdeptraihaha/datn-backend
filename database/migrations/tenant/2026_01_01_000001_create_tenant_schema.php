@@ -8,10 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Media (dùng chung cho ảnh sản phẩm, ảnh review, ảnh minh chứng đổi trả, ảnh danh mục)
         Schema::create('media', function (Blueprint $table) {
             $table->id();
-            $table->string('disk', 50)->default('public'); // public, s3, gcs
+            $table->string('disk', 50)->default('public');
             $table->string('path', 500);
             $table->string('url', 500);
             $table->string('mime_type', 100);
@@ -20,7 +19,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Categories (Danh mục sản phẩm; chỉ category gốc dùng media_id làm ảnh đại diện)
         Schema::create('categories', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -30,7 +28,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Products (Cột cố định thường query + JSONB specs động)
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->foreignId('category_id')->nullable()->constrained('categories')->nullOnDelete();
@@ -39,34 +36,31 @@ return new class extends Migration
             $table->text('description')->nullable();
             $table->string('brand')->nullable();
             $table->decimal('base_price', 14, 2)->default(0);
-            $table->json('specs')->nullable(); // EAV Hybrid: thông tin động tùy ngành (xuất xứ, chất liệu, chip,...)
+            $table->json('specs')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
 
             $table->index('category_id');
-            $table->index('is_active'); // Equivalent to 'status'
+            $table->index('is_active');
         });
 
-        // Attributes (Thuộc tính tạo biến thể: Size, Màu, RAM,...)
         Schema::create('attributes', function (Blueprint $table) {
             $table->id();
-            $table->string('name'); // Tên hiển thị: "Kích cỡ", "RAM"
-            $table->string('code')->unique(); // Mã định danh: "size", "ram"
-            $table->string('type')->default('select'); // select, text, number, color
+            $table->string('name');
+            $table->string('code')->unique();
+            $table->string('type')->default('select');
             $table->timestamps();
         });
 
-        // Attribute Values (Giá trị biến thể: S, M, L, 16GB, Đỏ,...)
         Schema::create('attribute_values', function (Blueprint $table) {
             $table->id();
             $table->foreignId('attribute_id')->constrained('attributes')->cascadeOnDelete();
-            $table->string('value'); // "16GB", "Đỏ", "XL"
+            $table->string('value');
             $table->string('label')->nullable();
             $table->string('color_code')->nullable();
             $table->timestamps();
         });
 
-        // Product Variants (Biến thể SKU thực tế: Size x Color)
         Schema::create('product_variants', function (Blueprint $table) {
             $table->id();
             $table->foreignId('product_id')->constrained('products')->cascadeOnDelete();
@@ -75,14 +69,13 @@ return new class extends Migration
             $table->decimal('compare_at_price', 14, 2)->nullable();
             $table->integer('stock_quantity')->default(0);
             $table->string('barcode')->nullable();
-            $table->json('options_summary')->nullable(); // Cache nhanh: {"size": "M", "color": "Đỏ"}
+            $table->json('options_summary')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
 
             $table->index('sku');
         });
 
-        // Variant Attribute Values (Liên kết biến thể với EAV Attribute Values)
         Schema::create('variant_attribute_values', function (Blueprint $table) {
             $table->id();
             $table->foreignId('variant_id')->constrained('product_variants')->cascadeOnDelete();
@@ -103,7 +96,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Customers (Khách hàng của store)
         Schema::create('customers', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -116,7 +108,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Carts (Giỏ hàng của khách)
         Schema::create('carts', function (Blueprint $table) {
             $table->id();
             $table->foreignId('customer_id')->nullable()->constrained('customers')->nullOnDelete();
@@ -124,7 +115,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Cart Items (Chi tiết giỏ hàng)
         Schema::create('cart_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('cart_id')->constrained('carts')->cascadeOnDelete();
@@ -135,7 +125,6 @@ return new class extends Migration
             $table->unique(['cart_id', 'variant_id']);
         });
 
-        // Orders (Đơn hàng)
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
             $table->string('order_number', 32)->unique();
@@ -143,10 +132,10 @@ return new class extends Migration
             $table->string('customer_name');
             $table->string('customer_phone', 32);
             $table->string('customer_email')->nullable();
-            $table->string('status', 30)->default('open'); // open, confirmed, completed, cancelled
-            $table->string('financial_status', 30)->default('pending'); // pending, paid, refunded
-            $table->string('fulfillment_status', 30)->default('unfulfilled'); // unfulfilled, fulfilled
-            $table->string('payment_method', 50)->default('cod'); // cod, vnpay, banking
+            $table->string('status', 30)->default('open');
+            $table->string('financial_status', 30)->default('pending');
+            $table->string('fulfillment_status', 30)->default('unfulfilled');
+            $table->string('payment_method', 50)->default('cod');
             $table->decimal('subtotal', 14, 2)->default(0);
             $table->decimal('discount_total', 14, 2)->default(0);
             $table->decimal('shipping_total', 14, 2)->default(0);
@@ -156,7 +145,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Order Items (Snapshot sản phẩm lúc đặt hàng)
         Schema::create('order_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
@@ -180,7 +168,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Order Returns (Đổi trả; image_media_ids là JSON danh sách ảnh minh chứng)
         Schema::create('order_returns', function (Blueprint $table) {
             $table->id();
             $table->foreignId('order_id')->constrained('orders')->onDelete('cascade');
@@ -211,7 +198,6 @@ return new class extends Migration
             $table->softDeletes();
         });
 
-        // Locations (Địa điểm kho / Chi nhánh cửa hàng)
         Schema::create('locations', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -225,41 +211,38 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Inventory Levels (Cân bằng tồn kho đa trạng thái theo từng kho)
         Schema::create('inventory_levels', function (Blueprint $table) {
             $table->id();
             $table->foreignId('location_id')->constrained('locations')->cascadeOnDelete();
             $table->foreignId('variant_id')->constrained('product_variants')->cascadeOnDelete();
-            $table->integer('on_hand')->default(0);      // Hàng vật lý thực tế trong kho
-            $table->integer('committed')->default(0);    // Hàng đã có đơn đặt chờ xuất
-            $table->integer('available')->default(0);    // Hàng khả dụng bán (on_hand - committed)
-            $table->integer('incoming')->default(0);     // Hàng đang nhập về
+            $table->integer('on_hand')->default(0);
+            $table->integer('committed')->default(0);
+            $table->integer('available')->default(0);
+            $table->integer('incoming')->default(0);
             $table->timestamps();
 
             $table->unique(['location_id', 'variant_id']);
         });
 
-        // Inventory Reservations (Giữ chỗ tồn kho khi checkout - chống overselling)
         Schema::create('inventory_reservations', function (Blueprint $table) {
             $table->id();
             $table->string('checkout_id', 64)->index();
             $table->foreignId('location_id')->constrained('locations')->cascadeOnDelete();
             $table->foreignId('variant_id')->constrained('product_variants')->cascadeOnDelete();
             $table->integer('quantity');
-            $table->string('status', 30)->default('reserved'); // reserved, committed, released
+            $table->string('status', 30)->default('reserved');
             $table->timestamp('expires_at')->index();
             $table->timestamps();
         });
 
-        // Inventory Movements (Sổ cái lịch sử biến động kho)
         Schema::create('inventory_movements', function (Blueprint $table) {
             $table->id();
             $table->foreignId('location_id')->constrained('locations')->cascadeOnDelete();
             $table->foreignId('variant_id')->constrained('product_variants')->cascadeOnDelete();
-            $table->integer('quantity_delta');           // Biến động (+/-)
-            $table->integer('balance_after');            // Số dư sau biến động
-            $table->string('action_type', 40);           // purchase_receive, order_commit, order_fulfill, return_restock, transfer_in, transfer_out, adjustment
-            $table->string('reference_type', 50)->nullable(); // Order, Transfer, ManualAdjustment
+            $table->integer('quantity_delta');
+            $table->integer('balance_after');
+            $table->string('action_type', 40);
+            $table->string('reference_type', 50)->nullable();
             $table->string('reference_id', 64)->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamps();
@@ -268,13 +251,12 @@ return new class extends Migration
             $table->index(['reference_type', 'reference_id']);
         });
 
-        // Stock Transfers (Phiếu điều chuyển kho nội bộ)
         Schema::create('stock_transfers', function (Blueprint $table) {
             $table->id();
             $table->string('transfer_number', 50)->unique();
             $table->foreignId('from_location_id')->constrained('locations')->restrictOnDelete();
             $table->foreignId('to_location_id')->constrained('locations')->restrictOnDelete();
-            $table->string('status', 30)->default('draft'); // draft, in_transit, completed, cancelled
+            $table->string('status', 30)->default('draft');
             $table->text('notes')->nullable();
             $table->timestamp('shipped_at')->nullable();
             $table->timestamp('received_at')->nullable();
@@ -282,7 +264,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Stock Transfer Items (Chi tiết mặt hàng trong phiếu chuyển kho)
         Schema::create('stock_transfer_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('stock_transfer_id')->constrained('stock_transfers')->cascadeOnDelete();
@@ -312,15 +293,14 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Reviews + ảnh review (tối đa 5 ảnh mỗi review, xử lý ở tầng ứng dụng)
         Schema::create('reviews', function (Blueprint $table) {
             $table->id();
             $table->string('tenant_id');
             $table->foreignId('product_id')->constrained()->cascadeOnDelete();
             $table->foreignId('customer_id')->constrained()->cascadeOnDelete();
-            $table->tinyInteger('rating')->unsigned(); // 1-5
+            $table->tinyInteger('rating')->unsigned();
             $table->text('comment')->nullable();
-            $table->string('status')->default('pending'); // pending, approved, rejected
+            $table->string('status')->default('pending');
             $table->timestamps();
 
             $table->index(['tenant_id', 'product_id', 'status']);
@@ -334,7 +314,6 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        // Site pages (Puck editor; draft/published tách biệt)
         Schema::create('site_pages', function (Blueprint $table) {
             $table->id();
             $table->string('slug', 120)->unique();

@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\PaymentEvent;
-use App\Models\Tenant;
 use App\Models\TenantDailyMetric;
 use App\Models\User;
 use Database\Factories\TenantFactory;
@@ -81,7 +80,6 @@ class TenantMetricsAggregationTest extends TenantApiTestCase
                 'evidence_reference' => 'tx-sandbox-1',
                 'occurred_at' => $day.' 09:05:00',
             ]);
-            // COD settlement on order 2 is not sandbox paid.
             PaymentEvent::create([
                 'order_id' => $settledTwo,
                 'event_type' => PaymentEvent::CUSTOMER_COLLECTED,
@@ -103,11 +101,9 @@ class TenantMetricsAggregationTest extends TenantApiTestCase
         $this->assertSame('300000.00', (string) $metric->sandbox_paid_amount);
         $this->assertNotNull($metric->aggregated_at);
 
-        // Chạy lại không tạo bản ghi trùng và giữ nguyên số liệu.
         $this->artisan('metrics:aggregate-daily', ['--date' => $day])->assertSuccessful();
         $this->assertSame(1, TenantDailyMetric::query()->where('tenant_id', $tenant->id)->count());
 
-        // Analytics chỉ đọc bảng trung tâm: bỏ bảng tenant đi vẫn trả đúng số đã tổng hợp.
         Schema::dropIfExists('orders');
         Schema::dropIfExists('payment_events');
 

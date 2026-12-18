@@ -108,18 +108,15 @@ class TenantLifecycleService
             }
 
             try {
-                // Shop mới nhận đúng mẫu mặc định đang xuất bản (ghi đè bản seed tạm của pool).
                 $applied = $this->templates->applyDefaultTemplate($tenant, $claimedFromPool);
 
                 if (! $applied) {
-                    // Mẫu không đủ điều kiện gói/component -> giữ hoặc seed bộ trang an toàn.
                     $this->templates->seedFallbackIfEmpty($tenant);
                 }
             } catch (Throwable) {
                 try {
                     $this->templates->seedFallbackIfEmpty($tenant);
                 } catch (Throwable) {
-                    // Tenant schema chưa sẵn sàng: seed job sẽ xử lý.
                 }
             }
 
@@ -143,7 +140,6 @@ class TenantLifecycleService
             try {
                 $tenant->delete();
             } catch (Throwable) {
-                // Best-effort cleanup; original error is rethrown.
             }
 
             throw $exception;

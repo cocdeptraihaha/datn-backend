@@ -17,18 +17,12 @@ class DispatchWebhookJob implements ShouldQueue
 
     public array $payload;
 
-    /**
-     * Create a new job instance.
-     */
     public function __construct(string $topic, array $payload)
     {
         $this->topic = $topic;
         $this->payload = $payload;
     }
 
-    /**
-     * Execute the job.
-     */
     public function handle(): void
     {
         $webhooks = Webhook::where('topic', $this->topic)->get();

@@ -14,8 +14,6 @@ class ToggleSuperAdminRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Giữ nguyên: việc chặn tự thu quyền trả 422 (không phải 403), nên
-            // nằm ở controller sau khi validate, không đưa vào authorize().
             'is_super_admin' => 'required|boolean',
         ];
     }

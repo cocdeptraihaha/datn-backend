@@ -7,12 +7,6 @@ use App\Models\Order;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
-/**
- * Khoá payload `/api/admin/dashboard`.
- *
- * Frontend đọc `kpis`, `revenue_trend`, `customer_trend`, `status_counts` và
- * `recent_orders` ở root; thiếu một key là chart/panel tương ứng rỗng.
- */
 class DashboardContractTest extends TenantApiTestCase
 {
     use AssertsJsonShape;
@@ -27,7 +21,6 @@ class DashboardContractTest extends TenantApiTestCase
 
         $body = $this->getJson($this->adminUrl('admin/dashboard'))->assertOk()->json();
 
-        // Dạng C cũ vẫn giữ payload phẳng, nhưng phải đủ 5 nhóm dữ liệu.
         $this->assertSame(
             [],
             array_values(array_diff(['kpis', 'revenue_trend', 'customer_trend', 'status_counts', 'recent_orders', 'top_products', 'tenant'], array_keys($body))),
@@ -39,11 +32,9 @@ class DashboardContractTest extends TenantApiTestCase
             array_keys($body['kpis']),
         );
 
-        // status_counts là số liệu toàn cửa hàng.
         $this->assertSame(2, $body['status_counts']['open'] + $body['status_counts']['cancelled']);
         $this->assertSame(1, $body['status_counts']['cancelled']);
 
-        // recent_orders cùng shape mà bảng "Đơn hàng gần đây" render.
         $this->assertNotEmpty($body['recent_orders']);
         $this->assertSame(
             ['id', 'order_number', 'customer_name', 'payment_method', 'grand_total', 'status', 'created_at'],

@@ -13,7 +13,6 @@ class BankHubService
 {
     private const BASE_URL = 'https://bankhub-api-sandbox.sepay.vn/v1';
 
-    // This checkout uses the main account. Both banks support incoming transfers without a VA.
     private const BANKS = ['970422', '970416'];
 
     private ?string $accessToken = null;

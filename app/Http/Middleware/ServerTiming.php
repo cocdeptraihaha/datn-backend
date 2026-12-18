@@ -8,12 +8,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Local-only profiling: exposes total request time, DB time and per-connection
- * query counts through the Server-Timing header.
- *
- *   Server-Timing: app;dur=1200;desc="7q central=2 tenant=5", db;dur=980
- */
 class ServerTiming
 {
     public function handle(Request $request, Closure $next): Response

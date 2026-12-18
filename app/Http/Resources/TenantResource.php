@@ -23,8 +23,6 @@ class TenantResource extends JsonResource
     {
         $tenant = $this->resource;
 
-        // Thứ tự key phải khớp model::toArray(): các cột khai báo trong
-        // getCustomColumns() đứng trước, rồi tới attribute động từ `data`.
         $out = [
             'id' => $tenant->id,
             'created_at' => $tenant->created_at,
@@ -41,7 +39,6 @@ class TenantResource extends JsonResource
                 continue;
             }
 
-            // Bỏ các quan hệ đã được render riêng bên dưới.
             if (in_array($key, ['domains', 'users', 'active_subscription', 'subscriptions', 'pivot'], true)) {
                 continue;
             }
@@ -80,8 +77,6 @@ class TenantResource extends JsonResource
 
         $out['subscriptions'] = SubscriptionResource::collection($this->whenLoaded('subscriptions'));
 
-        // Chỉ có khi tenant được lấy qua quan hệ belongsToMany users (superadmin
-        // users list) — pivot mang role của membership.
         if ($tenant->pivot) {
             $out['pivot'] = [
                 'user_id' => $tenant->pivot->user_id,

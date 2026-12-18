@@ -20,7 +20,6 @@ class SeedTenantSitePages implements ShouldQueue
     public function handle(): void
     {
         $this->tenant->run(function (): void {
-            // Mẫu mặc định đang xuất bản (nếu có) thay cho bộ trang seed tạm.
             if (app(TemplateService::class)->seedDefaultForTenant($this->tenant)) {
                 return;
             }

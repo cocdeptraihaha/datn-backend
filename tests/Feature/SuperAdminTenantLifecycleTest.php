@@ -250,7 +250,6 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $this->putJson('http://platform.localhost/api/superadmin/settings', ['settings' => ['unknown.key' => 'x']])
             ->assertStatus(422)->assertJsonValidationErrors(['settings.unknown.key']);
 
-        // Bảo trì không khóa đường superadmin nhưng chặn storefront.
         $this->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
         $this->getJson('http://maint-shop.localhost/api/tenant-info')->assertStatus(503)->assertJsonPath('code', 'maintenance');
 
@@ -343,7 +342,6 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $this->postJson($this->tenantUrl('suspend-notice.localhost', 'checkout/quote'), ['session_id' => 'abc'])
             ->assertStatus(423)->assertJsonPath('code', 'tenant_suspended');
 
-        // Callback thanh toán cũ vẫn được nhận cho đơn đã đặt trước khi tạm dừng.
         config(['services.sepay_bank_hub' => [
             'enabled' => true,
             'simulation_enabled' => true,
@@ -416,7 +414,6 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             ->getJson($this->adminUrl('admin/staff'))
             ->assertOk();
 
-        // Hạ vai trò membership: cùng token mất quyền quản lý nhân viên ngay.
         UserTenant::query()->where('tenant_id', $tenant->id)->where('user_id', $owner->id)
             ->update(['role' => 'staff']);
         $this->app['auth']->forgetGuards();
@@ -425,7 +422,6 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             ->getJson($this->adminUrl('admin/staff'))
             ->assertForbidden();
 
-        // Tạm dừng shop: cùng token bị chặn ghi.
         $this->app['auth']->forgetGuards();
         $this->withToken($token)
             ->withHeader('X-Tenant-Id', $tenant->id)

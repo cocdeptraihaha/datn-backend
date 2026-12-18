@@ -320,7 +320,6 @@ class TemplateService
             try {
                 $this->assertPageComponentsAllowed($tenant, $page['data'], true);
             } catch (ValidationException) {
-                // Không ghi một phần: mẫu không đủ quyền thì giữ nguyên nội dung hiện có.
                 return false;
             }
         }

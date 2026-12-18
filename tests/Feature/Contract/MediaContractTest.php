@@ -66,7 +66,6 @@ class MediaContractTest extends TenantApiTestCase
 
         $response->assertCreated()->assertJsonPath('message', 'Tải lên media thành công');
         $this->assertJsonKeys($response, self::MEDIA_KEYS);
-        // disk/alt_text do request quyết định, kiểu phải giữ nguyên.
         $response->assertJsonPath('data.disk', 'r2');
         $response->assertJsonPath('data.alt_text', 'Ảnh test');
     }
@@ -126,13 +125,11 @@ class MediaContractTest extends TenantApiTestCase
         $media = $this->upload();
         $product = Product::create(['name' => 'Áo', 'slug' => 'ao-c', 'base_price' => 1000]);
 
-        // assignToProduct: `nullable|integer`, nên số âm vẫn qua.
         $imageId = $this->postJson($this->adminUrl('admin/products/'.$product->id.'/images'), [
             'media_id' => $media->id,
             'sort_order' => -5,
         ])->assertCreated()->json('data.id');
 
-        // updateProductImage: `sometimes|integer|min:0`, nên số âm bị từ chối.
         $this->patchJson($this->adminUrl('admin/products/'.$product->id.'/images/'.$imageId), [
             'sort_order' => -1,
         ])->assertUnprocessable()->assertJsonValidationErrors(['sort_order']);

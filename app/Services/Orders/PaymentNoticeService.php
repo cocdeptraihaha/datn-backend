@@ -7,12 +7,6 @@ use App\Models\PaymentNotice;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
-/**
- * Durable in-app payment notices for both sides of an order.
- *
- * A notice is written once per order, event and recipient. Replayed callbacks,
- * COD remittance retries or refund confirmations therefore never duplicate it.
- */
 class PaymentNoticeService
 {
     private const EVENTS = [

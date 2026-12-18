@@ -46,10 +46,6 @@ abstract class TenantApiTestCase extends TestCase
         return [$tenant, $user, $domain];
     }
 
-    /**
-     * Tạo gói cước đang hoạt động cho tài khoản để vượt qua cổng yêu cầu
-     * subscription khi tạo cửa hàng.
-     */
     protected function giveActiveSubscription(User $user): Subscription
     {
         $plan = Plan::query()->firstOrCreate(

@@ -38,13 +38,11 @@ class CustomerAdminContractTest extends TenantApiTestCase
         $response->assertJsonPath('meta.summary.buyers', 1);
         $response->assertJsonPath('meta.summary.total_spent', 150000);
 
-        // Row = customer + 3 chỉ số mua hàng.
         $row = $response->json('data.0');
         foreach ([...self::CUSTOMER_KEYS, 'orders_count', 'total_spent', 'last_order_at'] as $key) {
             $this->assertArrayHasKey($key, $row, "row thiếu key [{$key}]");
         }
         $this->assertSame(1, $row['orders_count']);
-        // Không bao giờ lộ password.
         $this->assertArrayNotHasKey('password', $row);
     }
 
@@ -68,13 +66,11 @@ class CustomerAdminContractTest extends TenantApiTestCase
         $this->makeOrder($buyer, 'ORD-C-SEARCH', 100000);
         $this->makeCustomer('Không mua');
 
-        // search khớp theo tên
         $this->getJson($this->adminUrl('admin/customers?search=Người mua'))
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $buyer->id);
 
-        // has_orders=1 chỉ trả khách đã có đơn
         $this->getJson($this->adminUrl('admin/customers?has_orders=1'))
             ->assertOk()
             ->assertJsonCount(1, 'data')

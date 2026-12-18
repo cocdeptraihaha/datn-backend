@@ -145,7 +145,6 @@ class SuperAdminUserController extends Controller
         $validated = $request->validated();
         $currentUser = $request->user();
 
-        // Giữ nguyên 422 khi tự thu quyền (authorize() sẽ biến thành 403).
         if ($currentUser->id === $user->id && ! $validated['is_super_admin']) {
             return response()->json([
                 'message' => 'You cannot revoke your own Super Admin privilege.',
@@ -173,8 +172,6 @@ class SuperAdminUserController extends Controller
                 'platform_role' => 'super_admin',
             ])->save();
         } else {
-            // Tắt super admin đồng thời gỡ sạch quyền nền tảng để phiên hiện tại
-            // không còn đường truy cập qua vai trò cũ.
             $user->forceFill([
                 'is_super_admin' => false,
                 'platform_role' => null,

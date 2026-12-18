@@ -23,14 +23,12 @@ class CustomerAccountContractTest extends TenantApiTestCase
     {
         [$domain, $session] = $this->loginWithOtp();
 
-        // otp/verify là payload giao thức: giữ phẳng.
         $this->assertArrayHasKey('token', $session);
         $this->assertArrayHasKey('account', $session);
         $this->assertArrayHasKey('customer', $session);
         $this->assertArrayNotHasKey('data', $session);
         $this->assertArrayNotHasKey('password', $session['account']);
 
-        // me thì bọc {data: {account, customer}}.
         $me = $this->withBearer($session['token'])
             ->getJson($this->tenantUrl($domain, 'customer/me'))
             ->assertOk();
@@ -51,7 +49,6 @@ class CustomerAccountContractTest extends TenantApiTestCase
         $this->withBearer($session['token'])
             ->getJson($this->tenantUrl($domain, 'customer/addresses'))
             ->assertOk()
-            // Chưa có địa chỉ: object rỗng, không phải list.
             ->assertJsonPath('data', []);
 
         $this->putJson($this->tenantUrl($domain, 'customer/addresses'), [

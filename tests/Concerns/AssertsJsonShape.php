@@ -4,12 +4,6 @@ namespace Tests\Concerns;
 
 use Illuminate\Testing\TestResponse;
 
-/**
- * Khoá hình dạng JSON mà không phụ thuộc giá trị.
- *
- * Dùng để bắt lỗi "mất key" / "thêm key" khi refactor response,
- * trong khi giá trị (id, timestamp, ...) thay đổi mỗi lần chạy test.
- */
 trait AssertsJsonShape
 {
     /**

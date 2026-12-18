@@ -61,7 +61,6 @@ class CustomerAccountController extends Controller
 
         $customer->update($validated);
 
-        // Keep the central identity name in sync; email changes stay out of the storefront.
         if (isset($validated['name'])) {
             $request->attributes->get('customer_account')?->update(['name' => $validated['name']]);
         }
@@ -71,7 +70,6 @@ class CustomerAccountController extends Controller
 
     public function addresses(Request $request): JsonResponse
     {
-        // Endpoint này trả nguyên object địa chỉ (không phải list) — dạng C.
         return ApiResponse::item($request->user()->default_address ?? []);
     }
 

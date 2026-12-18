@@ -123,13 +123,11 @@ class PostgresBackupRestoreDrillIntegrationTest extends TestCase
         $this->assertArrayHasKey('platform_invoices', $report['tables']);
         $this->assertArrayHasKey('audit_logs', $report['tables']);
 
-        // Chỉ database mới được tạo rồi xóa trên cluster đích; dữ liệu nguồn còn nguyên.
         $this->assertSame($targetBefore, $this->databaseNames($target));
         $this->assertNotContains((string) $report['isolated_target'], $this->databaseNames($target));
         $this->assertSame(1, (int) DB::connection($this->sourceConnection)->table('tenants')->count());
         $this->assertSame(1, (int) DB::connection($this->sourceConnection)->table('subscriptions')->count());
 
-        // Đo database_mb thật trên PostgreSQL với schema có ký tự đặc biệt (bind + format('%I.%I')).
         $conn = DB::connection($this->sourceConnection);
         $conn->statement('CREATE SCHEMA "Tenant Quota ""Weird"""');
         $conn->statement('CREATE TABLE "Tenant Quota ""Weird""".quota_probe (id serial primary key, payload text)');
@@ -138,7 +136,6 @@ class PostgresBackupRestoreDrillIntegrationTest extends TestCase
         $this->assertGreaterThan(0, $quota->measurePostgresSchemaBytes((string) $this->sourceConnection, 'Tenant Quota "Weird"'));
         $this->assertGreaterThan(0, $quota->measurePostgresSchemaBytes((string) $this->sourceConnection));
 
-        // Chặn drill nếu cấu hình trỏ về chính cluster nguồn.
         config(['platform.backup.pg_drill.host' => '127.0.0.1', 'platform.backup.pg_drill.port' => $source['port']]);
         $this->expectException(RuntimeException::class);
         app(BackupService::class)->restorePostgresDrill($run->fresh(), $actor);

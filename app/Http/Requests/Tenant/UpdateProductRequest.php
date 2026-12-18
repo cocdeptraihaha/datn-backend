@@ -13,8 +13,6 @@ class UpdateProductRequest extends FormRequest
 
     public function rules(): array
     {
-        // Mass-assign sau khi unset('variants') nên tập key phải khớp tuyệt đối
-        // với bản gốc: thêm/bớt một rule là đổi hành vi $product->update().
         return [
             'category_id' => 'nullable|exists:categories,id',
             'name' => 'sometimes|required|string|max:255',

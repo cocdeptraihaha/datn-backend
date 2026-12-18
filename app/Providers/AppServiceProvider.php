@@ -35,9 +35,6 @@ use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
         $this->app->bind(
@@ -51,9 +48,6 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SystemProbe::class);
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
@@ -109,8 +103,6 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by(hash('sha256', $token.'|'.$request->ip()));
         });
 
-        // Passwordless customer login: cap code emails and verification attempts
-        // per email + IP so one address cannot be spammed or brute-forced.
         RateLimiter::for('customer-otp-send', function (Request $request) {
             $email = Str::lower((string) $request->input('email'));
 

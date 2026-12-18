@@ -166,7 +166,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             $this->assertSame('Mẫu A', SitePage::query()->where('slug', 'home')->value('published_title'));
         });
 
-        // Premium component bị chặn theo gói tại API và hạ gói không xóa nội dung đã xuất bản.
         PuckComponent::create(['key' => 'HeroSection', 'name' => 'HeroSection', 'is_enabled' => true, 'is_premium' => true]);
         $free = Plan::create(['name' => 'Free', 'slug' => 'free-test', 'price' => 0, 'interval' => 'month', 'features' => []]);
         $pro = Plan::create(['name' => 'Pro', 'slug' => 'pro-test', 'price' => 100000, 'interval' => 'month', 'features' => ['premium_components']]);
@@ -390,7 +389,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
         $this->postJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/domains", ['domain' => 'two.example.com'])
             ->assertStatus(422)->assertJsonValidationErrors('domains');
 
-        // Resources/report đánh dấu database_mb là ước lượng trên SQLite, không giả actual.
         $this->getJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/usage")
             ->assertOk()
             ->assertJsonPath('data.report.sources.database_mb', 'estimate')
@@ -399,7 +397,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('data.tenants.0.report.sources.database_mb', 'estimate');
 
-        // Feature flags vẫn có hiệu lực ở API admin theo gói/override.
         Sanctum::actingAs($owner);
         $this->withHeader('X-Tenant-Id', $tenant->id)
             ->getJson($this->adminUrl('admin/feature-flags'))
@@ -429,7 +426,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ]],
         ];
 
-        // Template chứa component premium phải có required_plan_id đủ quyền.
         $this->postJson('http://platform.localhost/api/superadmin/templates', [
             'name' => 'Thiếu gói',
             'slug' => 'thieu-goi',
@@ -470,7 +466,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ]);
         });
 
-        // Shop Free không đủ điều kiện gói -> không áp dụng, trang đã xuất bản còn nguyên.
         $templates = app(TemplateService::class);
         $this->assertFalse($templates->applyTemplateToTenant($template, $tenant, true));
         $this->assertFalse($templates->seedDefaultForTenant($tenant));
@@ -480,7 +475,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             $this->assertSame('Giữ nguyên', $page->published_data['content'][0]['props']['title']);
         });
 
-        // Nâng gói Pro -> áp dụng đúng mẫu.
         $subscription->forceFill(['plan_id' => $pro->id])->save();
         $this->assertTrue($templates->applyTemplateToTenant($template->fresh(), $tenant, true));
         $tenant->run(function () {
@@ -489,7 +483,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             $this->assertSame('Mẫu Pro', $page->published_data['content'][0]['props']['title']);
         });
 
-        // Restore version không còn eligible khi gói yêu cầu bị tắt.
         $versionBefore = $template->fresh()->version;
         $pro->forceFill(['is_active' => false])->save();
         $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/versions/1/restore")
@@ -523,7 +516,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
 
         $tenant = $this->makeTenant('fresh-fallback-shop');
 
-        // Shop mới chưa có gói đủ điều kiện: job seed dùng bộ trang an toàn, không dùng mẫu Pro.
         (new SeedTenantSitePages($tenant))->handle();
 
         $tenant->run(function () {
@@ -593,7 +585,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
         $this->postJson($this->adminUrl('admin/site-pages/home-http/publish'), ['expected_version' => 2])
             ->assertOk()->assertJsonPath('data.published_version', 2);
 
-        // Hạ gói: chặn sửa bản nháp premium nhưng giữ nguyên bản đã xuất bản.
         $subscription->forceFill(['plan_id' => $free->id])->save();
         $this->putJson($this->adminUrl('admin/site-pages/home-http/draft'), [
             'expected_version' => 2,

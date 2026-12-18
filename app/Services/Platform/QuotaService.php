@@ -99,7 +99,6 @@ class QuotaService
                         $databaseSource = 'unavailable';
                     }
                 } else {
-                    // SQLite (flat test DB) không có schema/relation size thật: đánh dấu ước lượng.
                     if (Schema::hasTable('site_pages')) {
                         $databaseMb = (int) ceil(((int) DB::table('site_pages')->count() * 4) / 1024);
                     }
@@ -107,7 +106,6 @@ class QuotaService
                 }
             });
         } catch (\Throwable) {
-            // Tenant schema not ready: usage stays at the known-safe baseline.
         }
 
         $staff = UserTenant::query()
@@ -138,10 +136,6 @@ class QuotaService
         ];
     }
 
-    /**
-     * Sum table/index/toast bytes for one schema on PostgreSQL using a bound
-     * schema parameter and format('%I.%I') quoting (no raw identifier injection).
-     */
     public function measurePostgresSchemaBytes(string $connectionName, ?string $schema = null): int
     {
         $connection = DB::connection($connectionName);
@@ -252,7 +246,6 @@ class QuotaService
         $before = $this->limitsForTenant($tenant);
 
         $override = TenantResourceOverride::query()->firstOrNew(['tenant_id' => $tenant->id]);
-        // Giữ các override cũ không được gửi lên trong lần cập nhật này.
         $existing = is_array($override->limits) ? $override->limits : [];
         foreach ($existing as $key => $value) {
             $resource = $this->normalizeResourceKey((string) $key);

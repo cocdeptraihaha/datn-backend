@@ -4,10 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Distinguishes sandbox money from real money at the event level, so the
- * dashboard can exclude simulations from "real receipt" instead of guessing.
- */
 return new class extends Migration
 {
     public function up(): void

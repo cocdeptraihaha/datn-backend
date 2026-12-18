@@ -10,16 +10,6 @@ use Stancl\Tenancy\Contracts\Tenant;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\Exceptions\TenantDatabaseDoesNotExistException;
 
-/**
- * Same as Stancl's bootstrapper, but the local-only `databaseExists()` debug
- * check is cached per tenant (config `tenancy.schema_check`):
- *
- *   cached  (default) verify once, then skip for 30 minutes
- *   always            verify on every request (old debugging behaviour)
- *   never             skip the check entirely
- *
- * Outside the `local` environment the check is skipped, matching Stancl.
- */
 class DatabaseTenancyBootstrapper extends BaseDatabaseTenancyBootstrapper
 {
     public function bootstrap(Tenant $tenant)

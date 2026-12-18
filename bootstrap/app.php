@@ -44,9 +44,6 @@ return Application::configure(basePath: dirname(__DIR__))
             'token.actor' => RestrictTokenActor::class,
         ]);
 
-        // Route model binding must resolve tenant models after the tenant
-        // schema is selected, otherwise `{media}`, `{product}`, ... query the
-        // central connection and hit "relation does not exist".
         $middleware->prependToPriorityList(SubstituteBindings::class, InitializeTenancyForAdmin::class);
 
         // Local-only profiling header (see ServerTiming middleware).

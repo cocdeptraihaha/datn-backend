@@ -14,11 +14,6 @@ use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
 
-/**
- * Reconciliation exceptions are an auditable, permission-gated merchant view.
- * The stored/returned evidence must never carry a foreign account number or the
- * raw transfer content.
- */
 class PaymentReconciliationContractTest extends TenantApiTestCase
 {
     public function test_list_is_permission_gated_and_sanitized(): void
@@ -37,7 +32,6 @@ class PaymentReconciliationContractTest extends TenantApiTestCase
             'payload' => [
                 'received_account_last4' => '9999',
                 'account_matches_shop' => false,
-                // Even if a legacy row held these, the resource must not emit them.
                 'account_number' => '9999999999',
                 'content' => 'RAW SECRET CONTENT',
             ],
@@ -67,7 +61,6 @@ class PaymentReconciliationContractTest extends TenantApiTestCase
         ]);
 
         $this->actingAsTenantRole('staff');
-        // Grant an unrelated permission set so `orders.view` is absent.
         $user = User::factory()->create();
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create());
         UserTenant::create([

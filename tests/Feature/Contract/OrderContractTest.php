@@ -48,10 +48,8 @@ class OrderContractTest extends TenantApiTestCase
 
         $response->assertJsonPath('message', 'Đặt hàng thành công!');
         $this->assertJsonKeys($response, self::ORDER_KEYS);
-        // COD không sinh payment_url; meta phải có key đó với giá trị null.
         $this->assertArrayHasKey('payment_url', $response->json('meta'));
         $response->assertJsonPath('meta.payment_url', null);
-        // Tiền là chuỗi decimal:2.
         $response->assertJsonPath('data.subtotal', '200000.00');
         $response->assertJsonPath('data.grand_total', '200000.00');
 
@@ -91,7 +89,6 @@ class OrderContractTest extends TenantApiTestCase
         ])->assertStatus(422);
 
         $this->assertStringContainsString('không đủ tồn kho', $response->json('message'));
-        // 422 tự dựng: phải có errors.cart, không đổi sang ValidationException.
         $this->assertIsArray($response->json('errors.cart'));
     }
 
@@ -116,7 +113,6 @@ class OrderContractTest extends TenantApiTestCase
 
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total', 'status_counts']);
         $response->assertJsonPath('meta.total', 2);
-        // status_counts là số liệu toàn cửa hàng, không bị lọc theo query.
         $response->assertJsonPath('meta.status_counts.all', 2);
         $response->assertJsonPath('meta.status_counts.cancelled', 1);
         $this->assertArrayHasKey('uses_bank_hub', $response->json('data.0'));
@@ -206,7 +202,6 @@ class OrderContractTest extends TenantApiTestCase
             ->assertJsonPath('data.is_unread', false)
             ->assertJsonPath('data.read_at', null);
 
-        // Pre-cutoff reads are no-ops: no row is persisted and the order stays historical.
         $this->putJson($list.'/'.$history->id.'/read')->assertNoContent();
         $this->assertDatabaseMissing('order_notification_reads', [
             'order_id' => $history->id,
@@ -214,7 +209,6 @@ class OrderContractTest extends TenantApiTestCase
         $this->getJson($list)->assertOk()->assertJsonPath('meta.unread_count', 1);
         $this->getJson($list.'/'.$history->id)->assertOk()->assertJsonPath('data.is_unread', false);
 
-        // Post-cutoff reads are idempotent and drop the unread count.
         $this->putJson($list.'/'.$current->id.'/read')->assertNoContent();
         $this->putJson($list.'/'.$current->id.'/read')->assertNoContent();
         $this->assertSame(1, DB::table('order_notification_reads')->where('order_id', $current->id)->count());
@@ -290,7 +284,6 @@ class OrderContractTest extends TenantApiTestCase
         $this->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['status' => 'cancelled'])->assertOk();
         $this->assertSame(8, $variant->fresh()->stock_quantity);
 
-        // Huỷ lần nữa không được hoàn thêm.
         $this->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['status' => 'cancelled'])->assertOk();
         $this->assertSame(8, $variant->fresh()->stock_quantity);
     }
@@ -309,7 +302,6 @@ class OrderContractTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
 
-        // Chữ ký sai -> payload protocol phẳng, không bọc data.
         $response = $this->getJson($this->tenantUrl($domain, 'checkout/vnpay-callback'))
             ->assertStatus(400);
 

@@ -99,7 +99,6 @@ class PaymentMonitoringService
                 $stats['reconciliations_open'] = (int) DB::table('payment_reconciliations')->where('status', 'open')->count();
                 $stats['reconciliations_resolved'] = (int) DB::table('payment_reconciliations')->where('status', 'resolved')->count();
 
-                // Payload is never returned raw; only the sanitized cause and amounts.
                 $stats['reconciliation_issues'] = DB::table('payment_reconciliations')
                     ->orderByDesc('id')
                     ->limit(20)

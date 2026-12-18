@@ -5,14 +5,6 @@ namespace App\Services\Tenant;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Cache invalidation for the merchant dashboard.
- *
- * The dashboard caches for an hour, but its measures (COD pending remittance,
- * real receipt, booked/ delivered revenue) change the moment an order or money
- * event commits. Every authoritative write therefore forgets the key after its
- * transaction commits, so a merchant never sees a stale COD figure.
- */
 class DashboardCache
 {
     public static function key(): string
@@ -29,10 +21,6 @@ class DashboardCache
         Cache::forget(self::key());
     }
 
-    /**
-     * Invalidate after the current (possibly inner) transaction commits, so the
-     * cache is never cleared for a write that later rolls back.
-     */
     public static function forgetAfterCommit(): void
     {
         $connection = DB::connection();

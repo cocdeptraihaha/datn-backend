@@ -10,25 +10,8 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
-/**
- * Biến thể sản phẩm: tạo, đồng bộ theo payload của form sửa sản phẩm, và
- * đồng bộ thuộc tính EAV.
- *
- * Tách khỏi controller để controller chỉ còn lo request/response, nhưng toàn
- * bộ hành vi (kể cả Validator::make với message tiếng Việt chạy bên trong
- * transaction) giữ nguyên như bản gốc.
- */
 class ProductVariantService
 {
-    /**
-     * Persist the variant list sent by the product edit form.
-     *
-     * - Existing variants are matched by id and their SKU is revalidated.
-     * - A single entry without an id targets the existing default variant
-     *   (simple product): only the price is synced, so the auto-generated SKU
-     *   and the current stock level are preserved.
-     * - Variants missing from the payload were removed in the form and are deleted.
-     */
     public function syncVariantsFromPayload(Product $product, array $variantsInput): void
     {
         if ($variantsInput === []) {
@@ -62,7 +45,7 @@ class ProductVariantService
             $variant = ! empty($variantData['id']) ? $existing->get((int) $variantData['id']) : null;
 
             if (! empty($variantData['id']) && ! $variant) {
-                continue; // Stale id: the variant no longer belongs to this product.
+                continue;
             }
 
             $sku = (string) $variantData['sku'];
@@ -96,9 +79,6 @@ class ProductVariantService
         }
     }
 
-    /**
-     * Keep the auto-created "-DEF" variant of a simple product aligned with base_price.
-     */
     public function syncDefaultVariantPrice(Product $product, float $price): void
     {
         $variants = $product->variants()->get();

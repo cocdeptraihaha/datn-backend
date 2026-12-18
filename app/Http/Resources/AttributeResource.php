@@ -20,8 +20,6 @@ class AttributeResource extends JsonResource
             'type' => $this->type,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // Chỉ xuất hiện khi call site đã eager-load; mọi endpoint hiện tại
-            // đều load `values` nên frontend luôn nhận được mảng này.
             'values' => AttributeValueResource::collection($this->whenLoaded('values')),
         ];
     }

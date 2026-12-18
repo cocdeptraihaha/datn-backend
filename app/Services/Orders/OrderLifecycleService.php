@@ -5,13 +5,6 @@ namespace App\Services\Orders;
 use App\Exceptions\CheckoutException;
 use App\Models\Order;
 
-/**
- * The single allowed-transition gate for order status axes.
- *
- * Anything outside the matrix in the P0/P2 plan is rejected, so a stale tab or
- * a crafted request cannot move an order backwards or resurrect a canonically
- * closed one.
- */
 class OrderLifecycleService
 {
     /** @var array<string, array<int, string>> */
@@ -57,9 +50,6 @@ class OrderLifecycleService
             );
         }
 
-        // Cancelling after dispatch would have to pull physical stock back from
-        // a courier; `releaseForOrder` cannot undo a committed reservation, so
-        // any dispatch state blocks cancellation here (P3 owns returns).
         if ($target === 'cancelled' && in_array($order->fulfillment_status, ['fulfilled', 'delivered'], true)) {
             throw new CheckoutException(
                 'cancel_after_dispatch',
@@ -128,13 +118,6 @@ class OrderLifecycleService
         }
     }
 
-    /**
-     * Validate a full request against the PRE-STATE, then let the caller mutate.
-     *
-     * This is what stops a single PUT from combining `cancelled` + `fulfilled`
-     * (or `completed` + `unfulfilled`): every axis is checked against the same
-     * starting order, and the effective post-state must itself be legal.
-     */
     public function assertTransitionSet(Order $order, array $changes): void
     {
         if (isset($changes['status']) && $changes['status'] !== $order->status) {
@@ -174,10 +157,6 @@ class OrderLifecycleService
         }
     }
 
-    /**
-     * Persist the transition plus its one-time timestamps. Each milestone is
-     * stamped only once, on the request that actually enters that state.
-     */
     public function apply(Order $order, array $changes): Order
     {
         $now = now();

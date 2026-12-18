@@ -61,7 +61,6 @@ Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->
 Route::middleware('tenant.permission:staff.manage')->group(function () {
     Route::get('/staff', [TenantStaffController::class, 'index']);
 
-    // Đặt các route literal trước `/staff/{staff}` để không bị model binding nuốt.
     Route::get('/staff/invitations', [TenantStaffInvitationController::class, 'index']);
     Route::post('/staff/invitations', [TenantStaffInvitationController::class, 'store']);
     Route::post('/staff/invitations/{invitation}/resend', [TenantStaffInvitationController::class, 'resend']);

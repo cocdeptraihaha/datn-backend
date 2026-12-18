@@ -16,10 +16,6 @@ use Illuminate\Validation\ValidationException;
 
 class StaffInvitationAcceptanceController extends Controller
 {
-    /**
-     * Chỉ POST mới tạo membership: email scanner mở link GET không thể kích
-     * hoạt lời mời. Token dùng một lần, hạn 72 giờ, khoá theo tenant của lời mời.
-     */
     public function __invoke(StaffInvitationAcceptRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -65,8 +61,6 @@ class StaffInvitationAcceptanceController extends Controller
             $user = User::on($central)->whereRaw('LOWER(email) = ?', [$email])->first();
 
             if ($user) {
-                // Tài khoản merchant đã có: xác thực bằng mật khẩu hiện tại,
-                // giữ nguyên thông tin đăng nhập.
                 if (! Hash::check($validated['password'], $user->password)) {
                     throw ValidationException::withMessages([
                         'password' => ['Mật khẩu không đúng cho tài khoản hiện có.'],
@@ -85,7 +79,6 @@ class StaffInvitationAcceptanceController extends Controller
                     'password' => Hash::make($validated['password']),
                 ]);
 
-                // Chấp nhận lời mời qua đúng email đã xác minh chính là chủ tài khoản.
                 $user->forceFill(['email_verified_at' => now()])->save();
             }
 
@@ -104,7 +97,6 @@ class StaffInvitationAcceptanceController extends Controller
                 'user_id' => $user->id,
                 'tenant_id' => $invitation->tenant_id,
                 'role' => 'staff',
-                // Giữ nguyên phạm vi tường minh của lời mời, kể cả mảng rỗng.
                 'permissions' => $invitation->permissions,
             ]);
 

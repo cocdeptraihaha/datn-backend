@@ -50,7 +50,6 @@ class PaymentNoticeAndReportContractTest extends TenantApiTestCase
             'amount_dong' => 199000,
         ]);
 
-        // Re-delivery of the same notice is ignored, not duplicated.
         app(PaymentNoticeService::class)->notify($order->fresh(), 'paid', 'BANK-1');
         app(PaymentNoticeService::class)->notify($order->fresh(), 'paid', 'BANK-2');
         $this->assertSame(2, PaymentNotice::count());
@@ -206,7 +205,6 @@ class PaymentNoticeAndReportContractTest extends TenantApiTestCase
         ]);
         $refunded = $this->makeOrder('ORD-REP-REF', [
             'payment_method' => 'cod',
-            // The order is still paid while a partial refund is confirmed.
             'financial_status' => 'paid',
             'grand_total' => '90000.00',
         ]);
@@ -325,7 +323,6 @@ class PaymentNoticeAndReportContractTest extends TenantApiTestCase
         $this->assertStringContainsString("'=1+1", $content);
         $this->assertStringNotContainsString("\n=1+1", $content);
 
-        // Filters apply to the exported rows too.
         $codCsv = $this->getJson($this->adminUrl('admin/payment-report/export?method=cod'))->assertOk()->getContent();
         $this->assertStringContainsString('ORD-REP-COD', $codCsv);
         $this->assertStringNotContainsString('ORD-REP-BANK', $codCsv);

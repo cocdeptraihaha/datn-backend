@@ -74,7 +74,6 @@ class SuperAdminPlanController extends Controller
         $hadHistory = $plan->subscriptions()->exists();
 
         if ($hadHistory) {
-            // Plan đã có lịch sử subscription: chỉ soft-delete để giữ lịch sử.
             $plan->forceFill(['is_active' => false])->save();
             $plan->delete();
         } else {

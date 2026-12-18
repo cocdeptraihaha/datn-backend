@@ -50,11 +50,9 @@ class DiscountContractTest extends TenantApiTestCase
             'usage_limit' => 5,
         ])->assertCreated();
 
-        // Bản gốc không có `message`; chỉ đổi ruột sang Resource.
         $this->assertSame(['data'], array_keys($response->json()));
         $this->assertJsonKeys($response, self::DISCOUNT_KEYS);
         $response->assertJsonPath('data.code', 'SAVE20');
-        // Model không khai báo cast decimal nên giá trị đi nguyên như DB trả.
         $response->assertJsonPath('data.value', 25000);
     }
 
@@ -130,7 +128,6 @@ class DiscountContractTest extends TenantApiTestCase
             'value' => 5,
         ])->json('data.id');
 
-        // Giữ nguyên code của chính nó thì phải qua (Rule::unique()->ignore()).
         $this->putJson($this->adminUrl("admin/discounts/{$id}"), ['code' => 'KEEP'])->assertOk();
     }
 

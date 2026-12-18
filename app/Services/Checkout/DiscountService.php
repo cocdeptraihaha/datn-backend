@@ -7,13 +7,6 @@ use App\Models\Discount;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Applies the existing discount schema conservatively.
- *
- * Only the two supported types are honoured (percentage/fixed). Anything else
- * is rejected explicitly rather than silently ignored, because a coupon that
- * "looks applied" but is not is worse than a visible error.
- */
 final class DiscountService
 {
     /**
@@ -117,11 +110,6 @@ final class DiscountService
         ];
     }
 
-    /**
-     * `discounts.value` is decimal(10,2) holding a percentage, so its hundredths
-     * are already basis points: 10.00 -> 1000 bps, 100.00 -> 10000 bps,
-     * 12.50 -> 1250 bps. No extra scaling is needed or allowed.
-     */
     public static function percentageOf(int $subtotalDong, int $valueCents): int
     {
         if ($valueCents <= 0) {

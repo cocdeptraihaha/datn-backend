@@ -22,11 +22,6 @@ class DashboardController extends Controller
     {
         $tenantId = tenant('id');
 
-        // ponytail: 1-hour cache. Add per-user/force-refresh parameter when needed.
-        // v3: thêm customer_trend/status_counts/recent_orders — bump để không
-        // trả payload cache cũ thiếu field.
-        // v4: thêm `measures` (đơn đã chốt, doanh thu bàn giao, tiền thực thu,
-        // COD chờ remittance, sandbox) — bump để không trả payload cache cũ.
         $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v4";
 
         $data = Cache::remember($cacheKey, 3600, function () {
@@ -34,18 +29,11 @@ class DashboardController extends Controller
             $thirtyDaysAgo = $now->copy()->subDays(30);
             $sixtyDaysAgo = $now->copy()->subDays(60);
 
-            // Authoritative, reproducible measures from order lifecycle events.
-            // "Booked" = confirmed in the window and not cancelled now.
             $bookedOrders = Order::whereNotNull('confirmed_at')
                 ->where('confirmed_at', '>=', $thirtyDaysAgo)
                 ->where('status', '!=', 'cancelled')
                 ->count();
 
-            // "Goods revenue" follows the documented hand-over rule: an order
-            // counts once the goods were handed over, valued at goods value
-            // (subtotal minus discounts), excluding shipping. `delivered_at` is
-            // stamped once at hand-over, so a later COD remittance cannot move
-            // revenue to another period.
             $handedOver = fn () => Order::query()
                 ->where('status', '!=', 'cancelled')
                 ->whereNotNull('delivered_at')
@@ -59,8 +47,6 @@ class DashboardController extends Controller
                     return Money::centsToDong(max(0, $goods));
                 });
 
-            // Orders handed over but without a hand-over timestamp are measured
-            // incompletely; they are reported separately, never invented.
             $undatedDeliveredOrders = Order::query()
                 ->where('status', '!=', 'cancelled')
                 ->whereNull('delivered_at')
@@ -92,7 +78,6 @@ class DashboardController extends Controller
                 ->get(['amount_dong'])
                 ->sum(fn (PaymentEvent $event): int => (int) $event->amount_dong);
 
-            // COD collected from the customer but not yet remitted to the shop.
             $codPendingRemittanceDong = (int) Order::query()
                 ->where('payment_method', 'cod')
                 ->whereNotNull('cod_collected_at')
@@ -100,8 +85,6 @@ class DashboardController extends Controller
                 ->get(['cod_collected_dong'])
                 ->sum(fn (Order $order): int => (int) $order->cod_collected_dong);
 
-            // Orders from before lifecycle timestamps existed cannot be measured
-            // by the rules above; count them so the UI can label history honestly.
             $legacyUnmeasuredOrders = Order::query()
                 ->whereNull('confirmed_at')
                 ->where('created_at', '<', $thirtyDaysAgo->copy()->subMonths(6))
@@ -117,25 +100,20 @@ class DashboardController extends Controller
                 ->where('status', PaymentReconciliation::OPEN)
                 ->count();
 
-            // Current KPIs
             $currentOrders = Order::where('created_at', '>=', $thirtyDaysAgo)->count();
             $currentRevenue = Order::where('status', '!=', 'cancelled')->where('created_at', '>=', $thirtyDaysAgo)->sum('grand_total');
             $currentCustomers = Customer::where('created_at', '>=', $thirtyDaysAgo)->count();
 
-            // Prev KPIs
             $prevOrders = Order::whereBetween('created_at', [$sixtyDaysAgo, $thirtyDaysAgo])->count();
             $prevRevenue = Order::where('status', '!=', 'cancelled')->whereBetween('created_at', [$sixtyDaysAgo, $thirtyDaysAgo])->sum('grand_total');
             $prevCustomers = Customer::whereBetween('created_at', [$sixtyDaysAgo, $thirtyDaysAgo])->count();
 
-            // Low stock
             $lowStockThreshold = 10;
             $currentLowStock = InventoryLevel::where('available', '<=', $lowStockThreshold)->count();
-            // No snapshot history, so report the change as 0 instead of inventing one.
             $prevLowStock = $currentLowStock;
 
             $calcChange = fn ($current, $prev) => $prev > 0 ? round((($current - $prev) / $prev) * 100, 2) : ($current > 0 ? 100 : 0);
 
-            // Trend
             $trendData = Order::select(
                 DB::raw('DATE(created_at) as date'),
                 DB::raw('SUM(grand_total) as revenue'),
@@ -148,10 +126,6 @@ class DashboardController extends Controller
                 ->get()
                 ->keyBy('date');
 
-            // Top Products
-            // Cache a plain array: config('cache.serializable_classes') is a
-            // 3-class allowlist that does not cover Eloquent models/collections,
-            // so anything else would come back as __PHP_Incomplete_Class.
             $topProducts = OrderItem::select('product_name', DB::raw('SUM(quantity) as total_sold'), DB::raw('SUM(total) as revenue'))
                 ->join('orders', 'orders.id', '=', 'order_items.order_id')
                 ->where('orders.status', '!=', 'cancelled')
@@ -162,8 +136,6 @@ class DashboardController extends Controller
                 ->get()
                 ->toArray();
 
-            // Fill gaps in the 30-day trend. When the store has no orders at all,
-            // return an empty trend so the UI can show "no data" instead of a chart.
             $revenueTrend = [];
 
             if ($trendData->isNotEmpty()) {
@@ -177,7 +149,6 @@ class DashboardController extends Controller
                 }
             }
 
-            // Khách hàng mới theo ngày, cùng cửa sổ 30 ngày như doanh thu.
             $customerTrendData = Customer::select(
                 DB::raw('DATE(created_at) as date'),
                 DB::raw('COUNT(id) as total')
@@ -200,7 +171,6 @@ class DashboardController extends Controller
                 }
             }
 
-            // Store-wide order counts, not filtered by the trend window.
             $statusCounts = [
                 'open' => Order::where('status', 'open')->count(),
                 'confirmed' => Order::where('status', 'confirmed')->count(),
@@ -208,7 +178,6 @@ class DashboardController extends Controller
                 'cancelled' => Order::where('status', 'cancelled')->count(),
             ];
 
-            // Cache plain arrays: the cache store only accepts allowlisted classes.
             $recentOrders = Order::query()
                 ->latest('created_at')
                 ->limit(5)

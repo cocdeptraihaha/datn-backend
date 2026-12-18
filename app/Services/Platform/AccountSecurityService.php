@@ -79,7 +79,6 @@ class AccountSecurityService
                 'locked_reason' => $reason,
             ])->save();
 
-            // Mọi phiên hiện hữu mất hiệu lực ngay lập tức.
             $target->tokens()->delete();
 
             app(AuditLogger::class)->record(

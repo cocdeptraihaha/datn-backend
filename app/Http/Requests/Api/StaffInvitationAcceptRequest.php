@@ -19,7 +19,6 @@ class StaffInvitationAcceptRequest extends FormRequest
             'password' => ['required', 'string', 'min:8'],
             'password_confirmation' => ['nullable', 'string'],
 
-            // Việc chấp nhận không được tự chọn vai trò hay quyền.
             'role' => ['prohibited'],
             'permissions' => ['prohibited'],
             'groups' => ['prohibited'],

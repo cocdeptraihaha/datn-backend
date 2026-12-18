@@ -61,7 +61,6 @@ class AuthController extends Controller
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             $security->recordLoginFailure($user, $validated['email'], 'invalid_credentials', $ip, $userAgent);
 
-            // Giữ nguyên 422 trên key `email` của bản gốc.
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
@@ -95,7 +94,6 @@ class AuthController extends Controller
             Mail::to($user->email)->queue(new ResetPasswordMail($token, $user->email));
         });
 
-        // Same response for unknown emails to avoid account enumeration.
         return response()->json([
             'message' => 'Nếu email tồn tại, liên kết đặt lại mật khẩu đã được gửi.',
         ]);
@@ -103,8 +101,6 @@ class AuthController extends Controller
 
     public function resetPassword(ResetPasswordRequest $request): JsonResponse
     {
-        // Password::reset cần đúng 3 key token/email/password — `validated()`
-        // đã loại bỏ `password_confirmation` nên khớp yêu cầu.
         $validated = $request->validated();
 
         $status = Password::reset($validated, function (User $user, string $password) {
@@ -133,10 +129,7 @@ class AuthController extends Controller
     ): JsonResponse {
         $user = $request->user();
 
-        // Cửa hàng mới cần một gói chưa gắn tenant còn hiệu lực. Gói đã gắn
-        // shop A không được dùng để cấp shop B.
         if (! $subscriptions->canProvisionStore($user)) {
-            // Giữ nguyên 402 + `code` ở root của bản gốc.
             return response()->json([
                 'message' => 'Bạn cần đăng ký gói cước trước khi tạo cửa hàng.',
                 'code' => 'subscription_required',
@@ -153,8 +146,6 @@ class AuthController extends Controller
         $store = $poolService->claim($user, $slug, $storeName)
             ?? $poolService->createFresh($user, $slug, $storeName);
 
-        // Gói cước chưa gắn được gắn tường minh vào đúng cửa hàng mới này;
-        // không đụng gói của các cửa hàng khác cùng chủ.
         $attached = $subscriptions->attachTenant($user, $store);
 
         if ($attached === null) {

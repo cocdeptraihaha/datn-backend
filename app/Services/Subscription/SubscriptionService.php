@@ -14,15 +14,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
-/**
- * Gói cước phía merchant.
- *
- * - Subscription chưa gắn tenant là gói "tài khoản" dùng trước khi tạo shop đầu tiên.
- * - Khi shop được cấp, gói chưa gắn được gắn tường minh vào đúng shop đó.
- * - Sau khi đã gắn, shop chỉ dùng đúng bản ghi của mình; không mượn/gia hạn chéo.
- * - Shop mới cần một gói chưa gắn mới (subscribe/plan) trước khi cấp.
- * - Hoá đơn phát sinh luôn ở trạng thái pending sandbox, không tự đánh dấu đã thu tiền.
- */
 class SubscriptionService
 {
     public const TRIALING = 'trialing';
@@ -48,9 +39,6 @@ class SubscriptionService
         return $subscription->fresh('plan');
     }
 
-    /**
-     * Tài khoản còn bất kỳ gói hiệu lực nào (dùng cho hiển thị trạng thái tổng).
-     */
     public function hasAccess(User $user): bool
     {
         foreach ($this->subscriptionsForUser($user) as $subscription) {
@@ -64,10 +52,6 @@ class SubscriptionService
         return false;
     }
 
-    /**
-     * Có thể cấp thêm shop không? Cần đúng một gói chưa gắn tenant còn hiệu lực.
-     * Gói đã gắn shop A không bao giờ được dùng để cấp shop B.
-     */
     public function canProvisionStore(User $user): bool
     {
         return $this->usableUnassigned($user) !== null;
@@ -167,14 +151,9 @@ class SubscriptionService
             'ends_at' => $endsAt,
         ])->save();
 
-        // Chưa gắn tenant: hoá đơn sẽ phát sinh khi gắn shop đầu tiên.
         return $subscription->fresh('plan');
     }
 
-    /**
-     * Gắn tường minh gói chưa gắn tenant còn hiệu lực vào shop mới được cấp.
-     * Không bao giờ lấy gói đã thuộc shop khác.
-     */
     public function attachTenant(User $user, Tenant $tenant): ?Subscription
     {
         return DB::connection($this->centralConnection())->transaction(function () use ($user, $tenant) {
@@ -211,11 +190,6 @@ class SubscriptionService
         });
     }
 
-    /**
-     * Chuyển trạng thái theo thời gian. Không tự động gia hạn gói trả phí:
-     * hết kỳ thì hết hiệu lực cho đến khi hoá đơn được thanh toán/xác nhận.
-     * Hết dùng thử có shop thì chuyển sang active kèm hoá đơn pending (chưa thu tiền).
-     */
     public function advance(Subscription $subscription): Subscription
     {
         $now = now();

@@ -118,7 +118,6 @@ class PlatformSecurityController extends Controller
 
         $before = ['platform_role' => $user->platform_role, 'is_super_admin' => (bool) $user->is_super_admin];
 
-        // platform_role = null gỡ sạch quyền nền tảng (cả is_super_admin).
         $user->forceFill([
             'platform_role' => $newRole,
             'is_super_admin' => $newRole === 'super_admin',

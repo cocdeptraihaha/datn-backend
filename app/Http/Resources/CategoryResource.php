@@ -21,9 +21,6 @@ class CategoryResource extends JsonResource
             'media_id' => $this->media_id,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // Các quan hệ dưới đây chỉ xuất hiện khi call site đã eager-load:
-            // index (public/admin) load parent+media, tree load children lồng nhau,
-            // show load thêm products.
             'media' => $this->whenLoaded('media', fn () => $this->media
                 ? MediaResource::make($this->media)
                 : null),

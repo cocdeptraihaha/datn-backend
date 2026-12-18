@@ -6,9 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('platform_invoices', function (Blueprint $table) {
@@ -18,7 +15,7 @@ return new class extends Migration
             $table->foreignId('plan_id')->nullable()->constrained()->onDelete('set null');
             $table->string('invoice_number')->unique();
             $table->decimal('amount', 10, 2);
-            $table->string('status'); // paid, pending, failed
+            $table->string('status');
             $table->string('payment_method')->nullable();
             $table->string('transaction_id')->nullable();
             $table->timestamp('paid_at')->nullable();
@@ -30,9 +27,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('platform_invoices');

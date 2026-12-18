@@ -54,8 +54,6 @@ class LocationContractTest extends TenantApiTestCase
         $this->assertJsonKeys($response, self::LOCATION_KEYS);
         $response->assertJsonPath('data.code', 'HN-01');
         $response->assertJsonPath('data.is_default', true);
-        // `Location::create()` trả model chưa đọc lại DB, nên field không gửi lên
-        // vẫn là null dù schema có default. Đây là hành vi cũ, Resource giữ nguyên.
         $response->assertJsonPath('data.is_fulfillment', null);
     }
 
@@ -155,7 +153,6 @@ class LocationContractTest extends TenantApiTestCase
             'code' => 'SAME',
         ])->assertStatus(422)->assertJsonValidationErrors(['code']);
 
-        // Update giữ code của chính nó thì phải qua; đổi sang code đã có thì phải 422.
         $id = $this->getJson($this->adminUrl('admin/locations'))->json('data.0.id');
         $this->putJson($this->adminUrl("admin/locations/{$id}"), ['code' => 'SAME'])->assertOk();
     }

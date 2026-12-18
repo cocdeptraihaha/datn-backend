@@ -105,13 +105,11 @@ class SupportAccessWorkspaceTest extends TenantApiTestCase
         $this->assertSame($tenantA->id, $audit->target_id);
         $this->assertSame($sessionA, $audit->metadata['support_session_id']);
 
-        // Đúng phạm vi shop B.
         $this->getJson("http://platform.localhost/api/superadmin/support-access/{$sessionB}/workspace")
             ->assertOk()
             ->assertJsonPath('data.tenant.id', $tenantB->id)
             ->assertJsonPath('data.tenant.store_name', 'Shop B');
 
-        // Nhân sự khác không dùng được phiên của chủ phiên.
         Sanctum::actingAs($otherSupport);
         $this->getJson("http://platform.localhost/api/superadmin/support-access/{$sessionA}/workspace")
             ->assertForbidden()->assertJsonPath('code', 'support_access_forbidden');

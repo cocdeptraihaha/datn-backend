@@ -21,7 +21,6 @@ class FulfillmentResource extends JsonResource
             'shipping_provider' => $this->shipping_provider,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // index/show load `order`; updateStatus thì không, nên chỉ xuất hiện khi có.
             'order' => $this->whenLoaded('order', fn () => $this->order
                 ? OrderResource::make($this->order)
                 : null),

@@ -19,8 +19,6 @@ class CartResource extends JsonResource
             'session_id' => $this->session_id,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
-            // `items` luôn được load ở mọi endpoint giỏ hàng; nếu giỏ rỗng thì
-            // phải là mảng rỗng, không phải null/không có key.
             'items' => CartItemResource::collection($this->whenLoaded('items')),
         ];
     }

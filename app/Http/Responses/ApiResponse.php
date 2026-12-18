@@ -27,17 +27,11 @@ use Illuminate\Support\Arr;
  */
 class ApiResponse
 {
-    /**
-     * Dạng C — toàn bộ payload nghiệp vụ nằm trong `data`.
-     */
     public static function item(mixed $payload, int $status = 200, array $headers = []): JsonResponse
     {
         return response()->json(['data' => $payload], $status, $headers);
     }
 
-    /**
-     * Dạng B — `{message?, data, meta?}`. `meta` bị bỏ khi rỗng.
-     */
     public static function entity(
         mixed $payload,
         ?string $message = null,
@@ -74,13 +68,6 @@ class ApiResponse
         return response()->json($body, $status);
     }
 
-    /**
-     * Dạng A có phân trang — tách paginator thành `data` và `meta`.
-     *
-     * Giữ nguyên mọi field paginator của Laravel trong `meta`
-     * (current_page, last_page, per_page, total, links, first_page_url, ...)
-     * để frontend `adminPageInfo()` đọc được mà không phải đổi.
-     */
     public static function paginated(LengthAwarePaginator|Paginator $paginator, array $meta = []): JsonResponse
     {
         return self::paginatedArray($paginator->toArray(), $meta);

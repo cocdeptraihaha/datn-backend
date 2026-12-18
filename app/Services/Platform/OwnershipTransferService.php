@@ -150,7 +150,6 @@ class OwnershipTransferService
             $newMembership->permissions = null;
             $newMembership->save();
 
-            // Chỉ đổi subscription thuộc đúng shop này và đúng chủ cũ.
             $subscriptions = Subscription::query()
                 ->where('tenant_id', $lockedTenant->id)
                 ->where('user_id', $currentOwnerId)

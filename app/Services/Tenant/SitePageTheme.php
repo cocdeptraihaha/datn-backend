@@ -4,22 +4,12 @@ namespace App\Services\Tenant;
 
 use Illuminate\Validation\ValidationException;
 
-/**
- * Partial storefront palette stored at `root.props.theme` on the home page.
- *
- * Only the five known tokens with a #RRGGBB value are ever persisted or
- * exposed, so the public theme endpoint can never leak an arbitrary blob.
- */
 class SitePageTheme
 {
     public const KEYS = ['primary', 'accent', 'background', 'surface', 'foreground'];
 
     public const HEX_PATTERN = '/^#[0-9a-fA-F]{6}$/';
 
-    /**
-     * Baseline palette the storefront falls back to when a token is omitted.
-     * Kept in sync with the frontend `FALLBACK` map in `theme.ts`.
-     */
     public const DEFAULTS = [
         'background' => '#f7f8fa',
         'surface' => '#ffffff',
@@ -28,9 +18,6 @@ class SitePageTheme
 
     public const MIN_TEXT_CONTRAST = 4.5;
 
-    /**
-     * Read path: keep only known keys with a valid #RRGGBB value.
-     */
     public static function normalize(mixed $value): ?array
     {
         if (! is_array($value)) {
@@ -83,9 +70,6 @@ class SitePageTheme
         return $failures;
     }
 
-    /**
-     * WCAG 2.1 relative luminance contrast ratio between two #RRGGBB colors.
-     */
     public static function contrastRatio(string $a, string $b): float
     {
         $first = self::luminance($a);
@@ -115,10 +99,6 @@ class SitePageTheme
         return 0.2126 * $r + 0.7152 * $g + 0.0722 * $b;
     }
 
-    /**
-     * Write path: a partial palette is allowed, while unknown keys and values
-     * that are not #RRGGBB are rejected.
-     */
     public static function assertValid(mixed $value): void
     {
         if ($value === null || $value === []) {

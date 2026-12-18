@@ -128,7 +128,6 @@ class SuperAdminAccessTest extends TestCase
         $this->deleteJson('http://platform.localhost/api/superadmin/apps/'.$app->id)
             ->assertForbidden();
 
-        // platform_admin holds users.manage, but user writes stay super-admin only.
         $this->postJson('http://platform.localhost/api/superadmin/users', [
             'name' => 'Blocked User',
             'email' => 'blocked@example.test',

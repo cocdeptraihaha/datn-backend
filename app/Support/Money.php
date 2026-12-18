@@ -4,14 +4,6 @@ namespace App\Support;
 
 use InvalidArgumentException;
 
-/**
- * Exact VND arithmetic for checkout.
- *
- * Tenant databases store money as decimal(14,2). For VND those two decimals
- * are a legacy storage artefact ("hundredths of a đồng"), not a real subunit.
- * Calculations therefore run in integer "cents" and only collapse to whole
- * đồng when a line/total is allocated, so totals cannot drift from float math.
- */
 final class Money
 {
     public const SCALE = 100;
@@ -98,9 +90,6 @@ final class Money
         return $allocated;
     }
 
-    /**
-     * Render a whole-đồng amount in the legacy decimal(14,2) shape.
-     */
     public static function toDecimal(int $dong): string
     {
         return sprintf('%s%d.00', $dong < 0 ? '-' : '', abs($dong));

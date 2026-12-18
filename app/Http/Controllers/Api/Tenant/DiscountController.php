@@ -21,7 +21,6 @@ class DiscountController extends Controller
     {
         $discount = Discount::create($request->validated());
 
-        // Endpoint này lịch sử trả 201 với body là chính model, không `message`.
         return ApiResponse::item(DiscountResource::make($discount), 201);
     }
 
@@ -41,7 +40,6 @@ class DiscountController extends Controller
     {
         $discount->delete();
 
-        // Giữ nguyên body `null` kèm 204 của bản gốc.
         return response()->json(null, 204);
     }
 }

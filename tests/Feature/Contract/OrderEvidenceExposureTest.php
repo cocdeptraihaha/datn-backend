@@ -12,11 +12,6 @@ use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
 
-/**
- * COD evidence and allowed actions are merchant-admin data. The same
- * OrderResource backs the public checkout and order-lookup responses, so those
- * must never gain courier/bank references or audit notes.
- */
 class OrderEvidenceExposureTest extends TenantApiTestCase
 {
     public function test_public_order_lookup_never_exposes_cod_evidence(): void
@@ -122,7 +117,6 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
 
         $this->assertContains('record_cod_collection', $actions);
         $this->assertNotContains('record_cod_remittance', $actions);
-        // "complete" must not appear before the goods are delivered.
         $this->assertNotContains('complete', $actions);
         $this->assertContains('dispatch', $actions);
     }
@@ -168,7 +162,6 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
             'shipping_address' => ['address' => '1 Trần Phú'],
         ]);
 
-        // Moving the order axis is allowed…
         $this->withHeader('X-Tenant-Id', $tenant->id)
             ->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['status' => 'confirmed'])
             ->assertOk();
@@ -184,7 +177,6 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
     public function test_staff_with_the_orders_bundle_can_still_move_fulfillment(): void
     {
         [$tenant, $staff] = $this->actingAsTenantRole('staff');
-        // The stock staff orders group bundles both permissions.
         UserTenant::query()
             ->where('user_id', $staff->id)
             ->where('tenant_id', $tenant->id)

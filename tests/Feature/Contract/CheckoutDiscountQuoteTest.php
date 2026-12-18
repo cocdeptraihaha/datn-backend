@@ -11,15 +11,11 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
 
-/**
- * Coupon eligibility, per-line allocation and atomic redemption at checkout.
- */
 class CheckoutDiscountQuoteTest extends TenantApiTestCase
 {
     public function test_percentage_coupon_reduces_totals_and_allocates_per_line(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        // 400.000 đồng basket, 10% coupon -> 40.000 đồng off.
         $variant = $this->makeVariant('400000.00', 10);
         $sessionId = $this->makeCart($variant, 1);
         Discount::create(['code' => 'TEN', 'type' => 'percentage', 'value' => '10.00']);
@@ -57,7 +53,6 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
         [, , $domain] = $this->actingAsTenantRole('owner');
         $variant = $this->makeVariant('400000.00', 10);
         $sessionId = $this->makeCart($variant, 1);
-        // 12.50% is 1250 basis points -> 50.000 đồng.
         Discount::create(['code' => 'HALF', 'type' => 'percentage', 'value' => '12.50']);
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [

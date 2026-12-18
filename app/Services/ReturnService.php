@@ -22,7 +22,6 @@ class ReturnService
         return DB::transaction(function () use ($orderId, $reason, $status, $imageMediaIds) {
             $order = Order::with('items')->findOrFail($orderId);
 
-            // Create return record
             $orderReturn = OrderReturn::create([
                 'order_id' => $orderId,
                 'reason' => $reason,
@@ -30,13 +29,11 @@ class ReturnService
                 'image_media_ids' => $imageMediaIds === [] ? null : array_values($imageMediaIds),
             ]);
 
-            // Update order fulfillment status
             $order->update([
                 'fulfillment_status' => 'returned',
-                'status' => 'cancelled', // Assuming cancelled overall
+                'status' => 'cancelled',
             ]);
 
-            // Restock items if return is restocked
             if ($status === 'restocked') {
                 $this->restockOrderItems($order);
             }
@@ -56,7 +53,6 @@ class ReturnService
 
             $order = Order::with('items')->findOrFail($orderReturn->order_id);
 
-            // Restock items using InventoryService
             $this->restockOrderItems($order);
 
             $orderReturn->update(['status' => 'restocked']);

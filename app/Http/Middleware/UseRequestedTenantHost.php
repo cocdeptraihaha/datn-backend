@@ -7,15 +7,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * The browser talks to the API origin from the env (e.g. localhost:8000), so
- * the raw Host header is the central host. The SPA also sends the storefront
- * hostname it is running on; this middleware promotes that value into the Host
- * header for tenant routes so Stancl can resolve the tenant by domain.
- *
- * Only hosts under the configured root domain and never a central domain are
- * accepted. Unknown subdomains still fail tenant resolution (404) as before.
- */
 class UseRequestedTenantHost
 {
     public function handle(Request $request, Closure $next): Response

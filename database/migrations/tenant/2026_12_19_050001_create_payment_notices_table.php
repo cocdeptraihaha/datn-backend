@@ -13,8 +13,8 @@ return new class extends Migration
             $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
             $table->string('order_number', 32);
             $table->foreignId('customer_id')->nullable()->constrained('customers')->nullOnDelete();
-            $table->string('recipient_type', 20); // customer, shop
-            $table->string('event', 20); // paid, refunded
+            $table->string('recipient_type', 20);
+            $table->string('event', 20);
             $table->string('reference', 120);
             $table->bigInteger('amount_dong')->default(0);
             $table->string('title');
@@ -23,8 +23,6 @@ return new class extends Migration
             $table->timestamps();
 
             $table->string('dedupe_key', 190)->unique();
-            // One durable notice per paid order, and one per confirmed refund
-            // ID; repeated deliveries of the same event are ignored.
             $table->index(['recipient_type', 'customer_id']);
             $table->index(['recipient_type', 'created_at']);
             $table->index(['order_id', 'event']);

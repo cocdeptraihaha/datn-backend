@@ -87,7 +87,6 @@ class AdminAccessController extends Controller
             'stores' => $stores,
         ];
 
-        // Chỉ bổ sung khi shop bị tạm dừng để giữ nguyên shape cũ cho shop bình thường.
         if ($tenantRecord !== null && $tenantRecord->status === 'suspended') {
             $settings = app(PlatformSettingsService::class);
             $payload['tenant_status'] = 'suspended';

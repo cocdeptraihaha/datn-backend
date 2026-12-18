@@ -20,9 +20,6 @@ class CodCollectionService
 {
     public function __construct(private readonly PaymentNoticeService $notices) {}
 
-    /**
-     * Record that the customer handed cash to the courier.
-     */
     public function recordCustomerCollected(Order $order, int $actorId, ?int $amountDong = null, ?string $reference = null, ?string $note = null): Order
     {
         return DB::transaction(function () use ($order, $actorId, $amountDong, $reference, $note) {
@@ -76,9 +73,6 @@ class CodCollectionService
         });
     }
 
-    /**
-     * Record that the shop received the courier's remittance for this order.
-     */
     public function recordMerchantRemitted(Order $order, int $actorId, ?int $amountDong = null, ?string $reference = null, ?string $note = null): Order
     {
         return DB::transaction(function () use ($order, $actorId, $amountDong, $reference, $note) {
@@ -142,9 +136,6 @@ class CodCollectionService
         });
     }
 
-    /**
-     * COD collected from the customer but not yet remitted to the shop.
-     */
     public function pendingRemittanceTotal(): int
     {
         return (int) Order::query()
@@ -155,9 +146,6 @@ class CodCollectionService
             ->sum(fn (Order $order): int => (int) $order->cod_collected_dong);
     }
 
-    /**
-     * The canonical COD amount for an order, in whole đồng.
-     */
     public function expectedAmount(Order $order): int
     {
         return Money::centsToDong(Money::toCents((string) $order->grand_total));

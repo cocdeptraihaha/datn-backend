@@ -257,8 +257,6 @@ class BackupService
         $cleanupError = null;
 
         try {
-            // createdb fails if the random name already exists, so existing data
-            // is never overwritten. Random suffix makes collision negligible.
             $create = Process::timeout(60)->env($env)->run(array_merge([
                 (string) config('platform.backup.createdb_binary', 'createdb'),
             ], $common, [
@@ -351,7 +349,6 @@ class BackupService
                 }
             }
 
-            // Always remove the database created in this drill; never touch others.
             try {
                 $drop = Process::timeout(60)->env($env)->run(array_merge(
                     [(string) config('platform.backup.dropdb_binary', 'dropdb')],
@@ -424,7 +421,6 @@ class BackupService
                         [$dbName],
                     ));
                 } catch (Throwable) {
-                    // Best-effort cleanup; the database name is unique to this drill.
                 }
             }
         }
@@ -662,7 +658,6 @@ class BackupService
                     $issues[$label] = $count;
                 }
             } catch (Throwable) {
-                // Missing table already captured by schema check.
             }
         }
 

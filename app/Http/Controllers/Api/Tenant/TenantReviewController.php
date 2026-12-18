@@ -46,7 +46,7 @@ class TenantReviewController extends Controller
             'customer_id' => $request->user()->id,
             'rating' => $request->validated('rating'),
             'comment' => $request->validated('comment'),
-            'status' => 'pending', // Requires admin approval
+            'status' => 'pending',
         ]);
 
         $disk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';

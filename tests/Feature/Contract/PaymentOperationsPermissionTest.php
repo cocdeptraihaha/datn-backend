@@ -14,11 +14,6 @@ use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
 
-/**
- * Locks the permission boundary of the payment completion routes: staff keep
- * least privilege, owner-only money decisions stay owner-only, and the platform
- * unmatched queue reuses the existing payment monitoring permission.
- */
 class PaymentOperationsPermissionTest extends TenantApiTestCase
 {
     public function test_new_payment_routes_are_registered_with_their_expected_guard(): void

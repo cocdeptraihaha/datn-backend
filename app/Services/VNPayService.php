@@ -20,15 +20,12 @@ class VNPayService
         $this->returnUrl = config('services.vnpay.return_url', 'http://localhost:3000/checkout/vnpay-return');
     }
 
-    /**
-     * Tạo URL thanh toán VNPAY
-     */
     public function createPaymentUrl(string $orderNumber, float $amount, string $orderInfo, ?string $ipAddr = null, ?string $bankCode = null): string
     {
         $vnp_TxnRef = $orderNumber;
         $vnp_OrderInfo = $orderInfo;
         $vnp_OrderType = 'billpayment';
-        $vnp_Amount = (int) round($amount * 100); // VNPAY nhận số tiền nhân 100
+        $vnp_Amount = (int) round($amount * 100);
         $vnp_Locale = 'vn';
         $vnp_IpAddr = $ipAddr ?? request()->ip() ?? '127.0.0.1';
         $vnp_CreateDate = date('YmdHis');
@@ -74,9 +71,6 @@ class VNPayService
         return $vnp_Url;
     }
 
-    /**
-     * Xác thực chữ ký phản hồi từ VNPAY (Return / IPN)
-     */
     public function verifyResponse(array $inputData): bool
     {
         $vnp_SecureHash = $inputData['vnp_SecureHash'] ?? '';

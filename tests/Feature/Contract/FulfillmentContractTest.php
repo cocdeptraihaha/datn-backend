@@ -29,7 +29,6 @@ class FulfillmentContractTest extends TenantApiTestCase
         $response = $this->getJson($this->adminUrl('admin/fulfillments'))->assertOk();
 
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        // index load `order`, nên item có thêm key `order`.
         $this->assertJsonListKeys($response, [...self::FULFILLMENT_KEYS, 'order']);
         $response->assertJsonPath('meta.total', 1);
     }
@@ -57,7 +56,6 @@ class FulfillmentContractTest extends TenantApiTestCase
             'shipping_provider' => 'GHN',
         ])->assertOk();
 
-        // updateStatus không load `order`, nên payload không có key đó.
         $this->assertJsonKeys($response, self::FULFILLMENT_KEYS);
         $response->assertJsonPath('data.status', 'shipped');
         $response->assertJsonPath('data.tracking_number', 'TRACK-999');

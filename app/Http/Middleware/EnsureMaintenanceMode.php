@@ -19,8 +19,6 @@ class EnsureMaintenanceMode
             return $next($request);
         }
 
-        // Support-access sessions must be able to inspect the shop and the
-        // superadmin area must always stay reachable to turn maintenance off.
         if ($request->attributes->get('support_access_session') !== null) {
             return $next($request);
         }

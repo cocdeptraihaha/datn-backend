@@ -12,13 +12,6 @@ use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
-/**
- * Khoá envelope của `/api/admin/access-context`.
- *
- * Frontend đọc `response.data.data` qua `unwrapData()`; khi controller còn
- * trả payload phẳng, `permissions` rỗng và toàn bộ nav của sidebar bị filter
- * mất (chỉ còn logo/footer).
- */
 class AdminAccessContractTest extends TenantApiTestCase
 {
     use AssertsJsonShape;
@@ -100,7 +93,6 @@ class AdminAccessContractTest extends TenantApiTestCase
 
         $stores = collect($response->json('data.stores'))->keyBy('id');
 
-        // Roles and groups come from each membership, not from the selected store.
         $this->assertSame('owner', $stores[$ownerStore->id]['role']);
         $this->assertNull($stores[$ownerStore->id]['groups']);
         $this->assertSame('staff', $stores[$ordersStore->id]['role']);

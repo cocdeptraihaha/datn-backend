@@ -9,16 +9,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class IdempotencyMiddleware
 {
-    /**
-     * Bump khi hình dạng response của route được idempotency bọc thay đổi.
-     *
-     * Middleware cache nguyên response body trong 24h; nếu không version hoá
-     * key thì sau khi đổi envelope, client gửi lại cùng Idempotency-Key sẽ
-     * nhận body định dạng cũ và frontend vỡ. Version nằm trong key để bản
-     * mới tự bỏ qua toàn bộ entry cũ mà không cần cache:clear khi deploy.
-     *
-     * 1: envelope phẳng cũ. 2: envelope {data, meta}.
-     */
     public const CACHE_VERSION = 2;
 
     /**
@@ -72,9 +62,6 @@ class IdempotencyMiddleware
             /** @var Response $response */
             $response = $next($request);
 
-            // Optional: only cache successful responses (2xx) to avoid caching validation errors
-            // But some systems cache all responses so the same error is returned.
-            // I will cache if status code is < 500 so that 400 Bad Request / 422 Validation errors are also idempotent.
             if ($response->getStatusCode() < 500) {
                 $responseData = [
                     'content' => $response->getContent(),
@@ -82,7 +69,6 @@ class IdempotencyMiddleware
                     'headers' => $response->headers->all(),
                 ];
 
-                // TTL 24 hours (86400 seconds)
                 Cache::put($cacheKey, $responseData, 86400);
             }
 

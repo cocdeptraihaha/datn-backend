@@ -52,8 +52,6 @@ class TenantAdminOrderController extends Controller
             $query->where('fulfillment_status', $request->input('fulfillment_status'));
         }
 
-        // Status counts are store-wide totals, not filtered by the query above.
-        // They must not be folded into the order collection.
         $statusCounts = [
             'all' => Order::count(),
             'open' => Order::where('status', 'open')->count(),
@@ -118,8 +116,6 @@ class TenantAdminOrderController extends Controller
                     }
                 }
 
-                // Validate every axis against the same pre-state, then check the
-                // combined result is legal (blocks cancelled+fulfilled in one PUT).
                 $this->lifecycle->assertTransitionSet($order, $validated);
 
                 $previousStatus = $order->status;
@@ -130,8 +126,6 @@ class TenantAdminOrderController extends Controller
                 // Stock effects follow the transition, using the same inventory
                 // truth as checkout, and only for the branch that just happened.
                 if (($validated['status'] ?? null) === 'cancelled' && $previousStatus !== 'cancelled') {
-                    // Only orders that never had reservations may use the legacy
-                    // restore; a dispatched order already consumed physical stock.
                     if (! $this->inventory->hasReservationHistory($order)) {
                         $this->inventory->restoreLegacyStock($order);
                     } else {
@@ -175,9 +169,6 @@ class TenantAdminOrderController extends Controller
         ), $id, 'Đã ghi nhận khách trả tiền cho đơn COD.');
     }
 
-    /**
-     * COD: the shop received the courier's remittance. This is what marks paid.
-     */
     public function recordCodRemittance(RecordCodCollectionRequest $request, int $id): JsonResponse
     {
         return $this->codResponse(fn (Order $order): Order => $this->cod->recordMerchantRemitted(

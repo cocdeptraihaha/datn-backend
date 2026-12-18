@@ -9,13 +9,6 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
 
-/**
- * Quote staleness and submission identity.
- *
- * The regression these lock in: a stale quote must hand back a replacement
- * token that actually works. If the replacement were written inside the same
- * transaction that then aborts, the customer would be stuck in a loop.
- */
 class CheckoutQuoteStaleTest extends TenantApiTestCase
 {
     public function test_repriced_quote_returns_409_with_a_token_that_can_then_confirm(): void
@@ -31,7 +24,6 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
 
         $this->assertSame(350, $quote['grand_total_dong']);
 
-        // Price changes after the customer saw the quote.
         $variant->update(['price' => '200.00']);
 
         $stale = $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge($payload, [
@@ -47,7 +39,6 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
         $this->assertSame(0, Order::count(), 'A stale attempt must not create an order.');
         $this->assertSame(10, $variant->fresh()->stock_quantity, 'A stale attempt must not move stock.');
 
-        // Confirming the replacement with a new key succeeds at the new price.
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge($payload, [
             'quote_token' => $freshToken,
         ]), ['Idempotency-Key' => 'stale-confirm-'.uniqid()])
@@ -103,9 +94,6 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
         $this->postJson($this->tenantUrl($domain, 'checkout'), $this->checkoutPayload($sessionId), $key)
             ->assertCreated();
 
-        // Re-arm the same cart session (the successful order cleared it) and try
-        // to spend the same key for a different buyer. This must be refused, not
-        // turned into a second order.
         $rebuilt = $this->makeVariant('100.00', 10);
         $this->makeCartInSession($rebuilt, 1, $sessionId);
 
@@ -122,9 +110,6 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
 
     public function test_distinct_sessions_sharing_a_key_still_get_their_own_orders(): void
     {
-        // Preserves the documented guest behaviour: the submission scope is
-        // tenant + actor + cart session + key, so two different shoppers who
-        // happen to use the same key never collide.
         [, , $domain] = $this->actingAsTenantRole('owner');
         $key = ['Idempotency-Key' => 'shared-guest-'.uniqid()];
 
@@ -167,7 +152,6 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
 
         $this->assertSame(0, Order::count());
 
-        // Explicit re-confirmation uses a FRESH key and succeeds at the new price.
         $freshKey = ['Idempotency-Key' => 'reprice-new-'.uniqid()];
         $confirmed = $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge($payload, [
             'quote_token' => (string) $stale->json('data.token'),
@@ -175,7 +159,6 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
             ->assertCreated()
             ->assertJsonPath('data.grand_total', '150.00');
 
-        // Replaying the fresh key returns the exact same order.
         $replay = $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge($payload, [
             'quote_token' => (string) $stale->json('data.token'),
         ]), $freshKey)->assertCreated();
