@@ -1,0 +1,347 @@
+name: Payment IPN tunnel
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'IPN sandbox tunnel operation'
+        type: choice
+        options:
+          - status
+          - install
+          - stop
+        default: status
+        required: true
+      ipn_listen_port:
+        description: 'Approved loopback IPN listener port (default 18081)'
+        type: string
+        default: '18081'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: Payment IPN tunnel (${{ inputs.operation }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+      IPN_OPERATION: ${{ inputs.operation }}
+      IPN_LISTEN_PORT: ${{ inputs.ipn_listen_port || vars.IPN_LISTEN_PORT || '18081' }}
+      DEPLOY_SHA: ${{ github.sha }}
+      EXPECTED_REPO: ${{ github.repository }}
+      WORKFLOW_REF_NAME: ${{ github.ref_name }}
+      WORKFLOW_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -eu
+          missing=""
+          [ -n "${VPS_HOST:-}" ] || missing="$missing VPS_HOST"
+          [ -n "${VPS_USER:-}" ] || missing="$missing VPS_USER"
+          if [ -z "${VPS_SSH_KEY:-}" ] && [ -z "${VPS_PASSWORD:-}" ]; then
+            missing="$missing VPS_SSH_KEY-or-VPS_PASSWORD"
+          fi
+          if [ -n "$missing" ]; then
+            echo "Missing required repository secrets:$missing" >&2
+            echo "Add them in GitHub Settings > Secrets and variables > Actions > New repository secret." >&2
+            exit 1
+          fi
+          echo "Required deployment secrets are present."
+
+      - name: Validate operation and tunnel variables
+        run: |
+          set -eu
+          operation="${IPN_OPERATION:-}"
+          case "$operation" in
+            status|install|stop) ;;
+            *) echo "Unsupported IPN tunnel operation." >&2; exit 1 ;;
+          esac
+          if [ "${WORKFLOW_EVENT_NAME:-}" != "workflow_dispatch" ]; then
+            echo "IPN tunnel operations only accept manual workflow_dispatch runs." >&2
+            exit 1
+          fi
+          if [ "${WORKFLOW_REF_NAME:-}" != "main" ]; then
+            echo "IPN tunnel operations are only allowed from branch main." >&2
+            exit 1
+          fi
+          case "${VPS_DEPLOY_PATH:-}" in
+            /?*) ;;
+            *) echo "VPS_DEPLOY_PATH must be an absolute path" >&2; exit 1 ;;
+          esac
+          case "${VPS_DEPLOY_PATH:-}" in
+            *[!A-Za-z0-9._/-]*) echo "VPS_DEPLOY_PATH contains unsupported characters" >&2; exit 1 ;;
+          esac
+          case "${DEPLOY_SHA:-}" in
+            ''|*[!A-Za-z0-9]*) echo "DEPLOY_SHA is missing or unsupported" >&2; exit 1 ;;
+          esac
+          case "${EXPECTED_REPO:-}" in
+            ''|*[!A-Za-z0-9._/-]*) echo "EXPECTED_REPO is missing or unsupported" >&2; exit 1 ;;
+          esac
+          case "${IPN_LISTEN_PORT:-}" in
+            ''|0*|*[!0-9]*) echo "IPN_LISTEN_PORT must be a numeric port between 1024 and 65535" >&2; exit 1 ;;
+          esac
+          if [ "${#IPN_LISTEN_PORT}" -lt 4 ] || [ "${#IPN_LISTEN_PORT}" -gt 5 ]; then
+            echo "IPN_LISTEN_PORT must be a numeric port between 1024 and 65535" >&2
+            exit 1
+          fi
+          if [ "$IPN_LISTEN_PORT" -lt 1024 ] || [ "$IPN_LISTEN_PORT" -gt 65535 ]; then
+            echo "IPN_LISTEN_PORT must be a numeric port between 1024 and 65535" >&2
+            exit 1
+          fi
+          echo "IPN tunnel operation, branch, and variables are valid."
+
+      - name: SSH status or stop
+        if: inputs.operation != 'install'
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: VPS_DEPLOY_PATH,IPN_OPERATION,IPN_LISTEN_PORT,DEPLOY_SHA,EXPECTED_REPO
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+
+            deploy_path="${VPS_DEPLOY_PATH:-}"
+            operation="${IPN_OPERATION:-}"
+            target="${DEPLOY_SHA:-}"
+            expected_repo="${EXPECTED_REPO:-}"
+            listen_port="${IPN_LISTEN_PORT:-}"
+
+            case "$deploy_path" in
+              /?*) ;;
+              *) echo "deploy path must be absolute" >&2; exit 1 ;;
+            esac
+            case "$deploy_path" in
+              *[!A-Za-z0-9._/-]*) echo "deploy path contains unsupported characters" >&2; exit 1 ;;
+            esac
+            case "$operation" in
+              status|install|stop) ;;
+              *) echo "unsupported IPN tunnel operation" >&2; exit 1 ;;
+            esac
+            case "$target" in
+              ''|*[!A-Za-z0-9]*) echo "target commit is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$expected_repo" in
+              ''|*[!A-Za-z0-9._/-]*) echo "expected repository is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$listen_port" in
+              ''|0*|*[!0-9]*) echo "listen port is missing or unsupported" >&2; exit 1 ;;
+            esac
+            if [ "${#listen_port}" -lt 4 ] || [ "${#listen_port}" -gt 5 ]; then
+              echo "listen port is out of range" >&2
+              exit 1
+            fi
+            if [ "$listen_port" -lt 1024 ] || [ "$listen_port" -gt 65535 ]; then
+              echo "listen port is out of range" >&2
+              exit 1
+            fi
+
+            cd "$deploy_path"
+
+            if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+              echo "deploy path is not a git work tree" >&2
+              exit 1
+            fi
+
+            prefix="$(git rev-parse --show-prefix)"
+            if [ -n "$prefix" ]; then
+              echo "deploy path is not the repository root" >&2
+              exit 1
+            fi
+
+            branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)"
+            if [ "$branch" != "main" ]; then
+              echo "checkout is not on branch main" >&2
+              exit 1
+            fi
+
+            origin_url="$(git config --get remote.origin.url 2>/dev/null || true)"
+            case "$origin_url" in
+              "git@github.com:${expected_repo}.git"|"https://github.com/${expected_repo}.git"|"https://github.com/${expected_repo}"|"ssh://git@github.com/${expected_repo}.git") ;;
+              *) echo "origin remote does not match the expected repository" >&2; exit 1 ;;
+            esac
+
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "tracked files have uncommitted changes; refusing IPN tunnel operation" >&2
+              exit 1
+            fi
+
+            if [ -n "$(git status --porcelain -- scripts/ipn-tunnel)" ]; then
+              echo "IPN tunnel script directory is dirty or untracked" >&2
+              exit 1
+            fi
+
+            current="$(git rev-parse HEAD)"
+            if [ "$current" != "$target" ]; then
+              echo "deployed commit does not match the workflow commit; deploy main first" >&2
+              exit 1
+            fi
+
+            script_rel="scripts/ipn-tunnel/run.sh"
+            script_path="$deploy_path/$script_rel"
+            if [ ! -f "$script_path" ] || [ -L "$script_path" ]; then
+              echo "trusted IPN tunnel script is missing or not a regular file" >&2
+              exit 1
+            fi
+
+            root_real="$(pwd -P)"
+            script_real="$(readlink -f -- "$script_path" 2>/dev/null || true)"
+            if [ "$script_real" != "$root_real/$script_rel" ]; then
+              echo "IPN tunnel script path is not trusted" >&2
+              exit 1
+            fi
+
+            if ! git ls-files --error-unmatch -- "$script_rel" >/dev/null 2>&1; then
+              echo "IPN tunnel script is not tracked by the deployed commit" >&2
+              exit 1
+            fi
+            if ! git diff --quiet HEAD -- scripts/ipn-tunnel; then
+              echo "IPN tunnel scripts differ from the deployed commit" >&2
+              exit 1
+            fi
+
+            export IPN_EXPECTED_SHA="$target"
+            export IPN_OPERATION="$operation"
+            export IPN_LISTEN_PORT="$listen_port"
+            bash "$script_path" "$operation"
+
+      - name: SSH install
+        if: inputs.operation == 'install'
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
+        env:
+          IPN_TUNNEL_TOKEN: ${{ secrets.IPN_TUNNEL_TOKEN }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: VPS_DEPLOY_PATH,IPN_OPERATION,IPN_LISTEN_PORT,DEPLOY_SHA,EXPECTED_REPO,IPN_TUNNEL_TOKEN
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+
+            deploy_path="${VPS_DEPLOY_PATH:-}"
+            operation="${IPN_OPERATION:-}"
+            target="${DEPLOY_SHA:-}"
+            expected_repo="${EXPECTED_REPO:-}"
+            listen_port="${IPN_LISTEN_PORT:-}"
+
+            case "$deploy_path" in
+              /?*) ;;
+              *) echo "deploy path must be absolute" >&2; exit 1 ;;
+            esac
+            case "$deploy_path" in
+              *[!A-Za-z0-9._/-]*) echo "deploy path contains unsupported characters" >&2; exit 1 ;;
+            esac
+            case "$operation" in
+              status|install|stop) ;;
+              *) echo "unsupported IPN tunnel operation" >&2; exit 1 ;;
+            esac
+            case "$target" in
+              ''|*[!A-Za-z0-9]*) echo "target commit is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$expected_repo" in
+              ''|*[!A-Za-z0-9._/-]*) echo "expected repository is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$listen_port" in
+              ''|0*|*[!0-9]*) echo "listen port is missing or unsupported" >&2; exit 1 ;;
+            esac
+            if [ "${#listen_port}" -lt 4 ] || [ "${#listen_port}" -gt 5 ]; then
+              echo "listen port is out of range" >&2
+              exit 1
+            fi
+            if [ "$listen_port" -lt 1024 ] || [ "$listen_port" -gt 65535 ]; then
+              echo "listen port is out of range" >&2
+              exit 1
+            fi
+
+            cd "$deploy_path"
+
+            if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+              echo "deploy path is not a git work tree" >&2
+              exit 1
+            fi
+
+            prefix="$(git rev-parse --show-prefix)"
+            if [ -n "$prefix" ]; then
+              echo "deploy path is not the repository root" >&2
+              exit 1
+            fi
+
+            branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)"
+            if [ "$branch" != "main" ]; then
+              echo "checkout is not on branch main" >&2
+              exit 1
+            fi
+
+            origin_url="$(git config --get remote.origin.url 2>/dev/null || true)"
+            case "$origin_url" in
+              "git@github.com:${expected_repo}.git"|"https://github.com/${expected_repo}.git"|"https://github.com/${expected_repo}"|"ssh://git@github.com/${expected_repo}.git") ;;
+              *) echo "origin remote does not match the expected repository" >&2; exit 1 ;;
+            esac
+
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "tracked files have uncommitted changes; refusing IPN tunnel operation" >&2
+              exit 1
+            fi
+
+            if [ -n "$(git status --porcelain -- scripts/ipn-tunnel)" ]; then
+              echo "IPN tunnel script directory is dirty or untracked" >&2
+              exit 1
+            fi
+
+            current="$(git rev-parse HEAD)"
+            if [ "$current" != "$target" ]; then
+              echo "deployed commit does not match the workflow commit; deploy main first" >&2
+              exit 1
+            fi
+
+            script_rel="scripts/ipn-tunnel/run.sh"
+            script_path="$deploy_path/$script_rel"
+            if [ ! -f "$script_path" ] || [ -L "$script_path" ]; then
+              echo "trusted IPN tunnel script is missing or not a regular file" >&2
+              exit 1
+            fi
+
+            root_real="$(pwd -P)"
+            script_real="$(readlink -f -- "$script_path" 2>/dev/null || true)"
+            if [ "$script_real" != "$root_real/$script_rel" ]; then
+              echo "IPN tunnel script path is not trusted" >&2
+              exit 1
+            fi
+
+            if ! git ls-files --error-unmatch -- "$script_rel" >/dev/null 2>&1; then
+              echo "IPN tunnel script is not tracked by the deployed commit" >&2
+              exit 1
+            fi
+            if ! git diff --quiet HEAD -- scripts/ipn-tunnel; then
+              echo "IPN tunnel scripts differ from the deployed commit" >&2
+              exit 1
+            fi
+
+            export IPN_EXPECTED_SHA="$target"
+            export IPN_OPERATION="$operation"
+            export IPN_LISTEN_PORT="$listen_port"
+            bash "$script_path" "$operation"
