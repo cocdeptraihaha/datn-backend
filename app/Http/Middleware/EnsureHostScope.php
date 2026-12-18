@@ -10,17 +10,19 @@ class EnsureHostScope
 {
     public function handle(Request $request, Closure $next, string $scope): Response
     {
-        $root = (string) config('tenancy.root_domain', 'localhost');
-        $platform = (string) config('tenancy.platform_domain', 'platform.localhost');
+        $root = strtolower((string) config('tenancy.root_domain', 'localhost'));
+        $platform = strtolower((string) config('tenancy.platform_domain', 'platform.localhost'));
+        $api = strtolower(trim((string) config('tenancy.api_domain', '')));
+        $apiHosts = $api !== '' ? [$api] : [];
 
         $allowed = match ($scope) {
-            'admin' => [$root, '127.0.0.1'],
-            'platform' => [$platform],
-            'auth' => [$root, '127.0.0.1', $platform],
+            'admin' => array_values(array_unique([$root, '127.0.0.1', ...$apiHosts])),
+            'platform' => array_values(array_unique([$platform, ...$apiHosts])),
+            'auth' => array_values(array_unique([$root, '127.0.0.1', $platform, ...$apiHosts])),
             default => [],
         };
 
-        abort_unless(in_array($request->getHost(), $allowed, true), 404);
+        abort_unless(in_array(strtolower($request->getHost()), $allowed, true), 404);
 
         return $next($request);
     }

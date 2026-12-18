@@ -27,6 +27,13 @@ return [
     'platform_domain' => env('TENANCY_PLATFORM_DOMAIN', 'platform.localhost'),
 
     /**
+     * Optional dedicated API host (e.g. api.example.com). When set, the API
+     * middleware accepts it for admin, auth and platform routes; the browser
+     * can call a single HTTPS origin while the frontend lives elsewhere.
+     */
+    'api_domain' => env('TENANCY_API_DOMAIN'),
+
+    /**
      * The list of domains hosting your central app.
      *
      * Only relevant if you're using the domain or subdomain identification middleware.
@@ -34,6 +41,7 @@ return [
     'central_domains' => array_values(array_unique(array_filter([
         env('TENANCY_ROOT_DOMAIN', 'localhost'),
         env('TENANCY_PLATFORM_DOMAIN', 'platform.localhost'),
+        env('TENANCY_API_DOMAIN'),
         '127.0.0.1',
     ]))),
 

@@ -163,6 +163,91 @@ class HostSeparationTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_api_host_serves_merchant_admin_and_auth_apis(): void
+    {
+        $this->configureApiDomainHosts();
+        [$tenant, $user] = $this->tenantWithMember('owner', 'store-a.tenantify.id.vn');
+        Sanctum::actingAs($user);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
+
+        $this->getJson('https://api.tenantify.id.vn/api/admin/access-context')
+            ->assertOk()
+            ->assertJsonPath('data.tenant', $tenant->id);
+
+        $this->postJson('https://api.tenantify.id.vn/api/auth/logout')->assertOk();
+        $this->postJson('https://api.tenantify.id.vn/api/auth/login', [])->assertUnprocessable();
+    }
+
+    public function test_api_host_accepts_platform_scope_without_skipping_authentication(): void
+    {
+        $this->configureApiDomainHosts();
+
+        $this->getJson('https://api.tenantify.id.vn/api/superadmin/access-context')
+            ->assertUnauthorized();
+    }
+
+    public function test_api_host_denies_merchants_and_allows_superadmins_on_superadmin_api(): void
+    {
+        $this->configureApiDomainHosts();
+        [$tenant, $merchant] = $this->tenantWithMember('owner', 'store-a.tenantify.id.vn');
+        Sanctum::actingAs($merchant);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
+
+        $this->getJson('https://api.tenantify.id.vn/api/superadmin/access-context')
+            ->assertForbidden();
+
+        $superadmin = User::factory()->create(['is_super_admin' => true]);
+        Sanctum::actingAs($superadmin);
+
+        $this->getJson('https://api.tenantify.id.vn/api/superadmin/access-context')
+            ->assertOk()
+            ->assertJsonPath('data.role', 'super_admin')
+            ->assertJsonPath('data.is_super_admin', true);
+    }
+
+    public function test_api_host_rejects_tenant_and_unknown_hosts_for_admin_api(): void
+    {
+        $this->configureApiDomainHosts();
+        [$tenant, $user] = $this->tenantWithMember('owner', 'store-a.tenantify.id.vn');
+        Sanctum::actingAs($user);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
+
+        $this->getJson('https://store-a.tenantify.id.vn/api/admin/access-context')
+            ->assertNotFound();
+
+        $this->getJson('https://evil.example.com/api/admin/access-context')
+            ->assertNotFound();
+    }
+
+    public function test_storefront_api_resolves_tenant_from_requested_host_on_api_host(): void
+    {
+        $this->configureApiDomainHosts();
+        [, , $domain] = $this->tenantWithMember('owner', 'shop-a.tenantify.id.vn');
+
+        $this->getJson('https://api.tenantify.id.vn/api/tenant-info')
+            ->assertNotFound();
+
+        $this->withHeader('X-Tenant-Host', $domain)
+            ->getJson('https://api.tenantify.id.vn/api/tenant-info')
+            ->assertOk()
+            ->assertJsonPath('data.domain', $domain);
+    }
+
+    private function configureApiDomainHosts(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.platform_domain' => 'platform.tenantify.id.vn',
+            'tenancy.api_domain' => 'api.tenantify.id.vn',
+            'tenancy.central_domains' => [
+                'tenantify.id.vn',
+                'platform.tenantify.id.vn',
+                'api.tenantify.id.vn',
+                '127.0.0.1',
+            ],
+        ]);
+    }
+
     private function tenantWithMember(string $role, string $domain = 'host-scope.localhost'): array
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));

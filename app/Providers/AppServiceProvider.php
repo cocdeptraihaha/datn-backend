@@ -25,6 +25,7 @@ use App\Services\Platform\SystemProbe;
 use App\Services\Platform\SystemSslProbe;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\DevCommands;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -56,6 +57,15 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+
+        $trustedProxies = array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) config('app.trusted_proxies', '')),
+        )));
+
+        if ($trustedProxies !== []) {
+            TrustProxies::at($trustedProxies);
+        }
 
         Gate::policy(Tenant::class, TenantPolicy::class);
         Gate::policy(User::class, UserPolicy::class);

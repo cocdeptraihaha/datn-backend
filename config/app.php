@@ -19,6 +19,10 @@ return [
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
     'frontend_port' => env('FRONTEND_PORT', '3000'),
 
+    // Comma-separated proxy IPs/CIDRs trusted for X-Forwarded-* headers, such as
+    // the loopback cloudflared connector on the VPS. Empty keeps Laravel defaults.
+    'trusted_proxies' => env('TRUSTED_PROXIES', ''),
+
     // Log customer login OTP codes so E2E tests can read them. Never enable in production.
     'customer_otp_log' => env('CUSTOMER_OTP_LOG', false),
 
