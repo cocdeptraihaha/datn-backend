@@ -185,6 +185,22 @@ jobs:
               echo "queue_service: inactive-or-unavailable"
             fi
 
+            if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet datn-queue-embeddings; then
+              echo "embedding_queue_service: active"
+            else
+              echo "embedding_queue_service: inactive-or-unavailable"
+            fi
+
+            if command -v pgrep >/dev/null 2>&1; then
+              queue_procs="$(pgrep -fc 'artisan queue:work' 2>/dev/null || echo 0)"
+              case "$queue_procs" in
+                ''|*[!0-9]*) queue_procs=0 ;;
+              esac
+              echo "queue_worker_processes: ${queue_procs}"
+            else
+              echo "queue_worker_processes: unknown"
+            fi
+
             if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet cron; then
               echo "cron_service: active"
             else
@@ -233,6 +249,215 @@ jobs:
               echo "root_or_passwordless_sudo: yes"
             else
               echo "root_or_passwordless_sudo: no"
+            fi
+
+            laravel_php() {
+              if [ "$(id -u 2>/dev/null || echo 1)" -eq 0 ] && command -v runuser >/dev/null 2>&1; then
+                runuser -u www-data -- php
+              else
+                php
+              fi
+            }
+
+            php_out=""
+            if [ -n "$deploy_path" ] && [ -d "$deploy_path" ] && [ -f "$deploy_path/vendor/autoload.php" ]; then
+              php_out="$(cd "$deploy_path" && laravel_php 2>/dev/null <<'PHP'
+            <?php
+            declare(strict_types=1);
+            
+            use Illuminate\Support\Facades\DB;
+            use Illuminate\Support\Facades\Http;
+            
+            function preflightToken(mixed $value, string $fallback = "unknown"): string
+            {
+                $text = is_scalar($value) ? trim((string) $value) : "";
+                if ($text === "" || preg_match("/^[A-Za-z0-9_.:-]{1,128}$/", $text) !== 1) {
+                    return $fallback;
+                }
+            
+                return $text;
+            }
+            
+            function preflightBool(mixed $value): string
+            {
+                return filter_var($value, FILTER_VALIDATE_BOOLEAN) ? "true" : "false";
+            }
+            
+            function preflightYesNo(bool $value): string
+            {
+                return $value ? "yes" : "no";
+            }
+            
+            try {
+                $root = getcwd();
+                require $root . "/vendor/autoload.php";
+                $app = require $root . "/bootstrap/app.php";
+                $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+            } catch (Throwable $e) {
+                echo "laravel_runtime: fail\n";
+                exit(0);
+            }
+            
+            $config = $app->make("config");
+            echo "laravel_runtime: ok\n";
+            echo "queue_connection: " . preflightToken($config->get("queue.default"), "unknown") . "\n";
+            echo "cache_store: " . preflightToken($config->get("cache.default"), "unknown") . "\n";
+            echo "semantic_config: " . ($config->get("semantic-search") !== null ? "present" : "missing") . "\n";
+            $searchEnabled = $config->get("semantic-search.enabled", env("SEMANTIC_SEARCH_ENABLED", false));
+            $indexingEnabled = $config->get("semantic-search.indexing_enabled", $searchEnabled);
+            echo "semantic_search_enabled: " . preflightBool($searchEnabled) . "\n";
+            echo "semantic_indexing_enabled: " . preflightBool($indexingEnabled) . "\n";
+            
+            try {
+                $conn = DB::connection();
+                $extension = $conn->selectOne(
+                    "SELECT e.extversion AS installed_version, ae.default_version AS available_version, n.nspname AS namespace
+                     FROM pg_available_extensions ae
+                     LEFT JOIN pg_extension e ON e.extname = ae.name
+                     LEFT JOIN pg_namespace n ON n.oid = e.extnamespace
+                     WHERE ae.name = 'vector'"
+                );
+                if ($extension === null) {
+                    echo "vector_installed_version: unavailable\n";
+                    echo "vector_available_version: unavailable\n";
+                    echo "vector_namespace: unavailable\n";
+                } else {
+                    echo "vector_installed_version: " . preflightToken($extension->installed_version, "not-installed") . "\n";
+                    echo "vector_available_version: " . preflightToken($extension->available_version, "unknown") . "\n";
+                    echo "vector_namespace: " . preflightToken($extension->namespace, "none") . "\n";
+                }
+            
+                $role = $conn->selectOne(
+                    "SELECT r.rolsuper AS is_superuser,
+                            has_database_privilege(current_user, current_database(), 'CONNECT') AS can_connect,
+                            has_database_privilege(current_user, current_database(), 'CREATE') AS can_create_db,
+                            has_schema_privilege(current_user, 'public', 'USAGE') AS public_usage,
+                            has_schema_privilege(current_user, 'public', 'CREATE') AS public_create
+                     FROM pg_roles r WHERE r.rolname = current_user"
+                );
+                echo "db_role_superuser: " . preflightYesNo((bool) ($role?->is_superuser)) . "\n";
+                echo "db_role_connect: " . preflightYesNo((bool) ($role?->can_connect)) . "\n";
+                echo "db_role_create: " . preflightYesNo((bool) ($role?->can_create_db)) . "\n";
+                echo "db_role_public_usage: " . preflightYesNo((bool) ($role?->public_usage)) . "\n";
+                echo "db_role_public_create: " . preflightYesNo((bool) ($role?->public_create)) . "\n";
+            
+                try {
+                    $cast = $conn->selectOne(
+                        "SELECT has_type_privilege(current_user, 'public.vector', 'USAGE') AS type_usage,
+                                (NULL::public.vector) IS NULL AS cast_ok"
+                    );
+                    echo "db_role_vector_usage: " . preflightYesNo((bool) $cast->type_usage) . "\n";
+                    echo "db_vector_cast: " . ((bool) $cast->cast_ok ? "ok" : "fail") . "\n";
+                } catch (Throwable $e) {
+                    echo "db_role_vector_usage: unknown\n";
+                    echo "db_vector_cast: fail\n";
+                }
+            
+                if ($config->get("database.connections.tenant") !== null) {
+                    try {
+                        $tenant = DB::connection("tenant")->selectOne(
+                            "SELECT has_schema_privilege(current_user, 'public', 'USAGE') AS public_usage,
+                                    has_type_privilege(current_user, 'public.vector', 'USAGE') AS type_usage,
+                                    (NULL::public.vector) IS NULL AS cast_ok"
+                        );
+                        echo "tenant_public_usage: " . preflightYesNo((bool) $tenant->public_usage) . "\n";
+                        echo "tenant_vector_usage: " . preflightYesNo((bool) $tenant->type_usage) . "\n";
+                        echo "tenant_vector_cast: " . ((bool) $tenant->cast_ok ? "ok" : "fail") . "\n";
+                    } catch (Throwable $e) {
+                        echo "tenant_public_usage: unknown\n";
+                        echo "tenant_vector_usage: unknown\n";
+                        echo "tenant_vector_cast: fail\n";
+                    }
+                } else {
+                    echo "tenant_public_usage: unknown\n";
+                    echo "tenant_vector_usage: unknown\n";
+                    echo "tenant_vector_cast: unknown\n";
+                }
+            } catch (Throwable $e) {
+                echo "db_preflight: fail\n";
+            }
+            
+            $apiUrl = rtrim((string) $config->get("semantic-search.url", env("EMBEDDING_API_URL", "http://127.0.0.1:8100")), "/");
+            $expectedModel = preflightToken($config->get("semantic-search.model", env("EMBEDDING_MODEL", "embeddinggemma-300m-q4")), "unknown");
+            $expectedDims = (int) $config->get("semantic-search.dimensions", env("EMBEDDING_DIMENSIONS", 768));
+            $client = Http::connectTimeout(2)->timeout(10)->acceptJson();
+            
+            $reportEmbedding = static function (string $label, callable $request) use ($expectedModel, $expectedDims): void {
+                try {
+                    $response = $request();
+                    $payload = $response->json();
+                    $model = preflightToken(is_array($payload) ? ($payload["model"] ?? null) : null, "unknown");
+                    $dims = is_array($payload) && is_numeric($payload["dimensions"] ?? null) ? (int) $payload["dimensions"] : 0;
+                    $httpStatus = $response->status();
+                    $valid = $response->successful() && $model === $expectedModel && $dims === $expectedDims && $dims > 0;
+                    if ($valid && $label === "health") {
+                        $valid = is_array($payload) && ($payload["status"] ?? null) === "ok";
+                    }
+                    if ($valid && $label !== "health") {
+                        $embedding = is_array($payload) ? ($payload["embedding"] ?? null) : null;
+                        $valid = is_array($embedding) && count($embedding) === $expectedDims;
+                        if ($valid) {
+                            foreach ($embedding as $value) {
+                                if (!is_numeric($value) || !is_finite((float) $value)) {
+                                    $valid = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    echo "embedding_{$label}_status: " . ($valid ? "ok" : ($response->successful() ? "invalid" : "http-" . $httpStatus)) . "\n";
+                    echo "embedding_{$label}_model: " . $model . "\n";
+                    echo "embedding_{$label}_dimensions: " . ($dims > 0 ? (string) $dims : "unknown") . "\n";
+                } catch (Throwable $e) {
+                    echo "embedding_{$label}_status: error\n";
+                    echo "embedding_{$label}_model: unknown\n";
+                    echo "embedding_{$label}_dimensions: unknown\n";
+                }
+            };
+            
+            $reportEmbedding("health", static fn () => $client->get($apiUrl . "/health"));
+            $reportEmbedding("product", static fn () => $client->post($apiUrl . "/embed/product", [
+                "title" => "Synthetic QA product",
+                "text" => "Synthetic readiness product without customer data",
+            ]));
+            $reportEmbedding("query", static fn () => $client->post($apiUrl . "/embed/query", [
+                "text" => "Synthetic QA query",
+            ]));
+            PHP
+              )"
+            fi
+
+            if [ -n "$php_out" ]; then
+              printf '%s\n' "$php_out"
+            else
+              echo "laravel_runtime: fail"
+              echo "queue_connection: unknown"
+              echo "cache_store: unknown"
+              echo "semantic_config: unknown"
+              echo "semantic_search_enabled: unknown"
+              echo "semantic_indexing_enabled: unknown"
+              echo "vector_installed_version: unknown"
+              echo "vector_available_version: unknown"
+              echo "vector_namespace: unknown"
+              echo "db_role_superuser: unknown"
+              echo "db_role_connect: unknown"
+              echo "db_role_create: unknown"
+              echo "db_role_public_usage: unknown"
+              echo "db_role_public_create: unknown"
+              echo "db_role_vector_usage: unknown"
+              echo "db_vector_cast: unknown"
+              echo "tenant_public_usage: unknown"
+              echo "tenant_vector_usage: unknown"
+              echo "tenant_vector_cast: unknown"
+              echo "embedding_health_status: unknown"
+              echo "embedding_health_model: unknown"
+              echo "embedding_health_dimensions: unknown"
+              echo "embedding_product_status: unknown"
+              echo "embedding_product_model: unknown"
+              echo "embedding_product_dimensions: unknown"
+              echo "embedding_query_status: unknown"
+              echo "embedding_query_model: unknown"
+              echo "embedding_query_dimensions: unknown"
             fi
 
             echo "readiness check finished (no changes applied)"
