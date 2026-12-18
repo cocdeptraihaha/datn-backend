@@ -699,7 +699,7 @@ class SitePageService
 
         switch ($type) {
             case 'ProductGallery':
-                $this->assertPropEnum($props, 'layout', ['main', 'grid', 'featured'], $type);
+                $this->assertPropEnum($props, 'layout', ['main', 'grid', 'featured', 'carousel', 'stacked'], $type);
                 $this->assertPropEnum($props, 'ratio', ['square', 'portrait', 'landscape'], $type);
                 $this->assertPropBool($props, 'showThumbnails', $type);
 
@@ -761,8 +761,8 @@ class SitePageService
 
             case 'ProductRelated':
                 $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropEnum($props, 'source', ['category', 'latest'], $type);
-                $this->assertPropInt($props, 'limit', 1, 12, $type);
+                $this->assertPropEnum($props, 'source', ['category', 'latest', 'related', 'same_category'], $type);
+                $this->assertPropInt($props, 'limit', 1, 24, $type);
 
                 return;
 

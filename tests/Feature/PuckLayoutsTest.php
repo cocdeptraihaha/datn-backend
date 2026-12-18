@@ -146,9 +146,9 @@ class PuckLayoutsTest extends TenantApiTestCase
         $invalid = [
             ['ProductSpecs', ['mode' => 'carousel'], 'ProductSpecs'],
             ['ProductSpecs', ['rows' => 'not-a-list'], 'ProductSpecs'],
-            ['ProductRelated', ['source' => 'related'], 'ProductRelated'],
-            ['ProductRelated', ['limit' => 13], 'ProductRelated'],
-            ['ProductGallery', ['layout' => 'carousel'], 'ProductGallery'],
+            ['ProductRelated', ['source' => 'unknown'], 'ProductRelated'],
+            ['ProductRelated', ['limit' => 25], 'ProductRelated'],
+            ['ProductGallery', ['layout' => 'masonry'], 'ProductGallery'],
             ['ProductGallery', ['showThumbnails' => 'yes'], 'ProductGallery'],
             ['FaqCategories', ['categories' => 'not-a-list'], 'FaqCategories'],
             ['FaqCategories', ['categories' => [['items' => [['question' => 123]]]]], 'FaqCategories'],
@@ -274,6 +274,42 @@ class PuckLayoutsTest extends TenantApiTestCase
         $this->postJson($base.'/versions/999/restore', ['expected_version' => 5])->assertNotFound();
         $this->postJson($base.'/publish', ['expected_version' => 5])->assertOk()->assertJsonPath('data.published_version', 5);
         $this->getJson($base.'/versions')->assertOk()->assertJsonPath('data.0.version', 5);
+
+        $productBlocks = [
+            ['type' => 'ProductGallery', 'props' => ['id' => 'g1', 'title' => '', 'layout' => 'carousel', 'aspectRatio' => 'square', 'showThumbnails' => true, 'showZoom' => false]],
+            ['type' => 'ProductGallery', 'props' => ['id' => 'g2', 'layout' => 'grid', 'aspectRatio' => 'portrait', 'showThumbnails' => false, 'showZoom' => true]],
+            ['type' => 'ProductGallery', 'props' => ['id' => 'g3', 'layout' => 'stacked']],
+            ['type' => 'ProductRelated', 'props' => ['id' => 'r1', 'title' => 'Sản phẩm liên quan', 'source' => 'same_category', 'limit' => 8, 'columns' => 4, 'showPrice' => true]],
+            ['type' => 'ProductRelated', 'props' => ['id' => 'r2', 'source' => 'related', 'limit' => 24]],
+            ['type' => 'ProductRelated', 'props' => ['id' => 'r3', 'source' => 'latest', 'limit' => 1]],
+        ];
+
+        $this->putJson($base.'/draft', [
+            'expected_version' => 5, 'data' => $this->payload($productBlocks),
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.draft_version', 6)
+            ->assertJsonPath('data.draft_data.content.0.props.layout', 'carousel')
+            ->assertJsonPath('data.draft_data.content.1.props.layout', 'grid')
+            ->assertJsonPath('data.draft_data.content.2.props.layout', 'stacked')
+            ->assertJsonPath('data.draft_data.content.3.props.source', 'same_category')
+            ->assertJsonPath('data.draft_data.content.3.props.limit', 8)
+            ->assertJsonPath('data.draft_data.content.4.props.source', 'related')
+            ->assertJsonPath('data.draft_data.content.4.props.limit', 24)
+            ->assertJsonPath('data.draft_data.content.5.props.source', 'latest')
+            ->assertJsonPath('data.draft_data.content.5.props.limit', 1);
+
+        $this->postJson($base.'/publish', ['expected_version' => 6])
+            ->assertOk()
+            ->assertJsonPath('data.published_version', 6);
+
+        $this->getJson($this->tenantUrl($domain, 'site-pages/product-layout-product-5'))
+            ->assertOk()
+            ->assertJsonPath('data.published_data.content.0.props.layout', 'carousel')
+            ->assertJsonPath('data.published_data.content.2.props.layout', 'stacked')
+            ->assertJsonPath('data.published_data.content.3.props.source', 'same_category')
+            ->assertJsonPath('data.published_data.content.4.props.source', 'related')
+            ->assertJsonPath('data.published_data.content.4.props.limit', 24);
     }
 
     public function test_product_layout_resolves_product_then_category_then_shop_and_skips_drafts_and_empty_snapshots(): void
