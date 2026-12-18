@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\ProductEmbedding;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class ProductEmbeddingService
 {
@@ -70,14 +71,11 @@ class ProductEmbeddingService
                 return self::STATUS_STALE;
             }
 
-            ProductEmbedding::query()->updateOrCreate(
-                ['product_id' => $productId],
-                [
-                    'embedding' => $this->encodeVector($vector),
-                    'content_hash' => $hash,
-                    'model_version' => $modelVersion,
-                    'embedded_at' => now(),
-                ],
+            $this->storeEmbedding(
+                $productId,
+                $this->encodeVector($vector),
+                $hash,
+                $modelVersion,
             );
 
             StorefrontCache::invalidate();
@@ -86,6 +84,39 @@ class ProductEmbeddingService
         } finally {
             $lock->release();
         }
+    }
+
+    private function storeEmbedding(int $productId, string $embedding, string $hash, string $modelVersion): void
+    {
+        $now = now();
+
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            // Bind the vector through an explicit public.vector cast so the
+            // PostgreSQL driver does not depend on search_path or text inference.
+            DB::insert(
+                'INSERT INTO product_embeddings (product_id, embedding, content_hash, model_version, embedded_at, created_at, updated_at)
+                 VALUES (?, CAST(? AS public.vector), ?, ?, ?, ?, ?)
+                 ON CONFLICT (product_id) DO UPDATE SET
+                    embedding = EXCLUDED.embedding,
+                    content_hash = EXCLUDED.content_hash,
+                    model_version = EXCLUDED.model_version,
+                    embedded_at = EXCLUDED.embedded_at,
+                    updated_at = EXCLUDED.updated_at',
+                [$productId, $embedding, $hash, $modelVersion, $now, $now, $now],
+            );
+
+            return;
+        }
+
+        ProductEmbedding::query()->updateOrCreate(
+            ['product_id' => $productId],
+            [
+                'embedding' => $embedding,
+                'content_hash' => $hash,
+                'model_version' => $modelVersion,
+                'embedded_at' => $now,
+            ],
+        );
     }
 
     private function deleteIfPresent(int $productId): string

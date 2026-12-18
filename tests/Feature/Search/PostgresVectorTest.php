@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Stancl\Tenancy\Bootstrappers\QueueTenancyBootstrapper;
 use Stancl\Tenancy\Jobs\CreateDatabase;
@@ -179,6 +180,7 @@ class PostgresVectorTest extends TestCase
                 $snapshot = $this->originalConfig;
                 $this->originalConfig = null;
                 config($snapshot);
+                Queue::createPayloadUsing(null);
                 try {
                     DB::setDefaultConnection((string) config('database.default'));
                 } catch (Throwable) {
@@ -469,13 +471,24 @@ class PostgresVectorTest extends TestCase
                 $fresh = Product::query()->findOrFail(930501);
                 $newHash = app(ProductSearchDocumentBuilder::class)->hash($fresh);
 
-                ProductEmbedding::query()->updateOrCreate(
-                    ['product_id' => 930501],
+                $now = now();
+                DB::statement(
+                    'INSERT INTO product_embeddings (product_id, embedding, content_hash, model_version, embedded_at, created_at, updated_at)
+                     VALUES (?, CAST(? AS public.vector), ?, ?, ?, ?, ?)
+                     ON CONFLICT (product_id) DO UPDATE SET
+                        embedding = EXCLUDED.embedding,
+                        content_hash = EXCLUDED.content_hash,
+                        model_version = EXCLUDED.model_version,
+                        embedded_at = EXCLUDED.embedded_at,
+                        updated_at = EXCLUDED.updated_at',
                     [
-                        'embedding' => json_encode($newVector, JSON_PRESERVE_ZERO_FRACTION),
-                        'content_hash' => $newHash,
-                        'model_version' => 'embeddinggemma-300m-q4',
-                        'embedded_at' => now(),
+                        930501,
+                        json_encode($newVector, JSON_PRESERVE_ZERO_FRACTION),
+                        $newHash,
+                        'embeddinggemma-300m-q4',
+                        $now,
+                        $now,
+                        $now,
                     ],
                 );
 
