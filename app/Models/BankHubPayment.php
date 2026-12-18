@@ -14,18 +14,55 @@ class BankHubPayment extends Model
     protected $fillable = [
         'order_id', 'transfer_code', 'token_hash', 'token_nonce', 'account_xid', 'bank_bin',
         'bank_name', 'account_number', 'account_holder', 'amount_vnd', 'transaction_id', 'paid_at',
-        'simulation_requested_at',
+        'simulation_requested_at', 'simulation_state', 'simulation_reference', 'expires_at',
     ];
 
     protected $casts = [
         'amount_vnd' => 'integer',
         'paid_at' => 'datetime',
         'simulation_requested_at' => 'datetime',
+        'expires_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (BankHubPayment $payment): void {
+            if ($payment->expires_at !== null) {
+                return;
+            }
+
+            $order = Order::query()->find($payment->order_id);
+
+            if ($order === null
+                || $order->payment_method !== 'banking'
+                || $order->status === 'cancelled'
+                || $order->financial_status !== 'pending') {
+                return;
+            }
+
+            $minutes = max(1, (int) config('payment_expiry.bank_hub_ttl_minutes', 15));
+
+            $payment->expires_at = now()->addMinutes($minutes);
+        });
+    }
 
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    public function isExpired(): bool
+    {
+        return $this->expires_at !== null && $this->expires_at->isPast();
+    }
+
+    public function simulationState(): ?string
+    {
+        if ($this->simulation_state !== null) {
+            return $this->simulation_state;
+        }
+
+        return $this->simulation_requested_at !== null ? 'uncertain' : null;
     }
 
     /**

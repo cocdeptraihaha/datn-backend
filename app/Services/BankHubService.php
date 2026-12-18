@@ -154,14 +154,59 @@ class BankHubService
         return $connection;
     }
 
-    public function simulate(BankHubPayment $payment): void
+    /**
+     * @return array{outcome: string, reference: ?string}
+     */
+    public function simulate(BankHubPayment $payment): array
     {
-        $this->request('POST', '/transaction/create', [
+        $payload = [
             'bank_account_xid' => $payment->account_xid,
             'transfer_type' => 'credit',
             'amount' => $payment->amount_vnd,
             'transaction_content' => $payment->transfer_code,
-        ]);
+        ];
+
+        try {
+            $token = $this->token();
+        } catch (ConnectionException) {
+            return ['outcome' => 'rejected', 'reference' => null];
+        }
+
+        try {
+            $response = $this->http()->withToken($token)->post('/transaction/create', $payload);
+            if ($response->unauthorized()) {
+                $this->accessToken = null;
+                try {
+                    $token = $this->token();
+                } catch (ConnectionException) {
+                    return ['outcome' => 'rejected', 'reference' => null];
+                }
+                $response = $this->http()->withToken($token)->post('/transaction/create', $payload);
+            }
+        } catch (ConnectionException) {
+            return ['outcome' => 'uncertain', 'reference' => null];
+        }
+
+        if ($response->clientError()) {
+            return ['outcome' => 'rejected', 'reference' => null];
+        }
+
+        if (! $response->successful()) {
+            return ['outcome' => 'uncertain', 'reference' => null];
+        }
+
+        $body = $response->json();
+        if (! is_array($body) || ! array_key_exists('code', $body) || (int) $body['code'] !== 200) {
+            return ['outcome' => 'uncertain', 'reference' => null];
+        }
+
+        $reference = $body['data']['id'] ?? $body['data']['xid'] ?? $body['transaction_id']
+            ?? $body['id'] ?? $body['xid'] ?? null;
+
+        return [
+            'outcome' => 'accepted',
+            'reference' => is_string($reference) || is_numeric($reference) ? (string) $reference : null,
+        ];
     }
 
     private function request(string $method, string $path, array $parameters): array

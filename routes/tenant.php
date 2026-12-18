@@ -5,6 +5,9 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\Tenant\BankHubCheckoutController;
 use App\Http\Controllers\Api\Tenant\CustomerAccountController;
 use App\Http\Controllers\Api\Tenant\CustomerAuthController;
+use App\Http\Controllers\Api\Tenant\InvoiceController;
+use App\Http\Controllers\Api\Tenant\PaymentNoticeController;
+use App\Http\Controllers\Api\Tenant\PaymentResumeController;
 use App\Http\Controllers\Api\Tenant\SitePageController;
 use App\Http\Controllers\Api\Tenant\TenantCartController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
@@ -83,6 +86,12 @@ Route::middleware([
 
             Route::get('/orders', [CustomerAccountController::class, 'orders']);
             Route::get('/orders/{orderNumber}', [CustomerAccountController::class, 'showOrder']);
+
+            // Payment recovery and evidence stay scoped to the signed-in
+            // customer; the id is resolved against that customer's orders.
+            Route::post('/orders/{id}/payment/resume', [PaymentResumeController::class, 'store']);
+            Route::get('/orders/{id}/receipt', [InvoiceController::class, 'receipt']);
+            Route::get('/payment-notices', [PaymentNoticeController::class, 'customer']);
 
             Route::get('/addresses', [CustomerAccountController::class, 'addresses']);
             Route::put('/addresses', [CustomerAccountController::class, 'updateAddresses']);

@@ -32,9 +32,11 @@ class BankHubCheckoutController extends Controller
             abort_unless(hash_equals($order->order_number, $orderNumber), 404);
         }
 
+        $expired = $order->financial_status !== 'paid' && $order->status !== 'cancelled' && $payment->isExpired();
+
         $status = $order->status === 'cancelled'
             ? 'cancelled'
-            : ($order->financial_status === 'paid' ? 'paid' : 'pending');
+            : ($order->financial_status === 'paid' ? 'paid' : ($expired ? 'expired' : 'pending'));
 
         return ApiResponse::item([
             'order_number' => $order->order_number,
@@ -45,6 +47,9 @@ class BankHubCheckoutController extends Controller
             'account_number' => $payment->account_number,
             'account_holder' => $payment->account_holder,
             'transfer_code' => $payment->transfer_code,
+            'expires_at' => $payment->expires_at?->toIso8601String(),
+            'simulation_state' => $payment->simulationState(),
+            'simulation_reference' => $payment->simulation_reference,
             'can_simulate' => $this->canSimulate($payment, $bankHub),
         ])->header('Cache-Control', 'no-store');
     }
@@ -61,7 +66,7 @@ class BankHubCheckoutController extends Controller
         $order = $payment->order;
 
         abort_unless(hash_equals($order->order_number, (string) $validated['order_number']), 404);
-        abort_unless($this->canSimulate($payment, $bankHub), 404);
+        abort_unless($this->eligibleForSimulation($payment, $bankHub), 404);
 
         $claimed = DB::transaction(function () use ($payment) {
             $locked = BankHubPayment::query()->where('order_id', $payment->order_id)
@@ -74,47 +79,93 @@ class BankHubCheckoutController extends Controller
             if ($lockedOrder === null
                 || $lockedOrder->payment_method !== 'banking'
                 || $lockedOrder->status === 'cancelled'
-                || $lockedOrder->financial_status !== 'pending') {
+                || $lockedOrder->financial_status !== 'pending'
+                || $locked->isExpired()) {
                 return null;
             }
 
-            if ($locked->simulation_requested_at !== null
-                && $locked->simulation_requested_at->gt(now()->subSeconds(30))) {
+            if (in_array($locked->simulationState(), ['requested', 'accepted', 'uncertain'], true)) {
                 return false;
             }
 
-            $locked->update(['simulation_requested_at' => now()]);
+            BankHubPayment::query()->where('order_id', $locked->order_id)->update([
+                'simulation_requested_at' => now(),
+                'simulation_state' => 'requested',
+                'simulation_reference' => null,
+            ]);
 
-            return $locked;
+            return BankHubPayment::query()->where('order_id', $locked->order_id)->first();
         });
 
         abort_if($claimed === null, 404);
 
         if ($claimed === false) {
+            $current = BankHubPayment::query()->findOrFail($payment->order_id);
+
             return ApiResponse::item([
                 'order_number' => $order->order_number,
                 'accepted' => true,
                 'duplicate' => true,
+                'simulation_state' => $current->simulationState(),
+                'simulation_reference' => $current->simulation_reference,
             ], 202)->header('Cache-Control', 'no-store');
         }
 
         try {
-            $bankHub->simulate($claimed);
+            $result = $bankHub->simulate($claimed);
         } catch (Throwable $exception) {
-            BankHubPayment::query()->where('order_id', $claimed->order_id)
-                ->update(['simulation_requested_at' => null]);
+            BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
+                'simulation_requested_at' => null,
+                'simulation_state' => 'rejected',
+                'simulation_reference' => null,
+            ]);
 
             throw $exception;
         }
+
+        if (($result['outcome'] ?? 'uncertain') === 'rejected') {
+            BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
+                'simulation_requested_at' => null,
+                'simulation_state' => 'rejected',
+                'simulation_reference' => null,
+            ]);
+
+            abort(502, 'SePay Bank Hub sandbox không xử lý được yêu cầu.');
+        }
+
+        if (($result['outcome'] ?? 'uncertain') !== 'accepted') {
+            BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
+                'simulation_state' => 'uncertain',
+                'simulation_reference' => null,
+            ]);
+
+            abort(502, 'Chưa xác định được kết quả mô phỏng SePay. Vui lòng chờ IPN hoặc tra cứu trước khi thử lại.');
+        }
+
+        BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
+            'simulation_state' => 'accepted',
+            'simulation_reference' => $result['reference'] ?? null,
+        ]);
 
         return ApiResponse::item([
             'order_number' => $order->order_number,
             'accepted' => true,
             'duplicate' => false,
+            'simulation_state' => 'accepted',
+            'simulation_reference' => $result['reference'] ?? null,
         ], 202)->header('Cache-Control', 'no-store');
     }
 
     private function canSimulate(BankHubPayment $payment, BankHubService $bankHub): bool
+    {
+        if (! $this->eligibleForSimulation($payment, $bankHub)) {
+            return false;
+        }
+
+        return in_array($payment->simulationState(), [null, 'rejected'], true);
+    }
+
+    private function eligibleForSimulation(BankHubPayment $payment, BankHubService $bankHub): bool
     {
         $order = $payment->order;
 
@@ -123,7 +174,8 @@ class BankHubCheckoutController extends Controller
             || $order->payment_method !== 'banking'
             || $order->status === 'cancelled'
             || $order->financial_status !== 'pending'
-            || $payment->transaction_id !== null) {
+            || $payment->transaction_id !== null
+            || $payment->isExpired()) {
             return false;
         }
 

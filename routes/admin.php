@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\SuperAdmin\PlatformResourceController;
 use App\Http\Controllers\Api\Tenant\AdminAccessController;
 use App\Http\Controllers\Api\Tenant\BankHubConnectionController;
+use App\Http\Controllers\Api\Tenant\CodSettlementController;
 use App\Http\Controllers\Api\Tenant\CustomerController;
 use App\Http\Controllers\Api\Tenant\DashboardController;
 use App\Http\Controllers\Api\Tenant\DiscountController;
@@ -13,7 +14,10 @@ use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\LocationController;
 use App\Http\Controllers\Api\Tenant\OrderNotificationController;
+use App\Http\Controllers\Api\Tenant\OrderRefundController;
+use App\Http\Controllers\Api\Tenant\PaymentNoticeController;
 use App\Http\Controllers\Api\Tenant\PaymentReconciliationController;
+use App\Http\Controllers\Api\Tenant\PaymentReportController;
 use App\Http\Controllers\Api\Tenant\ProductSpecTemplateController;
 use App\Http\Controllers\Api\Tenant\ReturnController;
 use App\Http\Controllers\Api\Tenant\SitePageAdminController;
@@ -142,9 +146,40 @@ Route::post('/orders/{id}/cod/remittance', [TenantAdminOrderController::class, '
     ->middleware('tenant.role:owner,admin');
 
 // Payment reconciliation exceptions are sensitive: only order viewers can list
-// them, and the resource never exposes a foreign account number or raw content.
-Route::get('/payment-reconciliations', [PaymentReconciliationController::class, 'index'])
+// or inspect them, and the resource never exposes a foreign account number or
+// raw content. Resolving an exception is order work gated separately.
+Route::middleware('tenant.permission:orders.view')->group(function () {
+    Route::get('/payment-reconciliations', [PaymentReconciliationController::class, 'index']);
+    Route::get('/payment-reconciliations/{id}', [PaymentReconciliationController::class, 'show']);
+});
+Route::patch('/payment-reconciliations/{id}', [PaymentReconciliationController::class, 'update'])
+    ->middleware('tenant.permission:orders.update_status');
+
+// Refund requests are order work; approving, rejecting and confirming money are
+// the owner's decision and never delegated to staff.
+Route::get('/refunds', [OrderRefundController::class, 'index'])
     ->middleware('tenant.permission:orders.view');
+Route::post('/orders/{id}/refunds', [OrderRefundController::class, 'store'])
+    ->middleware('tenant.permission:orders.update_status');
+Route::middleware('tenant.role:owner')->group(function () {
+    Route::post('/refunds/{id}/approve', [OrderRefundController::class, 'approve']);
+    Route::post('/refunds/{id}/reject', [OrderRefundController::class, 'reject']);
+    Route::post('/refunds/{id}/confirm', [OrderRefundController::class, 'confirm']);
+});
+
+// COD settlement batches are a reconciliation step reserved for owner/admin.
+Route::middleware('tenant.role:owner,admin')->group(function () {
+    Route::get('/cod-settlements', [CodSettlementController::class, 'index']);
+    Route::post('/cod-settlements', [CodSettlementController::class, 'store']);
+});
+
+Route::get('/payment-notices', [PaymentNoticeController::class, 'index'])
+    ->middleware('tenant.permission:orders.view');
+
+Route::middleware('tenant.role:owner,admin')->group(function () {
+    Route::get('/payment-report', [PaymentReportController::class, 'index']);
+    Route::get('/payment-report/export', [PaymentReportController::class, 'export']);
+});
 
 Route::get('/media', [TenantMediaController::class, 'index'])->middleware('tenant.permission:media.view');
 Route::middleware('tenant.permission:media.upload')->group(function () {
@@ -183,7 +218,20 @@ Route::middleware('tenant.permission:fulfillments.view')->group(function () {
 });
 Route::put('/fulfillments/{id}/status', [FulfillmentController::class, 'updateStatus'])->middleware('tenant.permission:fulfillments.update_status');
 
-Route::apiResource('invoices', InvoiceController::class)->only(['index', 'show', 'store'])->middleware('tenant.permission:invoices.view');
+// Invoice actions carry distinct permissions so a viewer cannot create, print
+// or void one. Owner/admin keep the wildcard; staff have none by default.
+Route::middleware('tenant.permission:invoices.view')->group(function () {
+    Route::get('/invoices', [InvoiceController::class, 'index']);
+    Route::get('/invoices/{invoice}', [InvoiceController::class, 'show']);
+});
+Route::post('/invoices', [InvoiceController::class, 'store'])
+    ->middleware('tenant.permission:invoices.create');
+Route::middleware('tenant.permission:invoices.print')->group(function () {
+    Route::get('/invoices/{invoice}/print', [InvoiceController::class, 'print']);
+    Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf']);
+});
+Route::post('/invoices/{invoice}/void', [InvoiceController::class, 'void'])
+    ->middleware('tenant.permission:invoices.void');
 
 Route::get('/returns', [ReturnController::class, 'index'])->middleware('tenant.permission:returns.view');
 Route::post('/orders/{orderId}/returns', [ReturnController::class, 'processReturn'])->middleware('tenant.permission:returns.process');

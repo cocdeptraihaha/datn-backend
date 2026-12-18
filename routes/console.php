@@ -29,3 +29,7 @@ Schedule::command('tenants:lift-expired-suspensions')
 Schedule::command('metrics:aggregate-daily')
     ->dailyAt('00:15')
     ->withoutOverlapping();
+
+Schedule::command('payments:expire-bank-hub')
+    ->everyMinute()
+    ->withoutOverlapping();

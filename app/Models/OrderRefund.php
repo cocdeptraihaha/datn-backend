@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class OrderRefund extends Model
+{
+    public const PENDING = 'pending';
+
+    public const APPROVED = 'approved';
+
+    public const REJECTED = 'rejected';
+
+    public const CONFIRMED = 'confirmed';
+
+    protected $fillable = [
+        'order_id', 'return_id', 'amount_dong', 'reason', 'status', 'is_sandbox',
+        'requested_by', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at',
+        'rejection_reason', 'confirmed_by', 'confirmed_at', 'reference', 'proof_note',
+    ];
+
+    protected $casts = [
+        'amount_dong' => 'integer',
+        'is_sandbox' => 'boolean',
+        'approved_at' => 'datetime',
+        'rejected_at' => 'datetime',
+        'confirmed_at' => 'datetime',
+    ];
+
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function orderReturn(): BelongsTo
+    {
+        return $this->belongsTo(OrderReturn::class, 'return_id');
+    }
+
+    public function toApiArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'order_id' => $this->order_id,
+            'order_number' => $this->relationLoaded('order') ? $this->order?->order_number : null,
+            'return_id' => $this->return_id,
+            'amount_dong' => $this->amount_dong,
+            'reason' => $this->reason,
+            'status' => $this->status,
+            'is_sandbox' => $this->is_sandbox,
+            'requested_by' => $this->requested_by,
+            'approved_by' => $this->approved_by,
+            'approved_at' => $this->approved_at?->toIso8601String(),
+            'rejected_by' => $this->rejected_by,
+            'rejected_at' => $this->rejected_at?->toIso8601String(),
+            'rejection_reason' => $this->rejection_reason,
+            'confirmed_by' => $this->confirmed_by,
+            'confirmed_at' => $this->confirmed_at?->toIso8601String(),
+            'reference' => $this->reference,
+            'proof_note' => $this->proof_note,
+            'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
+        ];
+    }
+}

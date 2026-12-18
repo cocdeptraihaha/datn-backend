@@ -17,6 +17,16 @@ class InvoiceContractTest extends TenantApiTestCase
         'total_amount',
         'vat_amount',
         'status',
+        'kind',
+        'sandbox',
+        'paid_amount',
+        'outstanding_amount',
+        'issued_at',
+        'issued_by',
+        'voided_at',
+        'voided_by',
+        'void_reason',
+        'snapshot',
         'created_at',
         'updated_at',
     ];
@@ -39,23 +49,30 @@ class InvoiceContractTest extends TenantApiTestCase
         $response->assertJsonPath('meta.total', 1);
     }
 
-    public function test_store_returns_the_invoice_in_data_without_a_message(): void
+    public function test_store_derives_the_invoice_in_data_from_the_order(): void
     {
         $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-INV-101');
 
         $response = $this->postJson($this->adminUrl('admin/invoices'), [
             'order_id' => $order->id,
-            'invoice_number' => 'INV-101',
-            'total_amount' => 100,
+            'invoice_number' => 'INV-CLIENT-TAMPER',
+            'total_amount' => 999999,
             'vat_amount' => 8,
+            'status' => 'paid',
         ])->assertCreated();
 
         $this->assertSame(['data'], array_keys($response->json()));
         $this->assertJsonKeys($response, self::INVOICE_KEYS);
-        // `Invoice::create()` không đọc lại DB: field không gửi lên vẫn null dù
-        // schema có default. Hành vi cũ, Resource giữ nguyên.
-        $response->assertJsonPath('data.status', null);
+        $response->assertJsonPath('data.status', 'issued');
+        $response->assertJsonPath('data.kind', 'slip');
+        $response->assertJsonPath('data.sandbox', false);
+        $response->assertJsonPath('data.paid_amount', 0);
+        $response->assertJsonPath('data.outstanding_amount', 100);
+        $this->assertStringStartsWith('HD-', (string) $response->json('data.invoice_number'));
+        $this->assertNotSame('INV-CLIENT-TAMPER', $response->json('data.invoice_number'));
+        $this->assertEquals(100, (float) $response->json('data.total_amount'));
+        $this->assertEquals(0, (float) $response->json('data.vat_amount'));
     }
 
     public function test_show_returns_a_single_invoice(): void
@@ -63,19 +80,21 @@ class InvoiceContractTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-INV-102');
 
-        $id = $this->postJson($this->adminUrl('admin/invoices'), [
+        $created = $this->postJson($this->adminUrl('admin/invoices'), [
             'order_id' => $order->id,
             'invoice_number' => 'INV-102',
             'total_amount' => 100,
-        ])->json('data.id');
+        ])->assertCreated();
+        $id = $created->json('data.id');
+        $number = $created->json('data.invoice_number');
 
         $response = $this->getJson($this->adminUrl("admin/invoices/{$id}"))->assertOk();
 
         $this->assertJsonKeys($response, self::INVOICE_KEYS);
-        $response->assertJsonPath('data.invoice_number', 'INV-102');
+        $response->assertJsonPath('data.invoice_number', $number);
     }
 
-    public function test_duplicate_invoice_number_is_rejected(): void
+    public function test_repeating_store_for_the_same_order_is_idempotent(): void
     {
         $this->actingAsTenantRole('owner');
         $order = $this->createOrder('ORD-INV-103');
@@ -86,10 +105,12 @@ class InvoiceContractTest extends TenantApiTestCase
             'total_amount' => 100,
         ];
 
-        $this->postJson($this->adminUrl('admin/invoices'), $payload)->assertCreated();
-        $this->postJson($this->adminUrl('admin/invoices'), $payload)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['invoice_number']);
+        $first = $this->postJson($this->adminUrl('admin/invoices'), $payload)->assertCreated();
+        $second = $this->postJson($this->adminUrl('admin/invoices'), $payload)->assertOk();
+
+        $second->assertJsonPath('data.id', $first->json('data.id'));
+        $second->assertJsonPath('data.invoice_number', $first->json('data.invoice_number'));
+        $this->assertDatabaseCount('invoices', 1);
     }
 
     public function test_staff_role_cannot_read_invoices(): void

@@ -7,24 +7,30 @@ use App\Models\BankHubConnection;
 use App\Models\BankHubPayment;
 use App\Models\Order;
 use App\Models\PaymentEvent;
+use App\Models\PaymentNotification;
 use App\Models\PaymentReconciliation;
 use App\Models\Tenant;
 use App\Services\BankHubService;
+use App\Services\Orders\PaymentNoticeService;
 use App\Services\Tenant\DashboardCache;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class BankHubIpnController extends Controller
 {
-    public function __invoke(Request $request, BankHubService $bankHub): JsonResponse
+    public function __construct(
+        private readonly BankHubService $bankHub,
+        private readonly PaymentNoticeService $notices,
+    ) {}
+
+    public function __invoke(Request $request): JsonResponse
     {
-        abort_unless($bankHub->enabled(), 404);
+        abort_unless($this->bankHub->enabled(), 404);
         abort_unless(hash_equals('Apikey '.config('services.sepay_bank_hub.ipn_key'), (string) $request->header('Authorization')), 401);
 
         $transaction = $request->validate([
-            'transfer_type' => ['required', 'in:credit,debit'],
+            'transfer_type' => ['required', 'string', 'in:credit,debit'],
             'transaction_id' => ['required', 'string', 'max:100'],
             'bank_account_xid' => ['required', 'uuid'],
             'account_number' => ['required', 'string', 'max:34'],
@@ -33,129 +39,312 @@ class BankHubIpnController extends Controller
             'payment_code' => ['nullable', 'string', 'max:100'],
         ]);
 
-        if ($transaction['transfer_type'] === 'credit') {
-            $this->confirmPayment($transaction);
-        }
+        $this->handle($transaction);
 
         return response()->json(['success' => true]);
     }
 
-    private function confirmPayment(array $transaction): void
+    private function handle(array $transaction): void
     {
-        preg_match_all('/(?<![A-Z0-9])BH([1-9][0-9]{0,17})X[A-F0-9]{16}(?![A-Z0-9])/',
-            strtoupper(($transaction['payment_code'] ?? '').' '.($transaction['content'] ?? '')), $matches);
-        if (count(array_unique($matches[0])) !== 1) {
+        $whole = $this->wholeVnd($transaction['amount']);
+        $lastFour = $this->lastFour((string) $transaction['account_number']);
+        $transferCode = null;
+        $connection = null;
+        $tenant = null;
+
+        if ($transaction['transfer_type'] === 'credit') {
+            preg_match_all(
+                '/(?<![A-Z0-9])BH([1-9][0-9]{0,17})X[A-F0-9]{16}(?![A-Z0-9])/',
+                strtoupper(($transaction['payment_code'] ?? '').' '.($transaction['content'] ?? '')),
+                $matches,
+            );
+            $codes = array_values(array_unique($matches[0] ?? []));
+
+            if (count($codes) === 1) {
+                $transferCode = $codes[0];
+                $connection = BankHubConnection::query()->find($matches[1][0]);
+                if ($connection !== null) {
+                    $tenant = Tenant::query()->find($connection->tenant_id);
+                }
+            }
+        }
+
+        $notification = PaymentNotification::query()->createOrFirst(
+            [
+                'provider' => 'sepay_bank_hub',
+                'transaction_id' => (string) $transaction['transaction_id'],
+            ],
+            [
+                'transfer_type' => $transaction['transfer_type'],
+                'issue' => $transaction['transfer_type'] === 'debit' ? 'debit_not_supported' : 'received',
+                'tenant_id' => $transaction['transfer_type'] === 'credit' ? $tenant?->id : null,
+                'received_dong' => $whole,
+                'received_account_last4' => $lastFour,
+                'transfer_code' => $transferCode,
+                'payload' => ['amount_valid' => $whole !== null],
+                'status' => PaymentNotification::OPEN,
+            ],
+        );
+
+        if (! $notification->wasRecentlyCreated) {
+            $existingTenantId = (string) ($notification->tenant_id ?? '');
+
+            if ($tenant !== null
+                && $existingTenantId !== ''
+                && $existingTenantId !== (string) $tenant->id) {
+                $this->handleExistingNotification($notification, $transaction, $tenant, $transferCode, $whole, $lastFour);
+            } elseif ($notification->issue === 'received') {
+                $this->processNotification($notification, $transaction, $tenant, $transferCode, $whole, $lastFour);
+            } else {
+                $this->handleExistingNotification($notification, $transaction, $tenant, $transferCode, $whole, $lastFour);
+            }
+
             return;
         }
 
-        $connection = BankHubConnection::query()->find($matches[1][0]);
-        $tenant = $connection ? Tenant::query()->find($connection->tenant_id) : null;
-        if ($tenant === null) {
+        if ($transaction['transfer_type'] === 'debit') {
             return;
         }
 
-        $tenant->run(function () use ($matches, $transaction): void {
-            try {
-                DB::transaction(function () use ($matches, $transaction): void {
-                    $payment = BankHubPayment::query()->where('transfer_code', $matches[0][0])->lockForUpdate()->first();
+        $this->processNotification($notification, $transaction, $tenant, $transferCode, $whole, $lastFour);
+    }
 
+    private function processNotification(
+        PaymentNotification $notification,
+        array $transaction,
+        ?Tenant $tenant,
+        ?string $transferCode,
+        ?int $whole,
+        ?string $lastFour,
+    ): void {
+        if ($transaction['transfer_type'] === 'debit') {
+            return;
+        }
+
+        if ($tenant === null || $transferCode === null) {
+            $this->finalizeNotification($notification, $whole === null ? 'invalid_amount' : 'unmatched_reference', null, null, null, $whole, false, $transferCode, $lastFour);
+
+            return;
+        }
+
+        $result = $tenant->run(function () use ($transaction, $transferCode, $whole) {
+            return DB::transaction(function () use ($transaction, $transferCode, $whole) {
+                $payment = BankHubPayment::query()->where('transfer_code', $transferCode)->lockForUpdate()->first();
+
+                if ($payment === null) {
+                    $this->recordReconciliation(null, 'unmatched_reference', null, $transferCode, null, $whole, $transaction, false);
+
+                    return ['outcome' => 'unmatched_reference', 'order' => null, 'payment' => null, 'account_matches' => false];
+                }
+
+                $order = Order::query()->lockForUpdate()->find($payment->order_id);
+                $accountMatches = $payment->account_xid === strtolower((string) $transaction['bank_account_xid'])
+                    && $payment->account_number === $transaction['account_number'];
+
+                if ($whole === null) {
+                    $this->recordReconciliation($order, 'invalid_amount', $payment, $transferCode, $payment->amount_vnd, null, $transaction, $accountMatches);
+
+                    return ['outcome' => 'invalid_amount', 'order' => $order, 'payment' => $payment, 'account_matches' => $accountMatches];
+                }
+
+                if ($payment->transaction_id !== null) {
+                    $issue = $payment->transaction_id === (string) $transaction['transaction_id'] ? 'duplicate' : 'second_deposit';
+                    $this->recordReconciliation($order, $issue, $payment, $transferCode, $payment->amount_vnd, $whole, $transaction, $accountMatches);
+
+                    return ['outcome' => $issue, 'order' => $order, 'payment' => $payment, 'account_matches' => $accountMatches];
+                }
+
+                if (! $accountMatches) {
+                    $this->recordReconciliation($order, 'unmatched_reference', $payment, $transferCode, $payment->amount_vnd, $whole, $transaction, false);
+
+                    return ['outcome' => 'unmatched_reference', 'order' => $order, 'payment' => $payment, 'account_matches' => false];
+                }
+
+                if ($payment->isExpired()) {
+                    $this->recordReconciliation($order, 'late', $payment, $transferCode, $payment->amount_vnd, $whole, $transaction, true);
+
+                    return ['outcome' => 'late', 'order' => $order, 'payment' => $payment, 'account_matches' => true];
+                }
+
+                if ($whole !== $payment->amount_vnd) {
+                    $issue = $whole < $payment->amount_vnd ? 'underpaid' : 'overpaid';
+                    $this->recordReconciliation($order, $issue, $payment, $transferCode, $payment->amount_vnd, $whole, $transaction, true);
+
+                    return ['outcome' => $issue, 'order' => $order, 'payment' => $payment, 'account_matches' => true];
+                }
+
+                if ($order === null
+                    || $order->payment_method !== 'banking'
+                    || $order->status === 'cancelled'
+                    || $order->financial_status !== 'pending') {
+                    $this->recordReconciliation($order, 'order_not_pending', $payment, $transferCode, $payment->amount_vnd, $whole, $transaction, true);
+
+                    return ['outcome' => 'order_not_pending', 'order' => $order, 'payment' => $payment, 'account_matches' => true];
+                }
+
+                $payment->update(['transaction_id' => (string) $transaction['transaction_id'], 'paid_at' => now()]);
+                $order->update(['financial_status' => 'paid']);
+
+                PaymentEvent::create([
+                    'order_id' => $order->id,
+                    'event_type' => PaymentEvent::BANK_IPN_MATCHED,
+                    'actor_type' => 'system',
+                    'actor_id' => null,
+                    'amount_dong' => $whole,
+                    'is_sandbox' => true,
+                    'evidence_type' => 'bank_ipn',
+                    'evidence_reference' => (string) $transaction['transaction_id'],
+                    'meta' => ['transfer_code' => $payment->transfer_code],
+                    'occurred_at' => now(),
+                ]);
+
+                $this->notices->notify($order, 'paid', (string) $transaction['transaction_id']);
+
+                DashboardCache::forgetAfterCommit();
+
+                return ['outcome' => 'processed', 'order' => $order, 'payment' => $payment, 'account_matches' => true];
+            });
+        });
+
+        $payment = $result['payment'] ?? null;
+        $order = $result['order'] ?? null;
+
+        $this->finalizeNotification(
+            $notification,
+            (string) $result['outcome'],
+            (string) $tenant->id,
+            $order?->id,
+            $payment?->amount_vnd,
+            $whole,
+            (bool) ($result['account_matches'] ?? false),
+            $transferCode,
+            $lastFour,
+        );
+    }
+
+    private function handleExistingNotification(
+        PaymentNotification $notification,
+        array $transaction,
+        ?Tenant $tenant,
+        ?string $transferCode,
+        ?int $whole,
+        ?string $lastFour,
+    ): void {
+        if ($transaction['transfer_type'] === 'debit' || $notification->transfer_type === 'debit') {
+            return;
+        }
+
+        $existingTenantId = (string) ($notification->tenant_id ?? '');
+
+        if ($tenant !== null && $transferCode !== null
+            && $existingTenantId !== ''
+            && $existingTenantId !== (string) $tenant->id) {
+            $tenant->run(function () use ($transaction, $transferCode, $whole) {
+                DB::transaction(function () use ($transaction, $transferCode, $whole) {
+                    $payment = BankHubPayment::query()->where('transfer_code', $transferCode)->lockForUpdate()->first();
+                    $order = $payment ? Order::query()->lockForUpdate()->find($payment->order_id) : null;
+
+                    $this->recordReconciliation(
+                        $order,
+                        'duplicate',
+                        $payment,
+                        $transferCode,
+                        $payment?->amount_vnd,
+                        $whole,
+                        $transaction,
+                        $payment?->account_xid === strtolower((string) $transaction['bank_account_xid'])
+                            && $payment?->account_number === $transaction['account_number'],
+                    );
+                });
+            });
+
+            return;
+        }
+
+        if ($notification->issue === 'received'
+            || in_array($notification->issue, [
+                'unmatched_reference', 'invalid_amount', 'underpaid', 'overpaid', 'order_not_pending', 'late',
+            ], true)) {
+            if ($tenant === null || $transferCode === null) {
+                $this->finalizeNotification($notification, $whole === null ? 'invalid_amount' : 'unmatched_reference', null, null, null, $whole, false, $transferCode, $lastFour);
+
+                return;
+            }
+
+            $this->processNotification($notification, $transaction, $tenant, $transferCode, $whole, $lastFour);
+
+            return;
+        }
+
+        if ($tenant === null || $transferCode === null) {
+            return;
+        }
+
+        if (in_array($notification->issue, ['processed', 'duplicate', 'second_deposit'], true)) {
+            $tenant->run(function () use ($transaction, $transferCode, $whole) {
+                DB::transaction(function () use ($transaction, $transferCode, $whole) {
+                    $payment = BankHubPayment::query()->where('transfer_code', $transferCode)->lockForUpdate()->first();
                     if ($payment === null) {
                         return;
                     }
 
                     $order = Order::query()->lockForUpdate()->find($payment->order_id);
-                    $received = (int) $transaction['amount'];
-                    $accountMatches = $payment->account_xid === strtolower($transaction['bank_account_xid'])
-                        && $payment->account_number === $transaction['account_number'];
-
-                    // Duplicate delivery of an already-applied transaction.
-                    if ($payment->transaction_id !== null) {
-                        $this->recordReconciliation(
-                            $order,
-                            $payment->transaction_id === $transaction['transaction_id'] ? 'duplicate' : 'unmatched_reference',
-                            $payment,
-                            $received,
-                            $transaction,
-                        );
-
-                        return;
-                    }
-
-                    if (! $accountMatches) {
-                        $this->recordReconciliation($order, 'unmatched_reference', $payment, $received, $transaction);
-
-                        return;
-                    }
-
-                    if (! preg_match('/\A[0-9]{1,12}(?:\.0+)?\z/', (string) $transaction['amount'])) {
-                        $this->recordReconciliation($order, 'unmatched_reference', $payment, $received, $transaction);
-
-                        return;
-                    }
-
-                    if ($received !== $payment->amount_vnd) {
-                        // Under/over payment never marks paid; it is queued for a human.
-                        $this->recordReconciliation(
-                            $order,
-                            $received < $payment->amount_vnd ? 'underpaid' : 'overpaid',
-                            $payment,
-                            $received,
-                            $transaction,
-                        );
-
-                        return;
-                    }
-
-                    if ($order === null
-                        || $order->payment_method !== 'banking'
-                        || $order->status === 'cancelled'
-                        || $order->financial_status !== 'pending') {
-                        // Late payment against a no-longer-pending order.
-                        $this->recordReconciliation($order, 'order_not_pending', $payment, $received, $transaction);
-
-                        return;
-                    }
-
-                    $payment->update(['transaction_id' => $transaction['transaction_id'], 'paid_at' => now()]);
-                    $order->update(['financial_status' => 'paid']);
-
-                    PaymentEvent::create([
-                        'order_id' => $order->id,
-                        'event_type' => PaymentEvent::BANK_IPN_MATCHED,
-                        'actor_type' => 'system',
-                        'actor_id' => null,
-                        'amount_dong' => $received,
-                        // This integration talks to the Bank Hub *sandbox*, so the
-                        // money is simulated and must never count as real receipt.
-                        'is_sandbox' => true,
-                        'evidence_type' => 'bank_ipn',
-                        'evidence_reference' => (string) $transaction['transaction_id'],
-                        'meta' => ['transfer_code' => $payment->transfer_code],
-                        'occurred_at' => now(),
-                    ]);
-
-                    DashboardCache::forgetAfterCommit();
+                    $this->recordReconciliation(
+                        $order,
+                        'duplicate',
+                        $payment,
+                        $transferCode,
+                        $payment->amount_vnd,
+                        $whole,
+                        $transaction,
+                        $payment->account_xid === strtolower((string) $transaction['bank_account_xid'])
+                            && $payment->account_number === $transaction['account_number'],
+                    );
                 });
-            } catch (UniqueConstraintViolationException) {
-                // A concurrent delivery already recorded this transaction ID.
-            }
-        });
+            });
+        }
     }
 
-    /**
-     * Queue an auditable exception without changing the order.
-     *
-     * Evidence is sanitized: the callback may reference an account that is not
-     * the target shop's, so the other account number and the raw transfer
-     * content are never stored (a merchant list must not expose them). Only a
-     * masked hint and the amount/issue are kept.
-     */
+    private function finalizeNotification(
+        PaymentNotification $notification,
+        string $outcome,
+        ?string $tenantId,
+        ?int $orderId,
+        ?int $expected,
+        ?int $received,
+        bool $accountMatches,
+        ?string $transferCode,
+        ?string $lastFour,
+    ): void {
+        $current = $notification->fresh();
+        if ($current === null || ! in_array($current->issue, [
+            'received', 'unmatched_reference', 'invalid_amount', 'underpaid', 'overpaid', 'order_not_pending', 'late',
+        ], true)) {
+            return;
+        }
+
+        $current->update([
+            'issue' => $outcome,
+            'tenant_id' => $tenantId ?? $current->tenant_id,
+            'order_id' => $orderId,
+            'expected_dong' => $expected,
+            'received_dong' => $received,
+            'account_matches_shop' => $accountMatches,
+            'transfer_code' => $transferCode,
+            'received_account_last4' => $lastFour,
+            'payload' => ['amount_valid' => $received !== null],
+        ]);
+    }
+
     private function recordReconciliation(
         ?Order $order,
         string $issue,
-        BankHubPayment $payment,
-        int $received,
+        ?BankHubPayment $payment,
+        ?string $transferCode,
+        ?int $expected,
+        ?int $received,
         array $transaction,
+        bool $accountMatches,
     ): void {
         $exists = PaymentReconciliation::query()
             ->where('source', 'bank_hub_ipn')
@@ -167,25 +356,47 @@ class BankHubIpnController extends Controller
             return;
         }
 
-        $receivedAccount = (string) $transaction['account_number'];
-        $lastFour = strlen($receivedAccount) > 4 ? substr($receivedAccount, -4) : null;
-
         PaymentReconciliation::create([
             'order_id' => $order?->id,
             'source' => 'bank_hub_ipn',
             'issue' => $issue,
             'transaction_id' => (string) $transaction['transaction_id'],
-            'transfer_code' => $payment->transfer_code,
-            'expected_dong' => $payment->amount_vnd,
+            'transfer_code' => $transferCode,
+            'expected_dong' => $expected,
             'received_dong' => $received,
             'payload' => [
-                // Masked only; never the full foreign account or raw content.
-                'received_account_last4' => $lastFour,
-                'account_matches_shop' => $payment->account_number === $receivedAccount,
+                'received_account_last4' => $this->lastFour((string) $transaction['account_number']),
+                'account_matches_shop' => $accountMatches,
             ],
             'status' => PaymentReconciliation::OPEN,
         ]);
 
         DashboardCache::forgetAfterCommit();
+    }
+
+    private function wholeVnd(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value >= 0 && $value <= 999_999_999_999 ? $value : null;
+        }
+
+        if (is_float($value)) {
+            if (! is_finite($value) || $value < 0 || $value > 999_999_999_999 || floor($value) !== $value) {
+                return null;
+            }
+
+            return (int) $value;
+        }
+
+        if (is_string($value) && preg_match('/\A\d{1,12}(?:\.0+)?\z/', $value) === 1) {
+            return (int) $value;
+        }
+
+        return null;
+    }
+
+    private function lastFour(string $accountNumber): ?string
+    {
+        return strlen($accountNumber) > 4 ? substr($accountNumber, -4) : null;
     }
 }

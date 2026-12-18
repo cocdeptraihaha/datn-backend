@@ -31,7 +31,23 @@ class PaymentReconciliationResource extends JsonResource
             'account_matches_shop' => $payload['account_matches_shop'] ?? null,
             'received_account_last4' => $payload['received_account_last4'] ?? null,
             'status' => $this->status,
+            'assignee_id' => $this->assignee_id,
+            'reason' => $this->reason,
+            'resolved_at' => $this->resolved_at?->toIso8601String(),
+            'resolved_by' => $this->resolved_by,
             'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
+            'audits' => $this->whenLoaded('audits', fn () => $this->audits->map(fn ($audit) => [
+                'id' => $audit->id,
+                'actor_id' => $audit->actor_id,
+                'action' => $audit->action,
+                'from_status' => $audit->from_status,
+                'to_status' => $audit->to_status,
+                'from_assignee_id' => $audit->from_assignee_id,
+                'to_assignee_id' => $audit->to_assignee_id,
+                'reason' => $audit->reason,
+                'created_at' => $audit->created_at?->toIso8601String(),
+            ])->all()),
         ];
     }
 }

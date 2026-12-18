@@ -2,15 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\SuperAdmin\UnmatchedPaymentController;
 use App\Models\BankHubConnection;
 use App\Models\BankHubPayment;
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\PaymentNotification;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TenantApiTestCase;
 
 class BankHubCheckoutTest extends TenantApiTestCase
@@ -126,6 +132,11 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->getJson($this->adminUrl('admin/orders/'.$orderId))->assertOk()
             ->assertJsonPath('data.financial_status', 'paid')->assertJsonPath('data.uses_bank_hub', true);
         $this->assertDatabaseHas('bank_hub_payments', ['order_id' => $orderId, 'transaction_id' => $ipn['transaction_id']]);
+        $this->assertDatabaseHas('payment_notices', [
+            'order_id' => $orderId,
+            'event' => 'paid',
+            'reference' => $ipn['transaction_id'],
+        ]);
         $this->assertDatabaseCount('bank_hub_payments', 1);
         $this->getJson($statusUrl, $statusHeaders)->assertOk()
             ->assertJsonPath('data.status', 'paid')->assertJsonPath('data.qr_url', null)
@@ -211,7 +222,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
         Http::preventStrayRequests();
         Http::fake([
             self::BASE_URL.'/token' => Http::response(['access_token' => 'sandbox-token'], 201),
-            self::BASE_URL.'/transaction/create' => Http::response(['code' => 200], 201),
+            self::BASE_URL.'/transaction/create' => Http::response(['code' => 200, 'data' => ['id' => 'SIM-REF-1']], 201),
         ]);
 
         $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
@@ -230,8 +241,17 @@ class BankHubCheckoutTest extends TenantApiTestCase
             ->assertNotFound();
 
         $this->postJson($url, $body, $headers)
-            ->assertStatus(202)->assertJsonPath('data.accepted', true)->assertJsonPath('data.duplicate', false);
+            ->assertStatus(202)
+            ->assertJsonPath('data.accepted', true)
+            ->assertJsonPath('data.duplicate', false)
+            ->assertJsonPath('data.simulation_state', 'accepted')
+            ->assertJsonPath('data.simulation_reference', 'SIM-REF-1');
         $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'pending']);
+        $this->assertDatabaseHas('bank_hub_payments', [
+            'order_id' => $payment->order_id,
+            'simulation_state' => 'accepted',
+            'simulation_reference' => 'SIM-REF-1',
+        ]);
 
         Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE_URL.'/transaction/create'
             && $request['bank_account_xid'] === $accountId
@@ -239,8 +259,18 @@ class BankHubCheckoutTest extends TenantApiTestCase
             && (int) $request['amount'] === 240000
             && $request['transaction_content'] === $payment->transfer_code);
 
+        $this->travel(31)->seconds();
         $this->postJson($url, $body, $headers)
-            ->assertStatus(202)->assertJsonPath('data.duplicate', true);
+            ->assertStatus(202)
+            ->assertJsonPath('data.duplicate', true)
+            ->assertJsonPath('data.simulation_state', 'accepted')
+            ->assertJsonPath('data.simulation_reference', 'SIM-REF-1');
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), $headers)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.simulation_state', 'accepted')
+            ->assertJsonPath('data.simulation_reference', 'SIM-REF-1')
+            ->assertJsonPath('data.can_simulate', false);
         Http::assertSentCount(2);
 
         $this->notify([
@@ -252,6 +282,11 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'content' => 'Thanh toan '.$payment->transfer_code,
         ]);
         $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'paid']);
+        $this->assertDatabaseHas('payment_notices', [
+            'order_id' => $payment->order_id,
+            'event' => 'paid',
+            'reference' => 'sandbox-simulated-1',
+        ]);
         $this->postJson($url, $body, $headers)->assertNotFound();
     }
 
@@ -278,8 +313,8 @@ class BankHubCheckoutTest extends TenantApiTestCase
         Http::fake([
             self::BASE_URL.'/token' => Http::response(['access_token' => 'sandbox-token'], 201),
             self::BASE_URL.'/transaction/create' => Http::sequence()
-                ->push(['message' => 'provider unavailable'], 503)
-                ->push(['code' => 200], 201),
+                ->push(['message' => 'invalid simulation request'], 422)
+                ->push(['code' => 200, 'data' => ['id' => 'SIM-REF-RETRY']], 201),
         ]);
 
         config(['services.sepay_bank_hub.simulation_enabled' => false]);
@@ -315,10 +350,295 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->getJson($statusUrl, $headers)->assertOk()->assertJsonPath('data.can_simulate', false);
     }
 
-    private function existingPayment(BankHubConnection $connection, ?string $token = null): BankHubPayment
+    public function test_non_whole_vnd_is_rejected_to_reconciliation_without_paying(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $payment = $this->existingPayment($connection);
+
+        $this->notify([
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connection->account_xid,
+            'account_number' => $connection->account_number,
+            'transaction_id' => 'fractional-vnd-1',
+            'amount' => 240000.5,
+            'content' => 'Thanh toan '.$payment->transfer_code,
+        ]);
+
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'pending']);
+        $this->assertNull($payment->fresh()->transaction_id);
+        $this->assertDatabaseHas('payment_reconciliations', [
+            'source' => 'bank_hub_ipn',
+            'issue' => 'invalid_amount',
+            'transaction_id' => 'fractional-vnd-1',
+            'received_dong' => null,
+        ]);
+        $this->assertDatabaseHas('payment_notifications', [
+            'transaction_id' => 'fractional-vnd-1',
+            'issue' => 'invalid_amount',
+            'received_dong' => null,
+        ]);
+    }
+
+    public function test_duplicate_replay_and_second_deposit_are_distinguished(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $payment = $this->existingPayment($connection);
+        $base = [
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connection->account_xid,
+            'account_number' => $connection->account_number,
+            'amount' => 240000,
+            'content' => 'Thanh toan '.$payment->transfer_code,
+        ];
+
+        $this->notify($base + ['transaction_id' => 'deposit-tx-1']);
+        $this->notify($base + ['transaction_id' => 'deposit-tx-1']);
+        $this->notify($base + ['transaction_id' => 'deposit-tx-2']);
+
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'paid']);
+        $this->assertDatabaseHas('bank_hub_payments', ['order_id' => $payment->order_id, 'transaction_id' => 'deposit-tx-1']);
+        $this->assertDatabaseHas('payment_reconciliations', ['issue' => 'duplicate', 'transaction_id' => 'deposit-tx-1']);
+        $this->assertDatabaseHas('payment_reconciliations', ['issue' => 'second_deposit', 'transaction_id' => 'deposit-tx-2']);
+        $this->assertDatabaseHas('payment_notifications', ['transaction_id' => 'deposit-tx-1', 'issue' => 'processed']);
+        $this->assertDatabaseHas('payment_notifications', ['transaction_id' => 'deposit-tx-2', 'issue' => 'second_deposit']);
+    }
+
+    public function test_cross_tenant_notification_replay_cannot_pay_the_second_shop(): void
+    {
+        [$tenantA] = $this->actingAsTenantRole();
+        [$tenantB] = $this->actingAsTenantRole();
+        $connectionA = $this->bankConnection($tenantA->id);
+        $connectionB = $this->bankConnection($tenantB->id);
+        $paymentA = $this->existingPayment($connectionA, null, 'ORD-CROSS-A');
+        $paymentB = $this->existingPayment($connectionB, null, 'ORD-CROSS-B');
+
+        $this->notify([
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connectionA->account_xid,
+            'account_number' => $connectionA->account_number,
+            'transaction_id' => 'global-deposit-1',
+            'amount' => 240000,
+            'content' => 'Thanh toan '.$paymentA->transfer_code,
+        ]);
+        $this->notify([
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connectionB->account_xid,
+            'account_number' => $connectionB->account_number,
+            'transaction_id' => 'global-deposit-1',
+            'amount' => 240000,
+            'content' => 'Thanh toan '.$paymentB->transfer_code,
+        ]);
+
+        $this->assertDatabaseHas('orders', ['id' => $paymentA->order_id, 'financial_status' => 'paid']);
+        $this->assertDatabaseHas('orders', ['id' => $paymentB->order_id, 'financial_status' => 'pending']);
+        $this->assertNull($paymentB->fresh()->transaction_id);
+        $this->assertDatabaseHas('payment_reconciliations', [
+            'order_id' => $paymentB->order_id,
+            'issue' => 'duplicate',
+            'transaction_id' => 'global-deposit-1',
+        ]);
+        $this->assertDatabaseCount('payment_notifications', 1);
+
+        PaymentNotification::create([
+            'provider' => 'sepay_bank_hub',
+            'transaction_id' => 'global-deposit-inflight',
+            'transfer_type' => 'credit',
+            'issue' => 'received',
+            'tenant_id' => $tenantA->id,
+            'received_dong' => 240000,
+            'status' => PaymentNotification::OPEN,
+        ]);
+
+        $this->notify([
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connectionB->account_xid,
+            'account_number' => $connectionB->account_number,
+            'transaction_id' => 'global-deposit-inflight',
+            'amount' => 240000,
+            'content' => 'Thanh toan '.$paymentB->transfer_code,
+        ]);
+
+        $this->assertDatabaseHas('orders', ['id' => $paymentB->order_id, 'financial_status' => 'pending']);
+        $this->assertNull($paymentB->fresh()->transaction_id);
+        $this->assertDatabaseHas('payment_reconciliations', [
+            'order_id' => $paymentB->order_id,
+            'issue' => 'duplicate',
+            'transaction_id' => 'global-deposit-inflight',
+        ]);
+        $this->assertDatabaseCount('payment_notifications', 2);
+    }
+
+    public function test_unmatched_ipn_is_masked_in_central_inbox_for_superadmin_only(): void
+    {
+        $this->actingAsTenantRole();
+
+        $this->notify([
+            'transfer_type' => 'credit',
+            'bank_account_xid' => Str::uuid()->toString(),
+            'account_number' => '9999999999',
+            'transaction_id' => 'unmatched-secret-tx',
+            'amount' => 240000,
+            'content' => 'SECRET RAW CONTENT BH999X0123456789ABCDEF',
+        ]);
+
+        $notification = PaymentNotification::query()->where('transaction_id', 'unmatched-secret-tx')->sole();
+        $this->assertNull($notification->tenant_id);
+        $this->assertSame('unmatched_reference', $notification->issue);
+        $this->assertSame('9999', $notification->received_account_last4);
+        $this->assertStringNotContainsString('9999999999', json_encode($notification->payload));
+        $this->assertStringNotContainsString('SECRET RAW CONTENT', json_encode($notification->payload));
+
+        $superadmin = User::factory()->create(['is_super_admin' => true]);
+        $request = HttpRequest::create('/api/superadmin/unmatched-payments', 'GET', ['per_page' => 50]);
+        $request->setUserResolver(fn () => $superadmin);
+        $payload = app(UnmatchedPaymentController::class)->index($request)->getData(true);
+
+        $this->assertSame('unmatched-secret-tx', $payload['data'][0]['transaction_id']);
+        $this->assertSame('9999', $payload['data'][0]['received_account_last4']);
+        $this->assertStringNotContainsString('9999999999', json_encode($payload));
+        $this->assertStringNotContainsString('SECRET RAW CONTENT', json_encode($payload));
+
+        $merchant = User::factory()->create(['is_super_admin' => false]);
+        $request->setUserResolver(fn () => $merchant);
+        $this->expectException(HttpException::class);
+        app(UnmatchedPaymentController::class)->index($request);
+    }
+
+    public function test_provider_simulation_malformed_success_is_uncertain_and_not_retried(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $token = str_repeat('c', 64);
+        $payment = $this->existingPayment($connection, $token);
+
+        Http::preventStrayRequests();
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'sandbox-token'], 201),
+            self::BASE_URL.'/transaction/create' => Http::response(['unexpected' => true], 201),
+        ]);
+
+        $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
+        $headers = ['X-Payment-Token' => $token];
+        $body = ['order_number' => $payment->order->order_number];
+
+        $this->postJson($url, $body, $headers)->assertStatus(502);
+        $this->assertNotNull($payment->fresh()->simulation_requested_at);
+        $this->assertSame('uncertain', $payment->fresh()->simulation_state);
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), $headers)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.simulation_state', 'uncertain')
+            ->assertJsonPath('data.can_simulate', false);
+
+        $this->travel(31)->seconds();
+        $this->postJson($url, $body, $headers)
+            ->assertStatus(202)
+            ->assertJsonPath('data.duplicate', true)
+            ->assertJsonPath('data.simulation_state', 'uncertain');
+
+        $creates = collect(Http::recorded())
+            ->filter(fn (array $pair): bool => $pair[0]->url() === self::BASE_URL.'/transaction/create');
+        $this->assertCount(1, $creates);
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'pending']);
+    }
+
+    public function test_server_error_and_timeout_are_uncertain_and_never_post_again_after_30_seconds(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $payments = [];
+        $calls = 0;
+
+        foreach (['e', 'f'] as $index => $char) {
+            $token = str_repeat($char, 64);
+            $payments[] = [$this->existingPayment($connection, $token, 'ORD-UNCERTAIN-'.$index), $token];
+        }
+
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use (&$calls) {
+            if ($request->url() === self::BASE_URL.'/token') {
+                return Http::response(['access_token' => 'sandbox-token'], 201);
+            }
+
+            $calls++;
+            if ($calls === 1) {
+                return Http::response(['message' => 'server error'], 500);
+            }
+
+            throw new ConnectionException('timeout');
+        });
+
+        $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
+
+        foreach ($payments as [$payment, $token]) {
+            $headers = ['X-Payment-Token' => $token];
+            $body = ['order_number' => $payment->order->order_number];
+
+            $this->postJson($url, $body, $headers)->assertStatus(502);
+            $this->assertSame('uncertain', $payment->fresh()->simulation_state);
+            $this->travel(31)->seconds();
+
+            $this->postJson($url, $body, $headers)
+                ->assertStatus(202)
+                ->assertJsonPath('data.duplicate', true)
+                ->assertJsonPath('data.simulation_state', 'uncertain');
+            $this->assertSame('uncertain', $payment->fresh()->simulation_state);
+        }
+
+        $this->assertSame(2, $calls);
+        $this->assertDatabaseHas('orders', ['id' => $payments[0][0]->order_id, 'financial_status' => 'pending']);
+        $this->assertDatabaseHas('orders', ['id' => $payments[1][0]->order_id, 'financial_status' => 'pending']);
+    }
+
+    public function test_expired_qr_reports_expired_status_and_late_ipn_is_reconciled(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $token = str_repeat('d', 64);
+        $payment = $this->existingPayment($connection, $token);
+        $payment->update(['expires_at' => now()->subMinute()]);
+
+        $status = $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), ['X-Payment-Token' => $token])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'expired')
+            ->assertJsonPath('data.qr_url', null)
+            ->assertJsonPath('data.can_simulate', false);
+        $this->assertSame($payment->expires_at->toIso8601String(), $status->json('data.expires_at'));
+
+        $this->notify([
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connection->account_xid,
+            'account_number' => $connection->account_number,
+            'transaction_id' => 'late-expired-tx',
+            'amount' => 240000,
+            'content' => 'Thanh toan '.$payment->transfer_code,
+        ]);
+
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'pending']);
+        $this->assertDatabaseHas('payment_reconciliations', ['issue' => 'late', 'transaction_id' => 'late-expired-tx']);
+        $this->assertDatabaseHas('payment_notifications', ['transaction_id' => 'late-expired-tx', 'issue' => 'late']);
+    }
+
+    private function bankConnection(string $tenantId): BankHubConnection
+    {
+        return BankHubConnection::create([
+            'tenant_id' => $tenantId,
+            'company_xid' => Str::uuid()->toString(),
+            'account_xid' => Str::uuid()->toString(),
+            'bank_bin' => '970422',
+            'bank_name' => 'MBBank',
+            'account_number' => '0123456789',
+            'account_holder' => 'NGUYEN VAN A',
+            'accounts_checked_at' => now(),
+        ]);
+    }
+
+    private function existingPayment(BankHubConnection $connection, ?string $token = null, ?string $orderNumber = null): BankHubPayment
     {
         $order = Order::create([
-            'order_number' => 'ORD-BANK-HUB',
+            'order_number' => $orderNumber ?? 'ORD-BANK-HUB',
             'customer_name' => 'Checkout Customer',
             'customer_phone' => '0901234567',
             'shipping_address' => ['address' => '1 Test Street'],
@@ -328,7 +648,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
         ]);
 
         return $order->bankHubPayment()->create([
-            'transfer_code' => 'BH'.$connection->id.'X0123456789ABCDEF',
+            'transfer_code' => 'BH'.$connection->id.'X'.strtoupper(substr(hash('sha256', $orderNumber ?? 'ORD-BANK-HUB'), 0, 16)),
             'token_hash' => hash('sha256', $token ?? Str::random(48)),
             'account_xid' => $connection->account_xid,
             'bank_bin' => $connection->bank_bin,

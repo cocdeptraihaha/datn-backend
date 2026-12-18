@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\SuperAdmin\TemplateController;
 use App\Http\Controllers\Api\SuperAdmin\TenantDomainController;
 use App\Http\Controllers\Api\SuperAdmin\TenantExportController;
 use App\Http\Controllers\Api\SuperAdmin\TransactionController;
+use App\Http\Controllers\Api\SuperAdmin\UnmatchedPaymentController;
 use App\Http\Middleware\EnforceSupportAccess;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
@@ -248,6 +249,7 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     Route::middleware('platform.permission:operations.view')->group(function () {
         Route::get('/payment-monitoring', [PaymentMonitoringController::class, 'index']);
         Route::get('/payment-monitoring/{tenantId}', [PaymentMonitoringController::class, 'show']);
+        Route::get('/payments/unmatched', [UnmatchedPaymentController::class, 'index']);
         Route::get('/resources', [PlatformResourceController::class, 'overview']);
         Route::get('/resources/{id}', [PlatformResourceController::class, 'forTenant']);
     });

@@ -14,11 +14,13 @@ class StoreInvoiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'order_id' => 'required|integer',
-            'invoice_number' => 'required|string|unique:invoices',
-            'total_amount' => 'required|numeric',
+            'order_id' => 'required|integer|min:1',
+            // Legacy clients may still send these fields; totals, status and
+            // the invoice number are always derived from the order server-side.
+            'invoice_number' => 'nullable|string|max:64',
+            'total_amount' => 'nullable|numeric',
             'vat_amount' => 'nullable|numeric',
-            'status' => 'nullable|string',
+            'status' => 'nullable|string|max:30',
         ];
     }
 }

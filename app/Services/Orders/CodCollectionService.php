@@ -5,6 +5,7 @@ namespace App\Services\Orders;
 use App\Exceptions\CheckoutException;
 use App\Models\Order;
 use App\Models\PaymentEvent;
+use App\Models\PaymentNotice;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 
@@ -17,6 +18,8 @@ use Illuminate\Support\Facades\DB;
  */
 class CodCollectionService
 {
+    public function __construct(private readonly PaymentNoticeService $notices) {}
+
     /**
      * Record that the customer handed cash to the courier.
      */
@@ -132,6 +135,8 @@ class CodCollectionService
 
             // Money is only "paid" once the shop has actually received it.
             $locked->update(['financial_status' => 'paid']);
+
+            $this->notices->notify($locked, PaymentNotice::EVENT_PAID, $reference ?? 'COD-REMITTANCE-'.$locked->id);
 
             return $locked->fresh();
         });

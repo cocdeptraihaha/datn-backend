@@ -13,15 +13,18 @@ use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\Order;
+use App\Models\PaymentReconciliation;
 use App\Services\Checkout\CheckoutSubmissionService;
 use App\Services\Checkout\OrderPlacementService;
 use App\Services\Checkout\QuoteService;
 use App\Services\Customer\CustomerSessionService;
+use App\Services\Orders\PaymentNoticeService;
 use App\Services\Tenant\DashboardCache;
 use App\Services\VNPayService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -34,6 +37,7 @@ class TenantCheckoutController extends Controller
         private readonly OrderPlacementService $placement,
         private readonly CheckoutSubmissionService $submissions,
         private readonly CustomerSessionService $customers,
+        private readonly PaymentNoticeService $notices,
     ) {}
 
     /**
@@ -334,10 +338,10 @@ class TenantCheckoutController extends Controller
             ], 400);
         }
 
-        $orderNumber = $inputData['vnp_TxnRef'];
-        $responseCode = $inputData['vnp_ResponseCode'] ?? null;
-        $transactionStatus = $inputData['vnp_TransactionStatus'] ?? null;
-        $amount = isset($inputData['vnp_Amount']) ? ((float) $inputData['vnp_Amount']) / 100 : 0;
+        $orderNumber = (string) $inputData['vnp_TxnRef'];
+        $responseCode = (string) ($inputData['vnp_ResponseCode'] ?? '');
+        $transactionStatus = (string) ($inputData['vnp_TransactionStatus'] ?? '');
+        $transactionId = trim((string) ($inputData['vnp_TransactionNo'] ?? ''));
 
         $order = Order::where('order_number', $orderNumber)->where('payment_method', 'vnpay')->first();
 
@@ -348,25 +352,129 @@ class TenantCheckoutController extends Controller
             ], 404);
         }
 
-        if ($responseCode === '00' && $transactionStatus === '00') {
-            $order->update([
+        if ($responseCode !== '00' || $transactionStatus !== '00') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Giao dịch VNPAY không thành công hoặc bị hủy',
+                'order' => OrderResource::make($order),
+                'response_code' => $responseCode,
+            ], 422);
+        }
+
+        if ($transactionId === '') {
+            $this->recordVnpayReconciliation($order, 'missing_transaction', null, null, $responseCode);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Giao dịch VNPAY thiếu mã giao dịch',
+                'order' => OrderResource::make($order),
+                'response_code' => $responseCode,
+            ], 422);
+        }
+
+        $amount = $this->vnpayAmountDong($inputData['vnp_Amount'] ?? null);
+        $expected = $order->grandTotalDong();
+
+        if ($amount === null || $amount !== $expected) {
+            $this->recordVnpayReconciliation($order, 'amount_mismatch', $transactionId, $amount, $responseCode);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Số tiền VNPAY không khớp với đơn hàng',
+                'order' => OrderResource::make($order),
+                'response_code' => $responseCode,
+            ], 422);
+        }
+
+        $result = DB::transaction(function () use ($order, $transactionId, $responseCode, $amount) {
+            $locked = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->financial_status === 'paid') {
+                if ($locked->vnpay_transaction_id === $transactionId) {
+                    return ['state' => 'replayed', 'order' => $locked];
+                }
+
+                $this->recordVnpayReconciliation($locked, 'duplicate', $transactionId, $amount, $responseCode);
+
+                return ['state' => 'duplicate', 'order' => $locked];
+            }
+
+            if ($locked->status === 'cancelled' || $locked->financial_status !== 'pending') {
+                $this->recordVnpayReconciliation($locked, 'order_not_pending', $transactionId, $amount, $responseCode);
+
+                return ['state' => 'not_pending', 'order' => $locked];
+            }
+
+            $locked->update([
                 'financial_status' => 'paid',
+                'vnpay_transaction_id' => $transactionId,
+                'vnpay_response_code' => $responseCode,
+                'vnpay_paid_at' => now(),
             ]);
 
-            // Dạng D (protocol): frontend đọc thẳng `success`/`message`/`order`
-            // để hiển thị trang kết quả, nên giữ PHẲNG.
+            $this->notices->notify($locked, 'paid', $transactionId);
+
+            return ['state' => 'paid', 'order' => $locked];
+        });
+
+        if ($result['state'] === 'paid' || $result['state'] === 'replayed') {
             return response()->json([
                 'success' => true,
                 'message' => 'Thanh toán VNPAY thành công',
-                'order' => OrderResource::make($order),
+                'order' => OrderResource::make($result['order']),
             ]);
         }
 
         return response()->json([
             'success' => false,
-            'message' => 'Giao dịch VNPAY không thành công hoặc bị hủy',
-            'order' => OrderResource::make($order),
+            'message' => 'Giao dịch VNPAY không hợp lệ hoặc đã được xử lý',
+            'order' => OrderResource::make($result['order']),
             'response_code' => $responseCode,
         ], 422);
+    }
+
+    private function vnpayAmountDong(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            $value = (string) $value;
+        }
+
+        if (! is_string($value) || preg_match('/\A\d{1,15}\z/', $value) !== 1) {
+            return null;
+        }
+
+        $cents = (int) $value;
+
+        return $cents % 100 === 0 ? intdiv($cents, 100) : null;
+    }
+
+    private function recordVnpayReconciliation(
+        Order $order,
+        string $issue,
+        ?string $transactionId,
+        ?int $received,
+        string $responseCode,
+    ): void {
+        $exists = PaymentReconciliation::query()
+            ->where('source', 'vnpay')
+            ->where('issue', $issue)
+            ->where('transaction_id', $transactionId)
+            ->where('order_id', $order->id)
+            ->exists();
+
+        if ($exists) {
+            return;
+        }
+
+        PaymentReconciliation::create([
+            'order_id' => $order->id,
+            'source' => 'vnpay',
+            'issue' => $issue,
+            'transaction_id' => $transactionId,
+            'expected_dong' => $order->grandTotalDong(),
+            'received_dong' => $received,
+            'payload' => ['response_code' => $responseCode],
+            'status' => PaymentReconciliation::OPEN,
+        ]);
     }
 }
