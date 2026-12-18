@@ -306,16 +306,16 @@ class SitePageService
         }
 
         $version = $page->published_version ?? 0;
-        $payload = Cache::remember(
+        $cached = Cache::remember(
             $this->publicCacheKey($page->slug, $version),
             now()->addMinutes(10),
-            fn () => $this->hydrateMedia($page->published_data ?? []),
+            fn () => $this->hydrateMediaArray($page->published_data),
         );
 
         return [
             'slug' => $page->slug,
             'title' => $page->published_title ?? $page->title,
-            'published_data' => $payload,
+            'published_data' => $this->normalizeWireShape(is_array($cached) ? $cached : []),
         ];
     }
 
@@ -371,11 +371,16 @@ class SitePageService
 
     public function hydrateMedia(array $payload): array
     {
+        return $this->normalizeWireShape($this->hydrateMediaArray($payload));
+    }
+
+    private function hydrateMediaArray(array $payload): array
+    {
         $ids = [];
         $this->collectMediaIds($payload, $ids);
 
         if ($ids === []) {
-            return $this->normalizeWireShape($payload);
+            return $payload;
         }
 
         $media = Media::query()
@@ -383,7 +388,7 @@ class SitePageService
             ->get()
             ->keyBy('id');
 
-        return $this->normalizeWireShape($this->hydrateValue($payload, $media));
+        return $this->hydrateValue($payload, $media);
     }
 
     /**
@@ -1337,6 +1342,6 @@ class SitePageService
 
     private function publicCacheKey(string $slug, int $version): string
     {
-        return 'tenant_'.(tenant('id') ?? 'central').'_site_page_'.$slug.'_v'.$version;
+        return 'tenant_'.(tenant('id') ?? 'central').'_site_page_'.$slug.'_v'.$version.'_payload2';
     }
 }

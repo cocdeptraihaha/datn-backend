@@ -299,6 +299,81 @@ class SitePageApiTest extends TenantApiTestCase
         $this->assertZonesObject($public, 'data.published_data.zones');
     }
 
+    public function test_serialized_cache_keeps_puck_wire_shape_for_empty_objects_and_lists(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        config([
+            'cache.stores.serialized_array' => [
+                'driver' => 'array',
+                'serialize' => true,
+            ],
+            'cache.default' => 'serialized_array',
+        ]);
+        $this->assertNotContains(\stdClass::class, config('cache.serializable_classes'));
+
+        $media = Media::create([
+            'disk' => 'public',
+            'path' => 'media/serialized.jpg',
+            'url' => 'http://cdn.test/media/serialized.jpg',
+            'mime_type' => 'image/jpeg',
+            'size_bytes' => 12,
+            'alt_text' => 'Ảnh cache',
+        ]);
+        $this->page('about', [
+            'published_version' => 7,
+            'published_data' => [
+                'content' => [
+                    ['type' => 'ImageSection', 'props' => ['image' => ['mediaId' => $media->id, 'alt' => 'Ảnh']]],
+                    ['type' => 'RichTextSection', 'props' => []],
+                    ['type' => 'GridSection', 'props' => [
+                        'column1' => [['type' => 'FaqCategories', 'props' => []]],
+                        'column2' => [],
+                    ]],
+                ],
+                'root' => ['props' => []],
+                'zones' => [],
+            ],
+        ]);
+        $this->page('contact', [
+            'published_version' => 2,
+            'published_data' => [
+                'content' => [['type' => 'RichTextSection', 'props' => []]],
+                'root' => ['props' => ['title' => 'Liên hệ']],
+                'zones' => [
+                    'hero-slot' => [['type' => 'FaqCategories', 'props' => []]],
+                    'empty-slot' => [],
+                ],
+            ],
+        ]);
+
+        $read = function (string $slug) use ($domain): object {
+            $response = $this->getJson($this->tenantUrl($domain, 'site-pages/'.$slug))->assertOk();
+            $this->assertStringNotContainsString('__PHP_Incomplete_Class_Name', $response->getContent());
+
+            return json_decode($response->getContent(), false, 512, JSON_THROW_ON_ERROR)->data->published_data;
+        };
+
+        foreach (['cold', 'warm'] as $cacheState) {
+            $about = $read('about');
+            $this->assertSame([], (array) $about->zones, $cacheState);
+            $this->assertSame([], (array) $about->root->props, $cacheState);
+            $this->assertIsArray($about->content, $cacheState);
+            $this->assertCount(3, $about->content, $cacheState);
+            $this->assertSame('http://cdn.test/media/serialized.jpg', $about->content[0]->props->image->media->url, $cacheState);
+            $this->assertSame([], (array) $about->content[1]->props, $cacheState);
+            $this->assertIsArray($about->content[2]->props->column1, $cacheState);
+            $this->assertSame([], (array) $about->content[2]->props->column1[0]->props, $cacheState);
+            $this->assertIsArray($about->content[2]->props->column2, $cacheState);
+
+            $contact = $read('contact');
+            $this->assertSame(['hero-slot', 'empty-slot'], array_keys((array) $contact->zones), $cacheState);
+            $this->assertIsArray($contact->zones->{'hero-slot'}, $cacheState);
+            $this->assertSame([], (array) $contact->zones->{'hero-slot'}[0]->props, $cacheState);
+            $this->assertIsArray($contact->zones->{'empty-slot'}, $cacheState);
+        }
+    }
+
     public function test_empty_zones_in_old_persisted_rows_is_normalized_on_read(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
