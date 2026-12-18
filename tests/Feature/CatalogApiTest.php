@@ -8,33 +8,6 @@ use Tests\TenantApiTestCase;
 
 class CatalogApiTest extends TenantApiTestCase
 {
-    public function test_owner_can_create_category_and_product_with_variants(): void
-    {
-        [, , $domain] = $this->actingAsTenantRole('owner');
-
-        $category = $this->postJson($this->adminUrl('admin/categories'), [
-            'name' => 'Điện thoại',
-        ])->assertCreated()->json('data');
-
-        $this->postJson($this->adminUrl('admin/products'), [
-            'category_id' => $category['id'],
-            'name' => 'Điện thoại mẫu',
-            'brand' => 'Example',
-            'base_price' => 12000000,
-            'specs' => ['ram' => '8GB'],
-            'variants' => [
-                ['sku' => 'PHONE-BLACK-128', 'price' => 12000000, 'stock_quantity' => 4],
-                ['sku' => 'PHONE-WHITE-128', 'price' => 12100000, 'stock_quantity' => 3],
-            ],
-        ])->assertCreated()
-            ->assertJsonPath('data.name', 'Điện thoại mẫu')
-            ->assertJsonCount(2, 'data.variants');
-
-        $this->getJson($this->tenantUrl($domain, 'products'))
-            ->assertOk()
-            ->assertJsonFragment(['name' => 'Điện thoại mẫu']);
-    }
-
     public function test_only_root_categories_accept_a_cover_image(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');

@@ -2,13 +2,9 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Cart;
-use App\Models\CartItem;
 use App\Models\Discount;
 use App\Models\DiscountRedemption;
 use App\Models\Order;
-use App\Models\Product;
-use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
 
 class CheckoutDiscountQuoteTest extends TenantApiTestCase
@@ -16,8 +12,8 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
     public function test_percentage_coupon_reduces_totals_and_allocates_per_line(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('400000.00', 10);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('400000.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
         Discount::create(['code' => 'TEN', 'type' => 'percentage', 'value' => '10.00']);
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
@@ -35,8 +31,8 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
     public function test_full_percentage_coupon_is_zero_payable_and_blocked_for_banking(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('100.00', 5);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('100.00', 5);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
         Discount::create(['code' => 'FREE', 'type' => 'percentage', 'value' => '100.00']);
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
@@ -51,8 +47,8 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
     public function test_fractional_percentage_is_calculated_in_integer_basis_points(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('400000.00', 10);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('400000.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
         Discount::create(['code' => 'HALF', 'type' => 'percentage', 'value' => '12.50']);
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
@@ -67,8 +63,8 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
     public function test_fixed_coupon_is_capped_at_the_goods_total(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('350.00', 5);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('350.00', 5);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
         Discount::create(['code' => 'BIG', 'type' => 'fixed', 'value' => '100000.00']);
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
@@ -84,8 +80,8 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
     public function test_unknown_or_ineligible_coupon_is_rejected_explicitly(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('100.00', 5);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('100.00', 5);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
 
         $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -109,12 +105,12 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
     public function test_order_records_one_redemption_and_line_discounts(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('400000.00', 10);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('400000.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
         $discount = Discount::create(['code' => 'ONCE', 'type' => 'percentage', 'value' => '10.00']);
 
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge(
-            $this->checkoutPayload($sessionId),
+            $this->makeCheckoutPayload($sessionId),
             ['coupon_code' => 'ONCE'],
         ), ['Idempotency-Key' => 'coupon-once-'.uniqid()])
             ->assertCreated()
@@ -137,15 +133,15 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
             'usage_limit' => 1,
         ]);
 
-        $first = $this->makeVariant('100000.00', 10);
+        $first = $this->makeCheckoutVariant('100000.00', 10);
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge(
-            $this->checkoutPayload($this->makeCart($first, 1)),
+            $this->makeCheckoutPayload($this->makeCheckoutCart($first, 1)),
             ['coupon_code' => 'LAST'],
         ), ['Idempotency-Key' => 'limit-a-'.uniqid()])->assertCreated();
 
-        $second = $this->makeVariant('100000.00', 10);
+        $second = $this->makeCheckoutVariant('100000.00', 10);
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge(
-            $this->checkoutPayload($this->makeCart($second, 1)),
+            $this->makeCheckoutPayload($this->makeCheckoutCart($second, 1)),
             ['coupon_code' => 'LAST'],
         ), ['Idempotency-Key' => 'limit-b-'.uniqid()])
             ->assertStatus(422)
@@ -153,44 +149,5 @@ class CheckoutDiscountQuoteTest extends TenantApiTestCase
 
         $this->assertSame(1, DiscountRedemption::count());
         $this->assertSame(1, Order::count());
-    }
-
-    private function makeVariant(string $price, int $stock): ProductVariant
-    {
-        $product = Product::create([
-            'name' => 'Coupon product '.uniqid(),
-            'slug' => 'coupon-'.uniqid(),
-            'base_price' => $price,
-            'is_active' => true,
-        ]);
-
-        return ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => 'SKU-'.uniqid(),
-            'price' => $price,
-            'stock_quantity' => $stock,
-            'is_active' => true,
-        ]);
-    }
-
-    private function makeCart(ProductVariant $variant, int $quantity): string
-    {
-        $sessionId = 'coupon-session-'.uniqid();
-        $cart = Cart::create(['session_id' => $sessionId]);
-        CartItem::create(['cart_id' => $cart->id, 'variant_id' => $variant->id, 'quantity' => $quantity]);
-
-        return $sessionId;
-    }
-
-    private function checkoutPayload(string $sessionId): array
-    {
-        return [
-            'session_id' => $sessionId,
-            'customer_name' => 'Coupon Customer',
-            'customer_phone' => '090'.fake()->numerify('#######'),
-            'customer_email' => null,
-            'shipping_address' => ['address' => '1 Test Street', 'city' => 'HCM'],
-            'payment_method' => 'cod',
-        ];
     }
 }

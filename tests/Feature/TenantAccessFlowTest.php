@@ -70,18 +70,6 @@ class TenantAccessFlowTest extends TestCase
         Mail::assertQueued(StaffInvitationMail::class, fn (StaffInvitationMail $mail) => $mail->email === 'staff@example.test');
     }
 
-    public function test_staff_cannot_manage_members_or_access_revenue_dashboard(): void
-    {
-        [$tenant, $staff] = $this->createTenantWithMember('staff');
-        Sanctum::actingAs($staff);
-
-        $this->getJson('/api/admin/staff')
-            ->assertForbidden();
-
-        $this->getJson('/api/admin/dashboard')
-            ->assertForbidden();
-    }
-
     public function test_unauthenticated_and_invalid_token_requests_cannot_manage_tenant_staff(): void
     {
         [$tenant] = $this->createTenantWithMember('owner');
@@ -124,38 +112,6 @@ class TenantAccessFlowTest extends TestCase
         ], config('tenancy.database.central_connection'));
     }
 
-    public function test_staff_cannot_create_or_remove_members_and_denied_requests_have_no_side_effects(): void
-    {
-        [$tenant, $staff] = $this->createTenantWithMember('staff');
-        $targetStaff = User::factory()->create();
-        $targetMembership = UserTenant::create([
-            'user_id' => $targetStaff->id,
-            'tenant_id' => $tenant->id,
-            'role' => 'staff',
-        ]);
-        $userCount = User::count();
-        $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
-        Sanctum::actingAs($staff);
-        $url = '/api/admin/staff';
-
-        $this->postJson($url.'/invitations', [
-            'name' => 'Forbidden Staff',
-            'email' => 'forbidden-staff@example.test',
-            'groups' => ['orders'],
-        ])->assertForbidden();
-
-        $this->deleteJson($url.'/'.$targetMembership->id)->assertForbidden();
-
-        $this->assertSame($userCount, User::count());
-        $this->assertSame($membershipCount, UserTenant::where('tenant_id', $tenant->id)->count());
-        $this->assertDatabaseMissing('users', ['email' => 'forbidden-staff@example.test']);
-        $this->assertDatabaseHas('user_tenants', [
-            'id' => $targetMembership->id,
-            'tenant_id' => $tenant->id,
-            'user_id' => $targetStaff->id,
-        ], config('tenancy.database.central_connection'));
-    }
-
     public function test_admin_cannot_remove_another_admin(): void
     {
         [$tenant, $admin] = $this->createTenantWithMember('admin');
@@ -187,22 +143,6 @@ class TenantAccessFlowTest extends TestCase
         $this->withHeader('X-Tenant-Id', $tenantB->id)
             ->getJson('/api/admin/staff')
             ->assertForbidden();
-    }
-
-    public function test_member_from_another_tenant_cannot_be_removed(): void
-    {
-        [$tenantA, $ownerA] = $this->createTenantWithMember('owner', 'store-a.localhost');
-        [$tenantB, $staffB] = $this->createTenantWithMember('staff', 'store-b.localhost');
-        Sanctum::actingAs($ownerA);
-        $membershipB = UserTenant::where('user_id', $staffB->id)->firstOrFail();
-
-        $this->deleteJson('/api/admin/staff/'.$membershipB->id)
-            ->assertNotFound();
-
-        $this->assertDatabaseHas('user_tenants', [
-            'id' => $membershipB->id,
-            'tenant_id' => $tenantB->id,
-        ], config('tenancy.database.central_connection'));
     }
 
     private function createTenantWithMember(string $role, string $domain = 'store-a.localhost'): array

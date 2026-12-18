@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Order;
 use App\Models\PaymentEvent;
 use App\Models\User;
 use App\Models\UserTenant;
@@ -10,10 +9,13 @@ use App\Support\StaffPermissionCatalog;
 use Database\Factories\TenantFactory;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\CreatesOrderFixtures;
 use Tests\TenantApiTestCase;
 
 class OrderEvidenceExposureTest extends TenantApiTestCase
 {
+    use CreatesOrderFixtures;
+
     public function test_public_order_lookup_never_exposes_cod_evidence(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
@@ -98,16 +100,9 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
         ]);
         Sanctum::actingAs($staff);
 
-        $staffOrder = Order::create([
-            'order_number' => 'ORD-EXP-5',
-            'customer_name' => 'Khách',
-            'customer_phone' => '0900000009',
+        $staffOrder = $this->makeOrder('ORD-EXP-5', [
             'status' => 'confirmed',
             'fulfillment_status' => 'unfulfilled',
-            'payment_method' => 'cod',
-            'grand_total' => '100000.00',
-            'subtotal' => '100000.00',
-            'shipping_address' => ['address' => '1 Trần Phú'],
         ]);
 
         $actions = $this->withHeader('X-Tenant-Id', $tenant->id)
@@ -150,16 +145,9 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
         ]);
         Sanctum::actingAs($staff);
 
-        $order = Order::create([
-            'order_number' => 'ORD-EXP-7',
-            'customer_name' => 'Khách',
-            'customer_phone' => '0900000009',
+        $order = $this->makeOrder('ORD-EXP-7', [
             'status' => 'confirmed',
             'fulfillment_status' => 'unfulfilled',
-            'payment_method' => 'cod',
-            'grand_total' => '100000.00',
-            'subtotal' => '100000.00',
-            'shipping_address' => ['address' => '1 Trần Phú'],
         ]);
 
         $this->withHeader('X-Tenant-Id', $tenant->id)
@@ -184,34 +172,13 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
                 'permissions' => StaffPermissionCatalog::permissionsForGroups(['orders']),
             ]);
 
-        $order = Order::create([
-            'order_number' => 'ORD-EXP-8',
-            'customer_name' => 'Khách',
-            'customer_phone' => '0900000009',
+        $order = $this->makeOrder('ORD-EXP-8', [
             'status' => 'confirmed',
             'fulfillment_status' => 'unfulfilled',
-            'payment_method' => 'cod',
-            'grand_total' => '100000.00',
-            'subtotal' => '100000.00',
-            'shipping_address' => ['address' => '1 Trần Phú'],
         ]);
 
         $this->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['fulfillment_status' => 'fulfilled'])
             ->assertOk()
             ->assertJsonPath('data.fulfillment_status', 'fulfilled');
-    }
-
-    private function makeOrder(string $number): Order
-    {
-        return Order::create([
-            'order_number' => $number,
-            'customer_name' => 'Khách',
-            'customer_phone' => '0900000009',
-            'status' => 'open',
-            'payment_method' => 'cod',
-            'grand_total' => '100000.00',
-            'subtotal' => '100000.00',
-            'shipping_address' => ['address' => '1 Trần Phú'],
-        ]);
     }
 }

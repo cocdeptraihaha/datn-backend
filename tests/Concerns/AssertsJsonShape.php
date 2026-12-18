@@ -24,6 +24,22 @@ trait AssertsJsonShape
     }
 
     /**
+     * Khẳng định JSON tại `$path` có đủ các key bắt buộc `$keys` (cho phép key thừa/nullable).
+     *
+     * @param  array<int, string>  $keys
+     */
+    protected function assertRequiredJsonKeys(TestResponse $response, array $keys, string $path = 'data'): void
+    {
+        $node = $response->json($path);
+
+        $this->assertIsArray($node, "JSON path [{$path}] phải là array/object.");
+
+        foreach ($keys as $key) {
+            $this->assertArrayHasKey($key, $node, "JSON path [{$path}] thiếu key [{$key}].");
+        }
+    }
+
+    /**
      * Khẳng định mọi item trong list tại `$path` có cùng bộ key `$expected`.
      *
      * @param  array<int, string>  $expected

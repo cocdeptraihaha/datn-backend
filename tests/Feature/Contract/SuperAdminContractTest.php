@@ -10,17 +10,17 @@ use App\Models\PlatformInvoice;
 use App\Models\Tenant;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
+use Tests\Concerns\CreatesPlatformTenants;
 use Tests\TestCase;
 
 class SuperAdminContractTest extends TestCase
 {
-    use AssertsJsonShape, RefreshDatabase;
+    use AssertsJsonShape, CreatesPlatformTenants, RefreshDatabase;
 
     private const BASE = '/api/superadmin';
 
@@ -36,11 +36,6 @@ class SuperAdminContractTest extends TestCase
 
         $admin = User::factory()->create(['is_super_admin' => true]);
         Sanctum::actingAs($admin);
-    }
-
-    private function makeTenant(array $attributes = []): Tenant
-    {
-        return Event::fakeFor(fn () => TenantFactory::new()->create($attributes));
     }
 
     private function url(string $path): string
@@ -59,10 +54,10 @@ class SuperAdminContractTest extends TestCase
         $response = $this->getJson($this->url('tenants'))->assertOk();
 
         $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        $first = $response->json('data.0');
-        foreach (['id', 'created_at', 'updated_at', 'data', 'status', 'features_override', 'domains', 'users', 'active_subscription'] as $key) {
-            $this->assertArrayHasKey($key, $first, "tenant thiếu key [{$key}]");
-        }
+        $this->assertRequiredJsonKeys($response, [
+            'id', 'created_at', 'updated_at', 'data', 'status',
+            'features_override', 'domains', 'users', 'active_subscription',
+        ], 'data.0');
         $response->assertJsonPath('meta.total', 3);
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame(['shopone', 'poolclaimed', 'shopsusp'], $ids);

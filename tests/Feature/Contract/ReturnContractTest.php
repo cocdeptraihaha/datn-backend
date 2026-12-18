@@ -5,7 +5,10 @@ namespace Tests\Feature\Contract;
 use App\Models\Location;
 use App\Models\Media;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\OrderReturn;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
@@ -80,13 +83,18 @@ class ReturnContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.images.0.id', $media->id);
         $response->assertJsonPath('data.images.0.url', 'https://cdn.test/return.webp');
         $response->assertJsonPath('data.images.0.alt_text', 'Minh chứng');
+
+        $this->getJson($this->adminUrl('admin/orders/'.$order->id))
+            ->assertOk()
+            ->assertJsonPath('data.returns.0.images.0.url', 'https://cdn.test/return.webp');
+
+        $this->deleteJson($this->adminUrl('admin/media/'.$media->id))->assertStatus(422);
     }
 
     public function test_restock_returns_success_and_is_single_use(): void
     {
         $this->actingAsTenantRole('owner');
-        Location::create(['name' => 'Kho mặc định', 'code' => 'DEF-1', 'is_default' => true]);
-        $order = $this->makeOrder();
+        [$order, $variant, $location] = $this->makeOrderWithVariant(stock: 0, quantity: 1);
         $returnId = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
             'reason' => 'Hoàn',
         ])->json('data.id');
@@ -99,6 +107,30 @@ class ReturnContractTest extends TenantApiTestCase
         $this->postJson($this->adminUrl('admin/returns/'.$returnId.'/restock'))
             ->assertStatus(400)
             ->assertJsonPath('error', 'Return is already restocked.');
+
+        $this->assertDatabaseHas('inventory_levels', [
+            'location_id' => $location->id,
+            'variant_id' => $variant->id,
+            'on_hand' => 1,
+        ]);
+    }
+
+    public function test_restocked_return_on_create_restores_inventory_to_default_location(): void
+    {
+        $this->actingAsTenantRole('owner');
+        [$order, $variant, $location] = $this->makeOrderWithVariant(stock: 2, quantity: 2);
+
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
+            'reason' => 'Customer returned item',
+            'status' => 'restocked',
+        ])->assertCreated()->assertJsonPath('data.status', 'restocked');
+
+        $this->assertDatabaseHas('inventory_levels', [
+            'location_id' => $location->id,
+            'variant_id' => $variant->id,
+            'on_hand' => 2,
+            'available' => 2,
+        ]);
     }
 
     public function test_process_return_keeps_the_error_key_on_failure(): void
@@ -133,5 +165,42 @@ class ReturnContractTest extends TenantApiTestCase
             'grand_total' => 100,
             'shipping_address' => ['city' => 'HCMC'],
         ]);
+    }
+
+    /**
+     * @return array{0: Order, 1: ProductVariant, 2: Location}
+     */
+    private function makeOrderWithVariant(int $stock, int $quantity): array
+    {
+        $location = Location::create([
+            'name' => 'Kho mặc định',
+            'code' => 'DEF-'.uniqid(),
+            'is_default' => true,
+        ]);
+
+        $product = Product::create([
+            'name' => 'Return item '.uniqid(),
+            'slug' => 'return-item-'.uniqid(),
+        ]);
+
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'RET-'.uniqid(),
+            'price' => 100,
+            'stock_quantity' => $stock,
+        ]);
+
+        $order = $this->makeOrder();
+        OrderItem::create([
+            'order_id' => $order->id,
+            'variant_id' => $variant->id,
+            'product_name' => 'Return item',
+            'sku' => $variant->sku,
+            'price' => 100,
+            'quantity' => $quantity,
+            'total' => 100 * $quantity,
+        ]);
+
+        return [$order, $variant, $location];
     }
 }

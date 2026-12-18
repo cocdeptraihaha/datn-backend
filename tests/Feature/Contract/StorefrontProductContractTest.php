@@ -6,11 +6,12 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Tests\Concerns\AssertsJsonShape;
+use Tests\Concerns\CreatesProductFixtures;
 use Tests\TenantApiTestCase;
 
 class StorefrontProductContractTest extends TenantApiTestCase
 {
-    use AssertsJsonShape;
+    use AssertsJsonShape, CreatesProductFixtures;
 
     public function test_index_puts_tenant_in_meta_and_products_in_data(): void
     {
@@ -110,15 +111,5 @@ class StorefrontProductContractTest extends TenantApiTestCase
         $this->getJson($this->tenantUrl($domain, 'products'))
             ->assertOk()
             ->assertJsonCount(0, 'data');
-    }
-
-    private function makeProduct(string $name, float $price = 100000, bool $active = true): Product
-    {
-        return Product::create([
-            'name' => $name,
-            'slug' => 'sp-'.uniqid(),
-            'base_price' => $price,
-            'is_active' => $active,
-        ]);
     }
 }

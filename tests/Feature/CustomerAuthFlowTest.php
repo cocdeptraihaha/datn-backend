@@ -3,10 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\CustomerLoginOtpMail;
-use App\Models\Customer;
-use App\Models\CustomerAccount;
 use App\Models\CustomerEmailOtp;
-use App\Models\Order;
 use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Support\Facades\Event;
@@ -70,25 +67,6 @@ class CustomerAuthFlowTest extends TenantApiTestCase
         return $this->withHeader('Authorization', 'Bearer '.$token);
     }
 
-    public function test_otp_login_creates_one_central_account_and_a_tenant_profile(): void
-    {
-        [, $domain] = $this->makeTenant();
-
-        $payload = $this->loginWithOtp($domain);
-
-        $this->assertArrayNotHasKey('password', $payload['account']);
-        $this->assertSame(self::EMAIL, $payload['account']['email']);
-
-        $account = CustomerAccount::where('email', self::EMAIL)->firstOrFail();
-        $customer = Customer::where('customer_account_id', $account->id)->firstOrFail();
-
-        $this->withBearer($payload['token'])
-            ->getJson($this->tenantUrl($domain, 'customer/me'))
-            ->assertOk()
-            ->assertJsonPath('data.account.email', self::EMAIL)
-            ->assertJsonPath('data.customer.id', $customer->id);
-    }
-
     public function test_same_email_gets_independent_sessions_per_tenant(): void
     {
         [, $domainA] = $this->makeTenant();
@@ -128,48 +106,6 @@ class CustomerAuthFlowTest extends TenantApiTestCase
         $this->withBearer($customerToken)
             ->getJson('http://'.config('tenancy.root_domain').'/api/admin/dashboard')
             ->assertForbidden();
-    }
-
-    public function test_customer_orders_are_isolated_per_account(): void
-    {
-        [, $domain] = $this->makeTenant();
-        $token = $this->loginWithOtp($domain)['token'];
-
-        $other = Customer::create(['name' => 'Người Khác', 'email' => 'other@example.test', 'phone' => '0900999999']);
-        Order::create([
-            'order_number' => 'ORD-OTHER-1',
-            'customer_id' => $other->id,
-            'customer_name' => 'Người Khác',
-            'customer_phone' => '0900999999',
-            'grand_total' => 100,
-            'shipping_address' => ['address' => '1 Đường A', 'city' => 'HCM'],
-        ]);
-
-        $this->withBearer($token)
-            ->getJson($this->tenantUrl($domain, 'customer/orders'))
-            ->assertOk()
-            ->assertJsonCount(0, 'data');
-
-        $this->withBearer($token)
-            ->getJson($this->tenantUrl($domain, 'customer/orders/ORD-OTHER-1'))
-            ->assertNotFound();
-    }
-
-    public function test_profile_update_syncs_name_to_the_central_account(): void
-    {
-        [, $domain] = $this->makeTenant();
-        $token = $this->loginWithOtp($domain)['token'];
-        $account = CustomerAccount::where('email', self::EMAIL)->firstOrFail();
-
-        $this->withBearer($token)
-            ->putJson($this->tenantUrl($domain, 'customer/profile'), [
-                'name' => 'Tên Mới',
-                'gender' => 'female',
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.name', 'Tên Mới');
-
-        $this->assertSame('Tên Mới', $account->fresh()->name);
     }
 
     public function test_otp_is_single_use_and_wrong_code_is_rejected(): void

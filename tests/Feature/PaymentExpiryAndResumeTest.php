@@ -174,7 +174,7 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
     public function test_authenticated_customer_resumes_pending_payment_with_rotated_token_and_checkout_meta(): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole('owner');
-        [$account, $customer] = $this->createCustomerAccount('resume-owner@example.test');
+        [$account, $customer] = $this->createCustomerAccountFixture('resume-owner@example.test');
         $customerToken = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
         $order = $this->createBankingOrder(['customer_id' => $customer->id], $customer);
         $expiresAt = now()->addMinutes(15)->startOfSecond();
@@ -219,8 +219,8 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
     public function test_resume_requires_customer_ownership_and_matching_tenant(): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole('owner');
-        [, $customer] = $this->createCustomerAccount('owner-a@example.test');
-        $this->createCustomerAccount('owner-b@example.test');
+        [, $customer] = $this->createCustomerAccountFixture('owner-a@example.test');
+        $this->createCustomerAccountFixture('owner-b@example.test');
         $otherAccount = CustomerAccount::where('email', 'owner-b@example.test')->firstOrFail();
         $otherToken = $otherAccount->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
         $order = $this->createBankingOrder(['customer_id' => $customer->id], $customer);
@@ -254,7 +254,7 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
     public function test_resume_rejects_expired_cancelled_and_paid_orders_without_rotating_the_token(): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole('owner');
-        [$account, $customer] = $this->createCustomerAccount('resume-states@example.test');
+        [$account, $customer] = $this->createCustomerAccountFixture('resume-states@example.test');
         $customerToken = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
 
         $cases = [
@@ -330,27 +330,5 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
             'account_holder' => 'NGUYEN VAN A',
             'amount_vnd' => 240000,
         ], $overrides));
-    }
-
-    /**
-     * @return array{0: CustomerAccount, 1: Customer}
-     */
-    private function createCustomerAccount(string $email): array
-    {
-        $account = CustomerAccount::create([
-            'name' => 'Khách Kiểm Thử',
-            'email' => $email,
-            'phone' => '0901234567',
-            'password' => 'password',
-        ]);
-
-        $customer = Customer::create([
-            'customer_account_id' => $account->id,
-            'name' => 'Khách Kiểm Thử',
-            'email' => $email,
-            'phone' => '0901234567',
-        ]);
-
-        return [$account, $customer];
     }
 }

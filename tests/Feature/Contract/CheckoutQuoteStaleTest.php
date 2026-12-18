@@ -2,11 +2,7 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Cart;
-use App\Models\CartItem;
 use App\Models\Order;
-use App\Models\Product;
-use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
 
 class CheckoutQuoteStaleTest extends TenantApiTestCase
@@ -14,9 +10,9 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
     public function test_repriced_quote_returns_409_with_a_token_that_can_then_confirm(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('175.00', 10);
-        $sessionId = $this->makeCart($variant, 2);
-        $payload = $this->checkoutPayload($sessionId);
+        $variant = $this->makeCheckoutVariant('175.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 2);
+        $payload = $this->makeCheckoutPayload($sessionId);
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -53,52 +49,35 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
     public function test_unchanged_quote_places_the_order_normally(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('175.00', 10);
-        $sessionId = $this->makeCart($variant, 2);
+        $variant = $this->makeCheckoutVariant('175.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 2);
 
         $token = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
         ])->assertOk()->json('data.token');
 
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge(
-            $this->checkoutPayload($sessionId),
+            $this->makeCheckoutPayload($sessionId),
             ['quote_token' => $token],
         ), ['Idempotency-Key' => 'current-'.uniqid()])
             ->assertCreated()
             ->assertJsonPath('data.grand_total', '350.00');
     }
 
-    public function test_retry_of_the_same_submission_replays_the_same_order(): void
-    {
-        [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('175.00', 10);
-        $sessionId = $this->makeCart($variant, 2);
-        $payload = $this->checkoutPayload($sessionId);
-        $key = ['Idempotency-Key' => 'replay-'.uniqid()];
-
-        $first = $this->postJson($this->tenantUrl($domain, 'checkout'), $payload, $key)->assertCreated();
-        $second = $this->postJson($this->tenantUrl($domain, 'checkout'), $payload, $key)->assertCreated();
-
-        $this->assertSame($first->json('data.order_number'), $second->json('data.order_number'));
-        $this->assertSame(1, Order::count());
-        $this->assertSame(8, $variant->fresh()->stock_quantity, 'Replay must not deduct stock twice.');
-    }
-
     public function test_same_key_with_a_different_buyer_in_the_same_session_is_rejected(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('100.00', 10);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('100.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
         $key = ['Idempotency-Key' => 'conflict-'.uniqid()];
 
-        $this->postJson($this->tenantUrl($domain, 'checkout'), $this->checkoutPayload($sessionId), $key)
+        $this->postJson($this->tenantUrl($domain, 'checkout'), $this->makeCheckoutPayload($sessionId), $key)
             ->assertCreated();
 
-        $rebuilt = $this->makeVariant('100.00', 10);
-        $this->makeCartInSession($rebuilt, 1, $sessionId);
+        $rebuilt = $this->makeCheckoutVariant('100.00', 10);
+        $this->makeCheckoutCart($rebuilt, 1, $sessionId);
 
-        $otherPayload = $this->checkoutPayload($sessionId);
-        $otherPayload['customer_name'] = 'Different Buyer';
+        $otherPayload = $this->makeCheckoutPayload($sessionId, ['customer_name' => 'Different Buyer']);
 
         $this->postJson($this->tenantUrl($domain, 'checkout'), $otherPayload, $key)
             ->assertStatus(409)
@@ -108,29 +87,12 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
         $this->assertSame(10, $rebuilt->fresh()->stock_quantity);
     }
 
-    public function test_distinct_sessions_sharing_a_key_still_get_their_own_orders(): void
-    {
-        [, , $domain] = $this->actingAsTenantRole('owner');
-        $key = ['Idempotency-Key' => 'shared-guest-'.uniqid()];
-
-        $firstSession = $this->makeCart($this->makeVariant('100.00', 10), 1);
-        $secondSession = $this->makeCart($this->makeVariant('100.00', 10), 1);
-
-        $first = $this->postJson($this->tenantUrl($domain, 'checkout'), $this->checkoutPayload($firstSession), $key)
-            ->assertCreated();
-        $second = $this->postJson($this->tenantUrl($domain, 'checkout'), $this->checkoutPayload($secondSession), $key)
-            ->assertCreated();
-
-        $this->assertNotSame($first->json('data.order_number'), $second->json('data.order_number'));
-        $this->assertSame(2, Order::count());
-    }
-
     public function test_repriced_confirmation_requires_a_new_key_and_never_rebinds_a_placed_order(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('100.00', 10);
-        $sessionId = $this->makeCart($variant, 1);
-        $payload = $this->checkoutPayload($sessionId);
+        $variant = $this->makeCheckoutVariant('100.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
+        $payload = $this->makeCheckoutPayload($sessionId);
         $oldKey = ['Idempotency-Key' => 'reprice-old-'.uniqid()];
 
         $quote = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
@@ -170,8 +132,8 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
     public function test_expired_token_is_rejected_without_creating_an_order(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant('100.00', 10);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant('100.00', 10);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
 
         $token = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -180,55 +142,12 @@ class CheckoutQuoteStaleTest extends TenantApiTestCase
         $this->travel(31)->minutes();
 
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge(
-            $this->checkoutPayload($sessionId),
+            $this->makeCheckoutPayload($sessionId),
             ['quote_token' => $token],
         ), ['Idempotency-Key' => 'expired-'.uniqid()])
             ->assertStatus(409)
             ->assertJsonPath('code', 'quote_expired');
 
         $this->assertSame(0, Order::count());
-    }
-
-    private function makeVariant(string $price, int $stock): ProductVariant
-    {
-        $product = Product::create([
-            'name' => 'Stale product '.uniqid(),
-            'slug' => 'stale-'.uniqid(),
-            'base_price' => $price,
-            'is_active' => true,
-        ]);
-
-        return ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => 'SKU-'.uniqid(),
-            'price' => $price,
-            'stock_quantity' => $stock,
-            'is_active' => true,
-        ]);
-    }
-
-    private function makeCart(ProductVariant $variant, int $quantity): string
-    {
-        return $this->makeCartInSession($variant, $quantity, 'stale-session-'.uniqid());
-    }
-
-    private function makeCartInSession(ProductVariant $variant, int $quantity, string $sessionId): string
-    {
-        $cart = Cart::create(['session_id' => $sessionId]);
-        CartItem::create(['cart_id' => $cart->id, 'variant_id' => $variant->id, 'quantity' => $quantity]);
-
-        return $sessionId;
-    }
-
-    private function checkoutPayload(string $sessionId): array
-    {
-        return [
-            'session_id' => $sessionId,
-            'customer_name' => 'Stale Customer',
-            'customer_phone' => '090'.fake()->numerify('#######'),
-            'customer_email' => null,
-            'shipping_address' => ['address' => '1 Test Street', 'city' => 'HCM'],
-            'payment_method' => 'cod',
-        ];
     }
 }

@@ -229,6 +229,11 @@ class StaffInvitationFlowTest extends TenantApiTestCase
             ->assertNotFound();
         $this->deleteJson($this->adminUrl('admin/staff/'.$memberB->id))
             ->assertNotFound();
+
+        $this->assertDatabaseHas('user_tenants', [
+            'id' => $memberB->id,
+            'tenant_id' => $tenantB->id,
+        ], $this->central());
     }
 
     public function test_explicit_empty_permissions_never_fall_back_to_the_role_allowlist(): void

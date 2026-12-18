@@ -3,6 +3,8 @@
 namespace Tests\Feature\Contract;
 
 use App\Mail\CustomerLoginOtpMail;
+use App\Models\Customer;
+use App\Models\CustomerAccount;
 use App\Models\Order;
 use Illuminate\Support\Facades\Mail;
 use Tests\Concerns\AssertsJsonShape;
@@ -28,6 +30,11 @@ class CustomerAccountContractTest extends TenantApiTestCase
         $this->assertArrayHasKey('customer', $session);
         $this->assertArrayNotHasKey('data', $session);
         $this->assertArrayNotHasKey('password', $session['account']);
+        $this->assertSame(self::EMAIL, $session['account']['email']);
+
+        $account = CustomerAccount::where('email', self::EMAIL)->firstOrFail();
+        $customer = Customer::where('customer_account_id', $account->id)->firstOrFail();
+        $this->assertSame($session['customer']['id'], $customer->id);
 
         $me = $this->withBearer($session['token'])
             ->getJson($this->tenantUrl($domain, 'customer/me'))
@@ -88,6 +95,7 @@ class CustomerAccountContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.name', 'Tên Mới');
         $response->assertJsonPath('data.gender', 'female');
         $this->assertArrayNotHasKey('password', $response->json('data'));
+        $this->assertSame('Tên Mới', CustomerAccount::where('email', self::EMAIL)->firstOrFail()->name);
     }
 
     public function test_customer_orders_are_paginated(): void
@@ -202,6 +210,13 @@ class CustomerAccountContractTest extends TenantApiTestCase
 
         $this->makeOrder($customerId, 'ORD-OWNER-MINE')->update(['status' => 'completed']);
 
+        $other = Customer::create([
+            'name' => 'Người Khác',
+            'email' => 'other@example.test',
+            'phone' => '0900999999',
+        ]);
+        $this->makeOrder($other->id, 'ORD-OWNER-OTHER')->update(['status' => 'completed']);
+
         $orphan = Order::create([
             'order_number' => 'ORD-OWNER-NONE',
             'customer_id' => null,
@@ -218,6 +233,18 @@ class CustomerAccountContractTest extends TenantApiTestCase
 
         $response->assertJsonPath('meta.total', 1);
         $response->assertJsonPath('data.0.order_number', 'ORD-OWNER-MINE');
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.order_number', 'ORD-OWNER-MINE')
+            ->assertJsonMissing(['order_number' => 'ORD-OWNER-OTHER'])
+            ->assertJsonMissing(['order_number' => 'ORD-OWNER-NONE']);
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/orders/ORD-OWNER-OTHER'))
+            ->assertNotFound();
     }
 
     public function test_customer_orders_reject_an_invalid_sort_value(): void

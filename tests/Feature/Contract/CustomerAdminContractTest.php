@@ -39,9 +39,7 @@ class CustomerAdminContractTest extends TenantApiTestCase
         $response->assertJsonPath('meta.summary.total_spent', 150000);
 
         $row = $response->json('data.0');
-        foreach ([...self::CUSTOMER_KEYS, 'orders_count', 'total_spent', 'last_order_at'] as $key) {
-            $this->assertArrayHasKey($key, $row, "row thiếu key [{$key}]");
-        }
+        $this->assertRequiredJsonKeys($response, [...self::CUSTOMER_KEYS, 'orders_count', 'total_spent', 'last_order_at'], 'data.0');
         $this->assertSame(1, $row['orders_count']);
         $this->assertArrayNotHasKey('password', $row);
     }
@@ -49,14 +47,26 @@ class CustomerAdminContractTest extends TenantApiTestCase
     public function test_index_excludes_cancelled_orders_from_the_stats(): void
     {
         $this->actingAsTenantRole('owner');
-        $customer = $this->makeCustomer('Bình');
-        $this->makeOrder($customer, 'ORD-C-2', 200000);
-        $this->makeOrder($customer, 'ORD-C-3', 100000, 'cancelled');
+        $buyer = $this->makeCustomer('Bình');
+        $this->makeOrder($buyer, 'ORD-C-2', 200000);
+        $this->makeOrder($buyer, 'ORD-C-3', 100000, 'cancelled');
+        $cancelledOnly = $this->makeCustomer('Cúc');
+        $this->makeOrder($cancelledOnly, 'ORD-C-B1', 100000, 'cancelled');
 
-        $row = $this->getJson($this->adminUrl('admin/customers'))->assertOk()->json('data.0');
+        $response = $this->getJson($this->adminUrl('admin/customers'))->assertOk();
+        $rows = collect($response->json('data'))->keyBy('id');
 
-        $this->assertSame(1, $row['orders_count']);
-        $this->assertEquals(200000, $row['total_spent']);
+        $this->assertSame(1, $rows[$buyer->id]['orders_count']);
+        $this->assertEquals(200000, $rows[$buyer->id]['total_spent']);
+        $this->assertNotNull($rows[$buyer->id]['last_order_at']);
+
+        $this->assertSame(0, $rows[$cancelledOnly->id]['orders_count']);
+        $this->assertEquals(0, $rows[$cancelledOnly->id]['total_spent']);
+
+        $this->assertEquals(2, $response->json('meta.summary.total_customers'));
+        $this->assertEquals(1, $response->json('meta.summary.buyers'));
+        $this->assertEquals(200000, $response->json('meta.summary.total_spent'));
+        $this->assertSame($buyer->id, $response->json('data.0.id'));
     }
 
     public function test_index_supports_search_and_the_has_orders_filter(): void
@@ -71,6 +81,11 @@ class CustomerAdminContractTest extends TenantApiTestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $buyer->id);
 
+        $this->getJson($this->adminUrl('admin/customers?search='.urlencode($buyer->email)))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $buyer->id);
+
         $this->getJson($this->adminUrl('admin/customers?has_orders=1'))
             ->assertOk()
             ->assertJsonCount(1, 'data')
@@ -81,30 +96,38 @@ class CustomerAdminContractTest extends TenantApiTestCase
     {
         $this->actingAsTenantRole('owner');
         $customer = $this->makeCustomer('Chi');
-        $this->makeOrder($customer, 'ORD-C-4', 100000);
+        $older = $this->makeOrder($customer, 'ORD-C-4', 100000, 'completed');
+        $newer = $this->makeOrder($customer, 'ORD-C-5', 200000, 'open');
+        $cancelled = $this->makeOrder($customer, 'ORD-C-6', 300000, 'cancelled');
+        $older->forceFill(['created_at' => now()->subDays(2)])->save();
+        $newer->forceFill(['created_at' => now()->subDay()])->save();
+        $cancelled->forceFill(['created_at' => now()])->save();
 
         $response = $this->getJson($this->adminUrl('admin/customers/'.$customer->id))->assertOk();
 
         $this->assertEnvelope($response, ['orders']);
-        $response->assertJsonPath('data.orders_count', 1);
-        $response->assertJsonPath('data.total_spent', 100000);
-        $response->assertJsonCount(1, 'meta.orders');
-        $response->assertJsonPath('meta.orders.0.order_number', 'ORD-C-4');
+        $response->assertJsonPath('data.orders_count', 2);
+        $response->assertJsonPath('data.total_spent', 300000);
+        $response->assertJsonCount(3, 'meta.orders');
+        $response->assertJsonPath('meta.orders.0.order_number', 'ORD-C-6');
+        $response->assertJsonPath('meta.orders.1.order_number', 'ORD-C-5');
+        $response->assertJsonPath('meta.orders.2.order_number', 'ORD-C-4');
     }
 
     public function test_update_loyalty_points_returns_the_customer_in_data(): void
     {
         $this->actingAsTenantRole('owner');
         $customer = $this->makeCustomer('Dũng');
+        $customer->update(['loyalty_points' => 5]);
 
         $response = $this->postJson($this->adminUrl('admin/customers/'.$customer->id.'/loyalty-points'), [
-            'points' => 20,
+            'points' => 3,
             'type' => 'add',
         ])->assertOk();
 
         $response->assertJsonPath('message', 'Loyalty points updated successfully');
         $this->assertJsonKeys($response, self::CUSTOMER_KEYS);
-        $response->assertJsonPath('data.loyalty_points', 20);
+        $response->assertJsonPath('data.loyalty_points', 8);
     }
 
     public function test_loyalty_points_never_go_below_zero(): void

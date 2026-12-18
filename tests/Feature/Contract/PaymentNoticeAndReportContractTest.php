@@ -4,15 +4,17 @@ namespace Tests\Feature\Contract;
 
 use App\Models\Customer;
 use App\Models\CustomerAccount;
-use App\Models\Order;
 use App\Models\OrderRefund;
 use App\Models\PaymentEvent;
 use App\Models\PaymentNotice;
 use App\Services\Orders\PaymentNoticeService;
+use Tests\Concerns\CreatesOrderFixtures;
 use Tests\TenantApiTestCase;
 
 class PaymentNoticeAndReportContractTest extends TenantApiTestCase
 {
+    use CreatesOrderFixtures;
+
     public function test_cod_remittance_hooks_paid_notice_once_for_customer_and_shop(): void
     {
         [$tenant] = $this->actingAsTenantRole('owner');
@@ -326,21 +328,6 @@ class PaymentNoticeAndReportContractTest extends TenantApiTestCase
         $codCsv = $this->getJson($this->adminUrl('admin/payment-report/export?method=cod'))->assertOk()->getContent();
         $this->assertStringContainsString('ORD-REP-COD', $codCsv);
         $this->assertStringNotContainsString('ORD-REP-BANK', $codCsv);
-    }
-
-    /**
-     * @param  array<string, mixed>  $overrides
-     */
-    private function makeOrder(string $number, array $overrides = []): Order
-    {
-        return Order::create(array_merge([
-            'order_number' => $number,
-            'customer_name' => 'Khách',
-            'customer_phone' => '0900000009',
-            'payment_method' => 'cod',
-            'grand_total' => '100000.00',
-            'shipping_address' => ['address' => '1 Trần Phú'],
-        ], $overrides));
     }
 
     private function customerToken($tenant, Customer $customer): string

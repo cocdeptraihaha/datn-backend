@@ -2,22 +2,19 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Cart;
-use App\Models\CartItem;
 use App\Models\Location;
 use App\Models\Order;
-use App\Models\Product;
-use App\Models\ProductVariant;
 use App\Models\User;
 use App\Models\UserTenant;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
+use Tests\Concerns\CreatesOrderFixtures;
 use Tests\TenantApiTestCase;
 
 class OrderContractTest extends TenantApiTestCase
 {
-    use AssertsJsonShape;
+    use AssertsJsonShape, CreatesOrderFixtures;
 
     private const ORDER_KEYS = [
         'id', 'order_number', 'customer_id', 'customer_name', 'customer_phone',
@@ -34,8 +31,8 @@ class OrderContractTest extends TenantApiTestCase
     public function test_checkout_returns_the_order_in_data_and_the_payment_url_in_meta(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 10);
-        $sessionId = $this->makeCart($variant, 2);
+        $variant = $this->makeCheckoutVariant(stock: 10);
+        $sessionId = $this->makeCheckoutCart($variant, 2, prefix: 'order-session');
 
         $response = $this->postJson($this->tenantUrl($domain, 'checkout'), [
             'session_id' => $sessionId,
@@ -77,8 +74,8 @@ class OrderContractTest extends TenantApiTestCase
     public function test_insufficient_stock_keeps_the_errors_cart_payload(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 1);
-        $sessionId = $this->makeCart($variant, 5);
+        $variant = $this->makeCheckoutVariant(stock: 1);
+        $sessionId = $this->makeCheckoutCart($variant, 5, prefix: 'order-session');
 
         $response = $this->postJson($this->tenantUrl($domain, 'checkout'), [
             'session_id' => $sessionId,
@@ -107,7 +104,7 @@ class OrderContractTest extends TenantApiTestCase
     {
         $this->actingAsTenantRole('owner');
         $this->makeOrder('ORD-ADM-1');
-        $this->makeOrder('ORD-ADM-2', 'cancelled');
+        $this->makeOrder('ORD-ADM-2', ['status' => 'cancelled']);
 
         $response = $this->getJson($this->adminUrl('admin/orders'))->assertOk();
 
@@ -262,7 +259,7 @@ class OrderContractTest extends TenantApiTestCase
     {
         $this->actingAsTenantRole('owner');
         Location::create(['name' => 'Kho', 'code' => 'K1', 'is_default' => true]);
-        $variant = $this->makeVariant(stock: 5);
+        $variant = $this->makeCheckoutVariant(stock: 5);
 
         $order = Order::create([
             'order_number' => 'ORD-ADM-5',
@@ -312,48 +309,5 @@ class OrderContractTest extends TenantApiTestCase
     private function setNotificationCutoff(int $cutoff): void
     {
         DB::table('order_notification_settings')->update(['cutoff_order_id' => $cutoff]);
-    }
-
-    private function makeVariant(int $stock): ProductVariant
-    {
-        $product = Product::create([
-            'name' => 'Áo '.uniqid(),
-            'slug' => 'ao-'.uniqid(),
-            'base_price' => 100000,
-            'is_active' => true,
-        ]);
-
-        return ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => 'SKU-'.uniqid(),
-            'price' => 100000,
-            'stock_quantity' => $stock,
-            'is_active' => true,
-        ]);
-    }
-
-    private function makeCart(ProductVariant $variant, int $quantity): string
-    {
-        $sessionId = 'order-session-'.uniqid();
-        $cart = Cart::create(['session_id' => $sessionId]);
-        CartItem::create([
-            'cart_id' => $cart->id,
-            'variant_id' => $variant->id,
-            'quantity' => $quantity,
-        ]);
-
-        return $sessionId;
-    }
-
-    private function makeOrder(string $number, string $status = 'open'): Order
-    {
-        return Order::create([
-            'order_number' => $number,
-            'customer_name' => 'Khách',
-            'customer_phone' => '0900000009',
-            'status' => $status,
-            'grand_total' => 100000,
-            'shipping_address' => ['address' => '1 Trần Phú'],
-        ]);
     }
 }

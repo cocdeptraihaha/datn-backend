@@ -2,11 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\Cart;
-use App\Models\CartItem;
 use App\Models\InventoryLevel;
 use App\Models\Location;
-use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\InventoryService;
 use Tests\TenantApiTestCase;
@@ -17,7 +14,7 @@ class InventoryTruthTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
         $location = $this->makeLocation();
-        $variant = $this->makeVariant(stock: 0);
+        $variant = $this->makeCheckoutVariant(price: '100000.00', stock: 0);
 
         InventoryLevel::create([
             'location_id' => $location->id,
@@ -45,7 +42,7 @@ class InventoryTruthTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
         $location = $this->makeLocation();
-        $variant = $this->makeVariant(stock: 0);
+        $variant = $this->makeCheckoutVariant(price: '100000.00', stock: 0);
 
         InventoryLevel::create([
             'location_id' => $location->id,
@@ -56,9 +53,9 @@ class InventoryTruthTest extends TenantApiTestCase
             'incoming' => 0,
         ]);
 
-        $sessionId = $this->makeCart($variant, 2);
+        $sessionId = $this->makeCheckoutCart($variant, 2);
 
-        $this->postJson($this->tenantUrl($domain, 'checkout'), $this->payload($sessionId), [
+        $this->postJson($this->tenantUrl($domain, 'checkout'), $this->makeCheckoutPayload($sessionId), [
             'Idempotency-Key' => 'inv-'.uniqid(),
         ])->assertCreated();
 
@@ -79,7 +76,7 @@ class InventoryTruthTest extends TenantApiTestCase
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
         $location = $this->makeLocation();
-        $variant = $this->makeVariant(stock: 0);
+        $variant = $this->makeCheckoutVariant(price: '100000.00', stock: 0);
         InventoryLevel::create([
             'location_id' => $location->id,
             'variant_id' => $variant->id,
@@ -112,8 +109,8 @@ class InventoryTruthTest extends TenantApiTestCase
         $this->actingAsTenantRole('owner');
         $location = $this->makeLocation();
 
-        $unmigrated = $this->makeVariant(stock: 6);
-        $already = $this->makeVariant(stock: 99);
+        $unmigrated = $this->makeCheckoutVariant(price: '100000.00', stock: 6);
+        $already = $this->makeCheckoutVariant(price: '100000.00', stock: 99);
 
         InventoryLevel::create([
             'location_id' => $location->id,
@@ -138,10 +135,10 @@ class InventoryTruthTest extends TenantApiTestCase
         // safe default rather than fail as if the item were out of stock.
         [, , $domain] = $this->actingAsTenantRole('owner');
         $this->assertSame(0, Location::count());
-        $variant = $this->makeVariant(stock: 5);
-        $sessionId = $this->makeCart($variant, 2);
+        $variant = $this->makeCheckoutVariant(price: '100000.00', stock: 5);
+        $sessionId = $this->makeCheckoutCart($variant, 2);
 
-        $this->postJson($this->tenantUrl($domain, 'checkout'), $this->payload($sessionId), [
+        $this->postJson($this->tenantUrl($domain, 'checkout'), $this->makeCheckoutPayload($sessionId), [
             'Idempotency-Key' => 'noloc-'.uniqid(),
         ])->assertCreated();
 
@@ -157,8 +154,8 @@ class InventoryTruthTest extends TenantApiTestCase
         $ids = [];
 
         foreach ([1, 1] as $quantity) {
-            $sessionId = $this->makeCart($variant, $quantity);
-            $ids[] = (int) $this->postJson($this->tenantUrl($domain, 'checkout'), $this->payload($sessionId), [
+            $sessionId = $this->makeCheckoutCart($variant, $quantity);
+            $ids[] = (int) $this->postJson($this->tenantUrl($domain, 'checkout'), $this->makeCheckoutPayload($sessionId), [
                 'Idempotency-Key' => 'two-'.uniqid(),
             ])->assertCreated()->json('data.id');
         }
@@ -175,44 +172,5 @@ class InventoryTruthTest extends TenantApiTestCase
             'is_active' => true,
             'is_fulfillment' => true,
         ]);
-    }
-
-    private function makeVariant(int $stock): ProductVariant
-    {
-        $product = Product::create([
-            'name' => 'Inventory product '.uniqid(),
-            'slug' => 'inv-'.uniqid(),
-            'base_price' => '100000.00',
-            'is_active' => true,
-        ]);
-
-        return ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => 'INV-'.uniqid(),
-            'price' => '100000.00',
-            'stock_quantity' => $stock,
-            'is_active' => true,
-        ]);
-    }
-
-    private function makeCart(ProductVariant $variant, int $quantity): string
-    {
-        $sessionId = 'inv-session-'.uniqid();
-        $cart = Cart::create(['session_id' => $sessionId]);
-        CartItem::create(['cart_id' => $cart->id, 'variant_id' => $variant->id, 'quantity' => $quantity]);
-
-        return $sessionId;
-    }
-
-    private function payload(string $sessionId): array
-    {
-        return [
-            'session_id' => $sessionId,
-            'customer_name' => 'Inventory Customer',
-            'customer_phone' => '090'.fake()->numerify('#######'),
-            'customer_email' => null,
-            'shipping_address' => ['address' => '1 Test Street', 'city' => 'HCM'],
-            'payment_method' => 'cod',
-        ];
     }
 }

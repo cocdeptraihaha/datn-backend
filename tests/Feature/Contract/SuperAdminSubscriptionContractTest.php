@@ -4,19 +4,18 @@ namespace Tests\Feature\Contract;
 
 use App\Models\Plan;
 use App\Models\Subscription;
-use App\Models\Tenant;
 use App\Models\User;
-use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\AssertsSuperAdminAccessBoundaries;
+use Tests\Concerns\CreatesPlatformTenants;
 use Tests\TestCase;
 
 class SuperAdminSubscriptionContractTest extends TestCase
 {
-    use RefreshDatabase;
+    use AssertsSuperAdminAccessBoundaries, CreatesPlatformTenants, RefreshDatabase;
 
     private const ENDPOINT = 'http://platform.localhost/api/superadmin/subscriptions';
 
@@ -51,16 +50,6 @@ class SuperAdminSubscriptionContractTest extends TestCase
         Carbon::setTestNow();
 
         parent::tearDown();
-    }
-
-    /**
-     * @param  array<string, mixed>  $attributes
-     */
-    private function makeTenant(array $attributes = []): Tenant
-    {
-        return Event::fakeFor(
-            fn () => TenantFactory::new()->create(array_merge(['status' => 'active'], $attributes))
-        );
     }
 
     private function makeSubscription(
@@ -224,36 +213,21 @@ class SuperAdminSubscriptionContractTest extends TestCase
             ->assertJsonPath('data.0.id', $first->id);
     }
 
-    public function test_invalid_filter_is_rejected(): void
+    #[DataProvider('invalidFilterProvider')]
+    public function test_invalid_filter_is_rejected(string $query, string $field): void
     {
         Sanctum::actingAs($this->superAdmin);
 
-        $this->getJson(self::ENDPOINT.'?filter=unknown')
+        $this->getJson(self::ENDPOINT.$query)
             ->assertStatus(422)
-            ->assertJsonValidationErrors('filter');
-
-        $this->getJson(self::ENDPOINT.'?filter=active&plan_id=not-a-number')
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('plan_id');
+            ->assertJsonValidationErrors([$field]);
     }
 
-    public function test_guest_is_unauthenticated(): void
+    public static function invalidFilterProvider(): array
     {
-        $this->getJson(self::ENDPOINT)->assertUnauthorized();
-    }
-
-    public function test_regular_user_is_forbidden(): void
-    {
-        Sanctum::actingAs(User::factory()->create());
-
-        $this->getJson(self::ENDPOINT)->assertForbidden();
-    }
-
-    public function test_platform_host_separation_returns_not_found_on_root_domain(): void
-    {
-        Sanctum::actingAs($this->superAdmin);
-
-        $this->getJson('http://localhost/api/superadmin/subscriptions')
-            ->assertNotFound();
+        return [
+            'unknown filter' => ['?filter=unknown', 'filter'],
+            'non-numeric plan id' => ['?filter=active&plan_id=not-a-number', 'plan_id'],
+        ];
     }
 }

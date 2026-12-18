@@ -2,10 +2,6 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Cart;
-use App\Models\CartItem;
-use App\Models\Product;
-use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
 
 /**
@@ -17,8 +13,8 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_quote_returns_whole_dong_totals_and_ignores_client_prices(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(price: '175.00', stock: 10);
-        $sessionId = $this->makeCart($variant, 2);
+        $variant = $this->makeCheckoutVariant(price: '175.00', stock: 10);
+        $sessionId = $this->makeCheckoutCart($variant, 2);
 
         $response = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -44,8 +40,8 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_quote_exposes_seller_shipping_policy_tax_gate_and_payment_methods(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(price: '100.00', stock: 5);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant(price: '100.00', stock: 5);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
 
         $response = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -69,8 +65,8 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
 
         [$tenant, , $domain] = $this->actingAsTenantRole('owner');
         $tenant->domains()->create(['domain' => 'preferred-quote.tenantify.id.vn']);
-        $variant = $this->makeVariant(price: '10.00', stock: 2);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant(price: '10.00', stock: 2);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
 
         $this->postJson($this->tenantUrl($domain, 'checkout/quote'), ['session_id' => $sessionId])
             ->assertOk()
@@ -80,9 +76,9 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_two_fractional_cents_lines_allocate_without_losing_a_dong(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $first = $this->makeVariant(price: '33.33', stock: 5, sku: 'F2-A');
-        $second = $this->makeVariant(price: '33.33', stock: 5, sku: 'F2-B');
-        $sessionId = $this->makeCartWith([$first, $second]);
+        $first = $this->makeCheckoutVariant(price: '33.33', stock: 5, sku: 'F2-A');
+        $second = $this->makeCheckoutVariant(price: '33.33', stock: 5, sku: 'F2-B');
+        $sessionId = $this->makeCheckoutCart([$first, $second]);
 
         $response = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -99,10 +95,10 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_three_fractional_lines_use_largest_remainder(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $sessionId = $this->makeCartWith([
-            $this->makeVariant(price: '10.50', stock: 5, sku: 'F6-A'),
-            $this->makeVariant(price: '10.50', stock: 5, sku: 'F6-B'),
-            $this->makeVariant(price: '10.20', stock: 5, sku: 'F6-C'),
+        $sessionId = $this->makeCheckoutCart([
+            $this->makeCheckoutVariant(price: '10.50', stock: 5, sku: 'F6-A'),
+            $this->makeCheckoutVariant(price: '10.50', stock: 5, sku: 'F6-B'),
+            $this->makeCheckoutVariant(price: '10.20', stock: 5, sku: 'F6-C'),
         ]);
 
         $response = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
@@ -116,8 +112,8 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_quote_rejects_inactive_variants_and_short_stock(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(price: '50.00', stock: 1);
-        $sessionId = $this->makeCart($variant, 3);
+        $variant = $this->makeCheckoutVariant(price: '50.00', stock: 1);
+        $sessionId = $this->makeCheckoutCart($variant, 3);
 
         $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
@@ -133,76 +129,22 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
     public function test_quote_token_is_bound_to_the_cart_session(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(price: '20.00', stock: 5);
-        $sessionId = $this->makeCart($variant, 1);
+        $variant = $this->makeCheckoutVariant(price: '20.00', stock: 5);
+        $sessionId = $this->makeCheckoutCart($variant, 1);
 
         $token = $this->postJson($this->tenantUrl($domain, 'checkout/quote'), [
             'session_id' => $sessionId,
         ])->assertOk()->json('data.token');
 
         // Another session with the same token must not be able to place an order.
-        $otherVariant = $this->makeVariant(price: '20.00', stock: 5, sku: 'OTHER-'.uniqid());
-        $otherSession = $this->makeCart($otherVariant, 1);
+        $otherVariant = $this->makeCheckoutVariant(price: '20.00', stock: 5, sku: 'OTHER-'.uniqid());
+        $otherSession = $this->makeCheckoutCart($otherVariant, 1);
 
         $this->postJson($this->tenantUrl($domain, 'checkout'), array_merge(
-            $this->checkoutPayload($otherSession),
+            $this->makeCheckoutPayload($otherSession),
             ['quote_token' => $token],
         ), ['Idempotency-Key' => 'iso-'.uniqid()])
             ->assertStatus(409)
             ->assertJsonPath('code', 'quote_expired');
-    }
-
-    private function makeVariant(string $price, int $stock, ?string $sku = null): ProductVariant
-    {
-        $product = Product::create([
-            'name' => 'Quote product '.uniqid(),
-            'slug' => 'quote-'.uniqid(),
-            'base_price' => $price,
-            'is_active' => true,
-        ]);
-
-        return ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => $sku ?? 'SKU-'.uniqid(),
-            'price' => $price,
-            'stock_quantity' => $stock,
-            'is_active' => true,
-        ]);
-    }
-
-    private function makeCart(ProductVariant $variant, int $quantity): string
-    {
-        return $this->makeCartWith([$variant], $quantity);
-    }
-
-    /**
-     * @param  array<int, ProductVariant>  $variants
-     */
-    private function makeCartWith(array $variants, int $quantity = 1): string
-    {
-        $sessionId = 'quote-session-'.uniqid();
-        $cart = Cart::create(['session_id' => $sessionId]);
-
-        foreach ($variants as $variant) {
-            CartItem::create([
-                'cart_id' => $cart->id,
-                'variant_id' => $variant->id,
-                'quantity' => $quantity,
-            ]);
-        }
-
-        return $sessionId;
-    }
-
-    private function checkoutPayload(string $sessionId): array
-    {
-        return [
-            'session_id' => $sessionId,
-            'customer_name' => 'Quote Customer',
-            'customer_phone' => '090'.fake()->numerify('#######'),
-            'customer_email' => null,
-            'shipping_address' => ['address' => '1 Test Street', 'city' => 'HCM'],
-            'payment_method' => 'cod',
-        ];
     }
 }

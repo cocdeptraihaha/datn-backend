@@ -71,7 +71,16 @@ class FulfillmentContractTest extends TenantApiTestCase
         $this->putJson($this->adminUrl("admin/fulfillments/{$fulfillment->id}/status"), [
             'status' => 'shipped',
             'tracking_number' => 'TRACK-STAFF',
-        ])->assertOk()->assertJsonPath('data.tracking_number', 'TRACK-STAFF');
+            'shipping_provider' => 'GHN',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'shipped')
+            ->assertJsonPath('data.tracking_number', 'TRACK-STAFF')
+            ->assertJsonPath('data.shipping_provider', 'GHN');
+
+        $fresh = $fulfillment->fresh();
+        $this->assertSame('shipped', $fresh->status);
+        $this->assertSame('TRACK-STAFF', $fresh->tracking_number);
+        $this->assertSame('GHN', $fresh->shipping_provider);
     }
 
     public function test_status_is_required_and_the_tracking_fields_are_nullable(): void

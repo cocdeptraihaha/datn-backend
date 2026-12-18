@@ -5,11 +5,12 @@ namespace Tests\Feature\Contract;
 use App\Models\Category;
 use App\Models\Product;
 use Tests\Concerns\AssertsJsonShape;
+use Tests\Concerns\CreatesProductFixtures;
 use Tests\TenantApiTestCase;
 
 class ProductAdminContractTest extends TenantApiTestCase
 {
-    use AssertsJsonShape;
+    use AssertsJsonShape, CreatesProductFixtures;
 
     private const PRODUCT_KEYS = [
         'id', 'category_id', 'name', 'slug', 'description', 'brand',
@@ -43,11 +44,17 @@ class ProductAdminContractTest extends TenantApiTestCase
 
     public function test_store_returns_the_product_in_data(): void
     {
-        $this->actingAsTenantRole('owner');
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $category = $this->postJson($this->adminUrl('admin/categories'), [
+            'name' => 'Điện thoại',
+        ])->assertCreated()->json('data');
 
         $response = $this->postJson($this->adminUrl('admin/products'), [
+            'category_id' => $category['id'],
             'name' => 'Điện thoại mẫu',
+            'brand' => 'Example',
             'base_price' => 12000000,
+            'specs' => ['ram' => '8GB'],
             'variants' => [
                 ['sku' => 'PHONE-BLACK', 'price' => 12000000, 'stock_quantity' => 4],
                 ['sku' => 'PHONE-WHITE', 'price' => 12100000, 'stock_quantity' => 3],
@@ -56,9 +63,16 @@ class ProductAdminContractTest extends TenantApiTestCase
 
         $response->assertJsonPath('message', 'Tạo sản phẩm thành công');
         $this->assertJsonKeys($response, [...self::PRODUCT_KEYS, 'category', 'images', 'variants']);
+        $response->assertJsonPath('data.name', 'Điện thoại mẫu');
         $response->assertJsonPath('data.slug', 'dien-thoai-mau');
+        $response->assertJsonPath('data.category_id', $category['id']);
+        $response->assertJsonPath('data.specs.ram', '8GB');
         $response->assertJsonCount(2, 'data.variants');
         $response->assertJsonPath('data.base_price', '12000000.00');
+
+        $this->getJson($this->tenantUrl($domain, 'products'))
+            ->assertOk()
+            ->assertJsonFragment(['name' => 'Điện thoại mẫu']);
     }
 
     public function test_show_returns_a_bare_product_in_data(): void
@@ -178,15 +192,5 @@ class ProductAdminContractTest extends TenantApiTestCase
         $variant = $product->variants()->first();
         $this->assertSame('250000.00', $variant->price);
         $this->assertSame(7, $variant->stock_quantity);
-    }
-
-    private function makeProduct(string $name, float $price = 100000): Product
-    {
-        return Product::create([
-            'name' => $name.' '.uniqid(),
-            'slug' => 'sp-'.uniqid(),
-            'base_price' => $price,
-            'is_active' => true,
-        ]);
     }
 }

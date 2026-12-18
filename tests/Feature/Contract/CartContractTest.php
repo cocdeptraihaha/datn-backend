@@ -2,8 +2,6 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Product;
-use App\Models\ProductVariant;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
 
@@ -30,7 +28,7 @@ class CartContractTest extends TenantApiTestCase
     public function test_add_item_returns_the_cart_in_data(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 10);
+        $variant = $this->makeCheckoutVariant(stock: 10);
 
         $response = $this->postJson($this->tenantUrl($domain, 'cart/items'), [
             'variant_id' => $variant->id,
@@ -46,25 +44,23 @@ class CartContractTest extends TenantApiTestCase
     public function test_cart_item_payload_keeps_the_variant_and_product_blocks(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 10);
+        $variant = $this->makeCheckoutVariant(stock: 10);
 
-        $item = $this->postJson($this->tenantUrl($domain, 'cart/items'), [
+        $response = $this->postJson($this->tenantUrl($domain, 'cart/items'), [
             'variant_id' => $variant->id,
             'quantity' => 1,
-        ])->json('data.items.0');
+        ])->assertOk();
 
-        foreach (self::ITEM_KEYS as $key) {
-            $this->assertArrayHasKey($key, $item, "item thiếu key [{$key}]");
-        }
-        $this->assertSame($variant->sku, $item['variant']['sku']);
-        $this->assertArrayHasKey('product', $item['variant']);
-        $this->assertArrayHasKey('thumbnail', $item['variant']['product']);
+        $this->assertRequiredJsonKeys($response, self::ITEM_KEYS, 'data.items.0');
+        $response->assertJsonPath('data.items.0.variant.sku', $variant->sku);
+        $this->assertArrayHasKey('product', $response->json('data.items.0.variant'));
+        $this->assertArrayHasKey('thumbnail', $response->json('data.items.0.variant.product'));
     }
 
     public function test_update_item_returns_the_cart_in_data(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 10);
+        $variant = $this->makeCheckoutVariant(stock: 10);
 
         $itemId = $this->withHeader('X-Cart-Session', 'update-session')
             ->postJson($this->tenantUrl($domain, 'cart/items'), [
@@ -82,7 +78,7 @@ class CartContractTest extends TenantApiTestCase
     public function test_remove_item_leaves_an_empty_items_array(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 10);
+        $variant = $this->makeCheckoutVariant(stock: 10);
 
         $itemId = $this->postJson($this->tenantUrl($domain, 'cart/items'), [
             'variant_id' => $variant->id,
@@ -98,7 +94,7 @@ class CartContractTest extends TenantApiTestCase
     public function test_stock_limits_keep_their_422_message_body(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 3);
+        $variant = $this->makeCheckoutVariant(stock: 3);
 
         $response = $this->postJson($this->tenantUrl($domain, 'cart/items'), [
             'variant_id' => $variant->id,
@@ -111,7 +107,7 @@ class CartContractTest extends TenantApiTestCase
     public function test_adding_beyond_stock_after_an_existing_quantity_is_rejected(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 4);
+        $variant = $this->makeCheckoutVariant(stock: 4);
 
         $this->withHeader('X-Cart-Session', 'stock-session')
             ->postJson($this->tenantUrl($domain, 'cart/items'), [
@@ -131,7 +127,7 @@ class CartContractTest extends TenantApiTestCase
     public function test_the_cart_session_header_scopes_the_cart(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');
-        $variant = $this->makeVariant(stock: 10);
+        $variant = $this->makeCheckoutVariant(stock: 10);
 
         $this->withHeader('X-Cart-Session', 'session-abc')
             ->postJson($this->tenantUrl($domain, 'cart/items'), [
@@ -144,23 +140,5 @@ class CartContractTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('meta.session_id', 'session-xyz')
             ->assertJsonPath('data.items', []);
-    }
-
-    private function makeVariant(int $stock): ProductVariant
-    {
-        $product = Product::create([
-            'name' => 'Áo '.uniqid(),
-            'slug' => 'ao-'.uniqid(),
-            'base_price' => 100000,
-            'is_active' => true,
-        ]);
-
-        return ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => 'SKU-'.uniqid(),
-            'price' => 100000,
-            'stock_quantity' => $stock,
-            'is_active' => true,
-        ]);
     }
 }

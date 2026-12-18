@@ -6,17 +6,17 @@ use App\Models\Plan;
 use App\Models\PlatformInvoice;
 use App\Models\Tenant;
 use App\Models\User;
-use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\AssertsSuperAdminAccessBoundaries;
+use Tests\Concerns\CreatesPlatformTenants;
 use Tests\TestCase;
 
 class SuperAdminPlatformInvoiceContractTest extends TestCase
 {
-    use RefreshDatabase;
+    use AssertsSuperAdminAccessBoundaries, CreatesPlatformTenants, RefreshDatabase;
 
     private const ENDPOINT = 'http://platform.localhost/api/superadmin/invoices';
 
@@ -148,33 +148,6 @@ class SuperAdminPlatformInvoiceContractTest extends TestCase
             'per_page zero' => ['?per_page=0'],
             'tenant_id too long' => ['?tenant_id='.str_repeat('a', 256)],
         ];
-    }
-
-    public function test_guest_is_unauthenticated(): void
-    {
-        $this->getJson(self::ENDPOINT)->assertUnauthorized();
-    }
-
-    public function test_regular_user_is_forbidden(): void
-    {
-        Sanctum::actingAs(User::factory()->create());
-
-        $this->getJson(self::ENDPOINT)->assertForbidden();
-    }
-
-    public function test_platform_host_separation_returns_not_found_on_root_domain(): void
-    {
-        Sanctum::actingAs($this->superAdmin);
-
-        $this->getJson('http://localhost/api/superadmin/invoices')
-            ->assertNotFound();
-    }
-
-    private function makeTenant(array $attributes): Tenant
-    {
-        return Event::fakeFor(
-            fn () => TenantFactory::new()->create(array_merge(['status' => 'active'], $attributes))
-        );
     }
 
     private function invoice(array $attributes = []): PlatformInvoice

@@ -94,7 +94,7 @@ class ReviewContractTest extends TenantApiTestCase
 
     public function test_update_status_returns_the_review_inside_data(): void
     {
-        [$tenant] = $this->actingAsTenantRole('owner');
+        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
         $product = $this->makeProduct();
         $review = $this->makeReview($product, 'pending', 5, $tenant->id);
 
@@ -108,6 +108,19 @@ class ReviewContractTest extends TenantApiTestCase
             'id', 'tenant_id', 'product_id', 'customer_id', 'rating',
             'comment', 'status', 'created_at', 'updated_at',
         ]);
+
+        $this->getJson($this->adminUrl('admin/reviews'))
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $review->id)
+            ->assertJsonPath('data.0.comment', 'Good product')
+            ->assertJsonPath('data.0.status', 'approved');
+
+        $this->getJson($this->tenantUrl($domain, 'products/'.$product->slug.'/reviews'))
+            ->assertOk()
+            ->assertJsonPath('meta.total_reviews', 1)
+            ->assertJsonPath('meta.average_rating', 5)
+            ->assertJsonPath('data.0.id', $review->id)
+            ->assertJsonPath('data.0.comment', 'Good product');
     }
 
     public function test_status_must_be_one_of_the_allowed_values(): void

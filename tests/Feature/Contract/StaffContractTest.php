@@ -89,13 +89,32 @@ class StaffContractTest extends TenantApiTestCase
 
     public function test_staff_cannot_manage_members(): void
     {
-        $this->actingAsTenantRole('staff');
+        [$tenant] = $this->actingAsTenantRole('staff');
+        $target = User::factory()->create();
+        $targetMembership = UserTenant::create([
+            'user_id' => $target->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'staff',
+        ]);
+        $userCount = User::count();
+        $membershipCount = UserTenant::where('tenant_id', $tenant->id)->count();
 
         $this->getJson($this->adminUrl('admin/staff'))->assertForbidden();
+        $this->getJson($this->adminUrl('admin/dashboard'))->assertForbidden();
         $this->postJson($this->adminUrl('admin/staff/invitations'), [
             'name' => 'X',
             'email' => 'x@example.test',
             'groups' => ['orders'],
         ])->assertForbidden();
+        $this->deleteJson($this->adminUrl('admin/staff/'.$targetMembership->id))->assertForbidden();
+
+        $this->assertSame($userCount, User::count());
+        $this->assertSame($membershipCount, UserTenant::where('tenant_id', $tenant->id)->count());
+        $this->assertDatabaseMissing('users', ['email' => 'x@example.test']);
+        $this->assertDatabaseHas('user_tenants', [
+            'id' => $targetMembership->id,
+            'tenant_id' => $tenant->id,
+            'user_id' => $target->id,
+        ]);
     }
 }
