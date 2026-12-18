@@ -71,6 +71,14 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        RateLimiter::for('product-search', static function (Request $request) {
+            if (! $request->filled('search')) {
+                return Limit::none();
+            }
+
+            return Limit::perMinute(60)->by('tenant:'.(tenant('id') ?? 'central').'|ip:'.$request->ip());
+        });
+
         RateLimiter::for('checkout', function (Request $request) {
             return Limit::perMinute(5)->by($request->user()?->id ?: $request->ip());
         });
