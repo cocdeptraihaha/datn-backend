@@ -1,0 +1,627 @@
+[
+  {
+    "id": 1,
+    "slug": "chao-chong-dinh-da-may-28cm",
+    "name": "Chảo chống dính đá mây 28cm",
+    "brand": "Sunhouse",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "CHAO-28-SUN",
+    "price": 189000,
+    "description": "Dụng cụ nhà bếp dùng để chiên trứng, rán cá và xào rau. Lòng chảo chống dính đá mây, dễ vệ sinh.",
+    "specs": {
+      "Chất liệu": "Hợp kim nhôm",
+      "Đường kính": "28cm",
+      "Công dụng": "Chiên trứng, rán cá, xào rau",
+      "Đặc điểm": "Chống dính, dễ vệ sinh"
+    },
+    "variant_options": { "Màu": "Đen", "Kích thước": "28cm" },
+    "is_active": true
+  },
+  {
+    "id": 2,
+    "slug": "binh-giu-nhiet-inox-500ml",
+    "name": "Bình giữ nhiệt inox 500ml",
+    "brand": "Lock&Lock",
+    "category": { "name": "Bình nước & phụ kiện", "slug": "binh-nuoc-phu-kien" },
+    "sku": "BINH-500-LOCK",
+    "price": 320000,
+    "description": "Bình giữ nhiệt inox mang nước đi học, đi làm, đi dã ngoại. Giữ nóng lạnh 12 giờ, nắp chống rò.",
+    "specs": {
+      "Dung tích": "500ml",
+      "Chất liệu": "Inox 304",
+      "Thời gian giữ nhiệt": "12 giờ",
+      "Công dụng": "Mang nước đi học, đi làm"
+    },
+    "variant_options": { "Màu": "Bạc" },
+    "is_active": true
+  },
+  {
+    "id": 3,
+    "slug": "may-xay-sinh-to-1200w",
+    "name": "Máy xay sinh tố 1200W",
+    "brand": "Philips",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "XAY-1200-PHIL",
+    "price": 1290000,
+    "description": "Máy xay sinh tố dùng để làm sinh tố trái cây, xay nhuyễn thực phẩm và uống nước ép mỗi ngày. Công suất 1200W.",
+    "specs": {
+      "Công suất": "1200W",
+      "Dung tích cối": "1.5L",
+      "Công dụng": "Xay sinh tố, xay trái cây"
+    },
+    "variant_options": { "Màu": "Trắng" },
+    "is_active": true
+  },
+  {
+    "id": 4,
+    "slug": "bo-chen-dia-su-24-mon",
+    "name": "Bộ chén đĩa sứ 24 món",
+    "brand": "Minh Long",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "CHEN-24-MINH",
+    "price": 890000,
+    "description": "Bộ chén đĩa sứ 24 món dùng cho bữa cơm gia đình, tiệc tùng và quà tặng tân gia.",
+    "specs": {
+      "Chất liệu": "Sứ",
+      "Số món": "24 món",
+      "Công dụng": "Bữa ăn gia đình, quà tặng tân gia"
+    },
+    "variant_options": { "Họa tiết": "Hoa sen" },
+    "is_active": true
+  },
+  {
+    "id": 5,
+    "slug": "noi-com-dien-18l",
+    "name": "Nồi cơm điện 1.8L",
+    "brand": "Sunhouse",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "NOI-18-SUN",
+    "price": 790000,
+    "description": "Nồi cơm điện dùng để nấu cơm hằng ngày cho gia đình 4 đến 6 người, giữ ấm và hẹn giờ.",
+    "specs": {
+      "Dung tích": "1.8L",
+      "Công suất": "700W",
+      "Công dụng": "Nấu cơm, giữ ấm"
+    },
+    "variant_options": { "Màu": "Đỏ đô" },
+    "is_active": true
+  },
+  {
+    "id": 6,
+    "slug": "tai-nghe-bluetooth-chong-on",
+    "name": "Tai nghe Bluetooth chống ồn",
+    "brand": "Sony",
+    "category": { "name": "Phụ kiện công nghệ", "slug": "phu-kien-cong-nghe" },
+    "sku": "TAI-BT-ANC01",
+    "price": 2490000,
+    "description": "Tai nghe Bluetooth chống ồn, tai nghe không dây wireless headphones dùng nghe nhạc, gọi điện.",
+    "specs": {
+      "Kiểu": "Tai nghe chụp tai",
+      "Kết nối": "Bluetooth",
+      "Tính năng": "Chống ồn chủ động",
+      "Công dụng": "Nghe nhạc, gọi điện"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": true
+  },
+  {
+    "id": 7,
+    "slug": "tai-nghe-khong-day-the-thao",
+    "name": "Tai nghe không dây thể thao",
+    "brand": "JBL",
+    "category": { "name": "Phụ kiện công nghệ", "slug": "phu-kien-cong-nghe" },
+    "sku": "TAI-WL-ANC02",
+    "price": 1490000,
+    "description": "Tai nghe không dây thể thao, chống bụi nước, dùng khi chạy bộ, tập gym, wireless headphones.",
+    "specs": {
+      "Kiểu": "Tai nghe nhét tai",
+      "Kết nối": "Bluetooth",
+      "Chống nước": "IPX5",
+      "Công dụng": "Chạy bộ, tập gym"
+    },
+    "variant_options": { "Màu": "Xanh dương" },
+    "is_active": true
+  },
+  {
+    "id": 8,
+    "slug": "dien-thoai-iphone-15-128gb",
+    "name": "Điện thoại iPhone 15 128GB",
+    "brand": "Apple",
+    "category": { "name": "Điện thoại", "slug": "dien-thoai" },
+    "sku": "IP15-128-BLK",
+    "price": 21990000,
+    "description": "Điện thoại iPhone 15 128GB màn hình OLED, camera 48MP, chip A16, kết nối 5G.",
+    "specs": {
+      "Bộ nhớ": "128GB",
+      "Màn hình": "6.1 inch OLED",
+      "Camera": "48MP",
+      "Kết nối": "5G"
+    },
+    "variant_options": { "Màu": "Đen", "Bộ nhớ": "128GB" },
+    "is_active": true
+  },
+  {
+    "id": 9,
+    "slug": "dien-thoai-iphone-14-128gb",
+    "name": "Điện thoại iPhone 14 128GB",
+    "brand": "Apple",
+    "category": { "name": "Điện thoại", "slug": "dien-thoai" },
+    "sku": "IP14-128-BLU",
+    "price": 16990000,
+    "description": "Điện thoại iPhone 14 128GB màn hình OLED, camera kép, chip A15.",
+    "specs": {
+      "Bộ nhớ": "128GB",
+      "Màn hình": "6.1 inch OLED",
+      "Camera": "12MP",
+      "Chip": "A15"
+    },
+    "variant_options": { "Màu": "Xanh" },
+    "is_active": true
+  },
+  {
+    "id": 10,
+    "slug": "ao-thun-cotton-nam-basic",
+    "name": "Áo thun cotton nam basic",
+    "brand": "Coolmate",
+    "category": { "name": "Thời trang nam", "slug": "thoi-trang-nam" },
+    "sku": "AO-TS-M-BLK",
+    "price": 199000,
+    "description": "Áo thun cotton nam basic mềm mát, thấm hút mồ hôi, mặc đi học, đi làm, đi chơi.",
+    "specs": {
+      "Chất liệu": "Cotton 100%",
+      "Kiểu dáng": "Cổ tròn ngắn tay",
+      "Công dụng": "Mặc đi học, đi làm, đi chơi"
+    },
+    "variant_options": { "Màu": "Đen", "Size": "M" },
+    "is_active": true
+  },
+  {
+    "id": 11,
+    "slug": "quan-jean-nu-ong-suong",
+    "name": "Quần jean nữ ống suông",
+    "brand": "Uniqlo",
+    "category": { "name": "Thời trang nữ", "slug": "thoi-trang-nu" },
+    "sku": "QUAN-JEAN-NU-29",
+    "price": 599000,
+    "description": "Quần jean nữ ống suông co giãn nhẹ, dễ phối trang phục đi làm, đi chơi.",
+    "specs": {
+      "Chất liệu": "Denim co giãn",
+      "Kiểu dáng": "Ống suông",
+      "Công dụng": "Đi làm, đi chơi"
+    },
+    "variant_options": { "Màu": "Xanh đậm", "Size": "29" },
+    "is_active": true
+  },
+  {
+    "id": 12,
+    "slug": "giay-sneaker-the-thao",
+    "name": "Giày sneaker thể thao",
+    "brand": "Nike",
+    "category": { "name": "Giày dép", "slug": "giay-dep" },
+    "sku": "GIAY-SNK-42",
+    "price": 2190000,
+    "description": "Giày sneaker thể thao chạy bộ, tập gym, đi chơi, đế êm chống trượt.",
+    "specs": {
+      "Chất liệu": "Vải lưới thoáng khí",
+      "Size": "42",
+      "Công dụng": "Chạy bộ, tập gym, đi chơi"
+    },
+    "variant_options": { "Màu": "Trắng", "Size": "42" },
+    "is_active": true
+  },
+  {
+    "id": 13,
+    "slug": "son-moi-li-lau-troi",
+    "name": "Son môi lì lâu trôi",
+    "brand": "Maybelline",
+    "category": { "name": "Mỹ phẩm", "slug": "my-pham" },
+    "sku": "SON-LIP-01",
+    "price": 189000,
+    "description": "Son môi lì lâu trôi, màu đẹp tự nhiên, dùng trang điểm đi tiệc, đi làm.",
+    "specs": {
+      "Loại": "Son lì",
+      "Độ bền": "Lâu trôi",
+      "Công dụng": "Trang điểm đi tiệc, đi làm"
+    },
+    "variant_options": { "Màu": "Đỏ đất" },
+    "is_active": true
+  },
+  {
+    "id": 14,
+    "slug": "sua-rua-mat-diu-nhe",
+    "name": "Sữa rửa mặt dịu nhẹ",
+    "brand": "La Roche-Posay",
+    "category": { "name": "Chăm sóc da", "slug": "cham-soc-da" },
+    "sku": "SRM-LRP-200",
+    "price": 385000,
+    "description": "Sữa rửa mặt dịu nhẹ làm sạch da, phù hợp da nhạy cảm, dưỡng ẩm.",
+    "specs": {
+      "Dung tích": "200ml",
+      "Loại da": "Da nhạy cảm",
+      "Công dụng": "Làm sạch da, dưỡng ẩm"
+    },
+    "variant_options": { "Dung tích": "200ml" },
+    "is_active": true
+  },
+  {
+    "id": 15,
+    "slug": "kem-chong-nang-spf50",
+    "name": "Kem chống nắng SPF50",
+    "brand": "Anessa",
+    "category": { "name": "Chăm sóc da", "slug": "cham-soc-da" },
+    "sku": "KCN-AN-60",
+    "price": 425000,
+    "description": "Kem chống nắng SPF50 bảo vệ da khỏi tia UV, phù hợp đi biển, đi học, đi làm.",
+    "specs": {
+      "Chỉ số chống nắng": "SPF50+",
+      "Dung tích": "60ml",
+      "Công dụng": "Bảo vệ da khỏi tia UV"
+    },
+    "variant_options": { "Dung tích": "60ml" },
+    "is_active": true
+  },
+  {
+    "id": 16,
+    "slug": "balo-laptop-156-inch",
+    "name": "Balo laptop 15.6 inch",
+    "brand": "Samsonite",
+    "category": { "name": "Phụ kiện học tập", "slug": "phu-kien-hoc-tap" },
+    "sku": "BALO-LAP-15",
+    "price": 890000,
+    "description": "Balo laptop 15.6 inch chống sốc, ngăn rộng đựng sách vở, đi học, đi làm, du lịch.",
+    "specs": {
+      "Kích thước": "15.6 inch",
+      "Chất liệu": "Vải chống thấm",
+      "Công dụng": "Đựng laptop, sách vở đi học, đi làm"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": true
+  },
+  {
+    "id": 17,
+    "slug": "but-bi-gel-05mm",
+    "name": "Bút bi gel 0.5mm",
+    "brand": "Thiên Long",
+    "category": { "name": "Văn phòng phẩm", "slug": "van-phong-pham" },
+    "sku": "BUT-GEL-05",
+    "price": 12000,
+    "description": "Bút bi gel 0.5mm viết mượt, dùng ghi chú, học sinh, văn phòng.",
+    "specs": {
+      "Đầu bút": "0.5mm",
+      "Màu mực": "Xanh",
+      "Công dụng": "Ghi chú, học sinh, văn phòng"
+    },
+    "variant_options": { "Màu mực": "Xanh" },
+    "is_active": true
+  },
+  {
+    "id": 18,
+    "slug": "vo-oly-200-trang",
+    "name": "Vở ô ly 200 trang",
+    "brand": "Hồng Hà",
+    "category": { "name": "Văn phòng phẩm", "slug": "van-phong-pham" },
+    "sku": "VO-OLY-200",
+    "price": 18000,
+    "description": "Vở ô ly 200 trang giấy trắng dày, dùng ghi bài cho học sinh.",
+    "specs": {
+      "Số trang": "200 trang",
+      "Loại giấy": "Ô ly",
+      "Công dụng": "Ghi bài học sinh"
+    },
+    "variant_options": { "Số trang": "200 trang" },
+    "is_active": true
+  },
+  {
+    "id": 19,
+    "slug": "den-ban-led-chong-can",
+    "name": "Đèn bàn LED chống cận",
+    "brand": "Philips",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "DEN-LED-01",
+    "price": 450000,
+    "description": "Đèn bàn LED chống cận, ánh sáng dịu mắt, dùng học bài, làm việc buổi tối.",
+    "specs": {
+      "Loại đèn": "LED",
+      "Công dụng": "Học bài, làm việc buổi tối",
+      "Tính năng": "Chống cận, dịu mắt"
+    },
+    "variant_options": { "Màu": "Trắng" },
+    "is_active": true
+  },
+  {
+    "id": 20,
+    "slug": "quat-dung-dieu-khien-tu-xa",
+    "name": "Quạt đứng điều khiển từ xa",
+    "brand": "Panasonic",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "QUAT-DUNG-01",
+    "price": 1190000,
+    "description": "Quạt đứng điều khiển từ xa làm mát phòng ngủ, phòng khách, tiết kiệm điện.",
+    "specs": {
+      "Loại quạt": "Quạt đứng",
+      "Điều khiển": "Từ xa",
+      "Công dụng": "Làm mát phòng ngủ, phòng khách"
+    },
+    "variant_options": { "Màu": "Trắng" },
+    "is_active": true
+  },
+  {
+    "id": 21,
+    "slug": "noi-ap-suat-dien-5l",
+    "name": "Nồi áp suất điện 5L",
+    "brand": "Lock&Lock",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "NOI-AP-5L",
+    "price": 1990000,
+    "description": "Nồi áp suất điện 5L hầm xương, nấu nhanh, nấu cơm, ninh thực phẩm.",
+    "specs": {
+      "Dung tích": "5L",
+      "Công dụng": "Hầm xương, nấu nhanh, nấu cơm"
+    },
+    "variant_options": { "Màu": "Bạc" },
+    "is_active": true
+  },
+  {
+    "id": 22,
+    "slug": "bo-dao-thot-nha-bep",
+    "name": "Bộ dao thớt nhà bếp",
+    "brand": "Fackelmann",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "DAO-THOT-01",
+    "price": 650000,
+    "description": "Bộ dao thớt nhà bếp thép không gỉ, sơ chế rau củ, thịt cá.",
+    "specs": {
+      "Chất liệu": "Thép không gỉ",
+      "Công dụng": "Sơ chế rau củ, thịt cá"
+    },
+    "variant_options": { "Bộ": "5 món" },
+    "is_active": true
+  },
+  {
+    "id": 23,
+    "slug": "khay-nuong-chong-dinh",
+    "name": "Khay nướng chống dính",
+    "brand": "Sunhouse",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "KHAY-NUONG-01",
+    "price": 159000,
+    "description": "Khay nướng chống dính dùng nướng bánh, nướng thực phẩm trong lò.",
+    "specs": {
+      "Chất liệu": "Hợp kim nhôm phủ chống dính",
+      "Công dụng": "Nướng bánh, nướng thực phẩm"
+    },
+    "variant_options": { "Kích thước": "32cm" },
+    "is_active": true
+  },
+  {
+    "id": 24,
+    "slug": "may-loc-nuoc-ro-10-loi",
+    "name": "Máy lọc nước RO 10 lõi",
+    "brand": "Kangaroo",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "LOC-RO-10",
+    "price": 3290000,
+    "description": "Máy lọc nước RO 10 lõi cung cấp nước sạch uống trực tiếp cho gia đình.",
+    "specs": {
+      "Số lõi": "10 lõi",
+      "Công nghệ": "RO",
+      "Công dụng": "Lọc nước uống trực tiếp"
+    },
+    "variant_options": { "Màu": "Trắng" },
+    "is_active": true
+  },
+  {
+    "id": 25,
+    "slug": "am-sieu-toc-17l",
+    "name": "Ấm siêu tốc 1.7L",
+    "brand": "Philips",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "AM-ST-17",
+    "price": 420000,
+    "description": "Ấm siêu tốc 1.7L đun nước nhanh, pha trà, pha cà phê.",
+    "specs": {
+      "Dung tích": "1.7L",
+      "Công suất": "1800W",
+      "Công dụng": "Đun nước, pha trà, pha cà phê"
+    },
+    "variant_options": { "Màu": "Inox" },
+    "is_active": true
+  },
+  {
+    "id": 26,
+    "slug": "binh-thuy-tinh-chiu-nhiet-1l",
+    "name": "Bình thủy tinh chịu nhiệt 1L",
+    "brand": "Luminarc",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "BINH-TT-10",
+    "price": 210000,
+    "description": "Bình thủy tinh chịu nhiệt 1L đựng nước uống, pha trà, pha cà phê.",
+    "specs": {
+      "Dung tích": "1L",
+      "Chất liệu": "Thủy tinh chịu nhiệt",
+      "Công dụng": "Đựng nước uống, pha trà"
+    },
+    "variant_options": { "Dung tích": "1L" },
+    "is_active": true
+  },
+  {
+    "id": 27,
+    "slug": "bo-coc-thuy-tinh-6-chiec",
+    "name": "Bộ cốc thủy tinh 6 chiếc",
+    "brand": "Luminarc",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "COC-TT-6",
+    "price": 275000,
+    "description": "Bộ cốc thủy tinh 6 chiếc dùng uống nước, uống bia, tiếp khách.",
+    "specs": {
+      "Số chiếc": "6 chiếc",
+      "Chất liệu": "Thủy tinh",
+      "Công dụng": "Uống nước, tiếp khách"
+    },
+    "variant_options": { "Số chiếc": "6" },
+    "is_active": true
+  },
+  {
+    "id": 28,
+    "slug": "ghe-van-phong-luoi",
+    "name": "Ghế văn phòng lưới",
+    "brand": "Hòa Phát",
+    "category": { "name": "Nội thất", "slug": "noi-that" },
+    "sku": "GHE-VP-01",
+    "price": 2890000,
+    "description": "Ghế văn phòng lưới dùng làm việc, học tập, ngồi lâu thoải mái.",
+    "specs": {
+      "Chất liệu": "Lưới thoáng khí",
+      "Công dụng": "Làm việc, học tập"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": true
+  },
+  {
+    "id": 29,
+    "slug": "dem-nam-bong-16m",
+    "name": "Đệm nằm bông 1.6m",
+    "brand": "Liên Á",
+    "category": { "name": "Nội thất", "slug": "noi-that" },
+    "sku": "DEM-BONG-16",
+    "price": 2490000,
+    "description": "Đệm nằm bông 1.6m nằm ngủ êm ái cho gia đình.",
+    "specs": {
+      "Kích thước": "1.6m x 2m",
+      "Chất liệu": "Bông êm",
+      "Công dụng": "Nằm ngủ gia đình"
+    },
+    "variant_options": { "Kích thước": "1.6m" },
+    "is_active": true
+  },
+  {
+    "id": 30,
+    "slug": "may-hut-bui-cam-tay",
+    "name": "Máy hút bụi cầm tay",
+    "brand": "Xiaomi",
+    "category": { "name": "Điện gia dụng", "slug": "dien-gia-dung" },
+    "sku": "HUT-BUI-01",
+    "price": 1790000,
+    "description": "Máy hút bụi cầm tay hút bụi nhà cửa, xe hơi, ghế sofa.",
+    "specs": {
+      "Loại": "Cầm tay không dây",
+      "Công dụng": "Hút bụi nhà cửa, xe hơi"
+    },
+    "variant_options": { "Màu": "Xám" },
+    "is_active": true
+  },
+  {
+    "id": 31,
+    "slug": "webcam-full-hd",
+    "name": "Webcam Full HD",
+    "brand": "Logitech",
+    "category": { "name": "Phụ kiện công nghệ", "slug": "phu-kien-cong-nghe" },
+    "sku": "WEB-LOGI-1080",
+    "price": 690000,
+    "description": "Webcam Full HD dùng học online, họp trực tuyến, gọi video.",
+    "specs": {
+      "Độ phân giải": "Full HD 1080p",
+      "Công dụng": "Học online, họp trực tuyến"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": true
+  },
+  {
+    "id": 32,
+    "slug": "ban-phim-co-khong-day",
+    "name": "Bàn phím cơ không dây",
+    "brand": "Keychron",
+    "category": { "name": "Phụ kiện công nghệ", "slug": "phu-kien-cong-nghe" },
+    "sku": "PHIM-KEY-87",
+    "price": 1890000,
+    "description": "Bàn phím cơ không dây wireless kết nối Bluetooth, gõ văn phòng, chơi game.",
+    "specs": {
+      "Kết nối": "Bluetooth không dây",
+      "Layout": "87 phím",
+      "Công dụng": "Gõ văn phòng, chơi game"
+    },
+    "variant_options": { "Switch": "Brown" },
+    "is_active": true
+  },
+  {
+    "id": 33,
+    "slug": "chuot-khong-day-van-phong",
+    "name": "Chuột không dây văn phòng",
+    "brand": "Logitech",
+    "category": { "name": "Phụ kiện công nghệ", "slug": "phu-kien-cong-nghe" },
+    "sku": "CHUOT-LOGI-M",
+    "price": 350000,
+    "description": "Chuột không dây văn phòng, thiết kế nhỏ gọn, dùng làm việc, học tập.",
+    "specs": {
+      "Kết nối": "Không dây 2.4GHz",
+      "Công dụng": "Làm việc, học tập"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": true
+  },
+  {
+    "id": 34,
+    "slug": "sac-du-phong-20000mah",
+    "name": "Sạc dự phòng 20000mAh",
+    "brand": "Anker",
+    "category": { "name": "Phụ kiện công nghệ", "slug": "phu-kien-cong-nghe" },
+    "sku": "SAC-ANK-20K",
+    "price": 690000,
+    "description": "Sạc dự phòng 20000mAh sạc nhanh, mang đi học, đi làm, du lịch.",
+    "specs": {
+      "Dung lượng": "20000mAh",
+      "Công nghệ": "Sạc nhanh",
+      "Công dụng": "Mang đi học, đi làm, du lịch"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": true
+  },
+  {
+    "id": 35,
+    "slug": "nuoc-hoa-nam-go-thom",
+    "name": "Nước hoa nam gỗ thơm",
+    "brand": "Chanel",
+    "category": { "name": "Mỹ phẩm", "slug": "my-pham" },
+    "sku": "NUOCHOA-NAM-50",
+    "price": 2850000,
+    "description": "Nước hoa nam mùi gỗ thơm, lưu hương lâu, quà tặng.",
+    "specs": {
+      "Dung tích": "50ml",
+      "Nhóm hương": "Gỗ thơm",
+      "Công dụng": "Lưu hương lâu, quà tặng"
+    },
+    "variant_options": { "Dung tích": "50ml" },
+    "is_active": true
+  },
+  {
+    "id": 36,
+    "slug": "nen-thom-phong-ngu",
+    "name": "Nến thơm phòng ngủ",
+    "brand": "VietScent",
+    "category": { "name": "Trang trí nhà cửa", "slug": "trang-tri-nha-cua" },
+    "sku": "NEN-THOM-01",
+    "price": 250000,
+    "description": "Nến thơm phòng ngủ tạo không gian thư giãn, quà tặng tân gia.",
+    "specs": {
+      "Trọng lượng": "200g",
+      "Công dụng": "Trang trí, thư giãn phòng ngủ, quà tặng"
+    },
+    "variant_options": { "Mùi": "Oải hương" },
+    "is_active": true
+  },
+  {
+    "id": 37,
+    "slug": "chao-chong-dinh-ngung-ban",
+    "name": "Chảo chống dính cũ đã ngừng bán",
+    "brand": "Sunhouse",
+    "category": { "name": "Dụng cụ nhà bếp", "slug": "dung-cu-nha-bep" },
+    "sku": "CHAO-OLD-28",
+    "price": 99000,
+    "description": "Sản phẩm đã ngừng kinh doanh, không được trả về trong tìm kiếm.",
+    "specs": {
+      "Trạng thái": "Ngừng kinh doanh"
+    },
+    "variant_options": { "Màu": "Đen" },
+    "is_active": false
+  }
+]

@@ -1,0 +1,546 @@
+{
+  "version": 1,
+  "description": "Pre-labeled synthetic evaluation queries for DATN hybrid search. Labels are authored against fixtures/products.json before running any search method. Queries with semantic_use=true rely on product use-case/description meaning rather than exact product-name keywords. Queries with expected_ids=[] are no-answer queries and are scored separately (not in Top-1/Recall@5/MRR averages).",
+  "groups": [
+    "vi_diacritics",
+    "vi_no_diacritics",
+    "en",
+    "vi_en_mix",
+    "use_case",
+    "exact_name",
+    "sku",
+    "irrelevant",
+    "typo"
+  ],
+  "queries": [
+    {
+      "id": "Q001",
+      "group": "vi_diacritics",
+      "query": "chảo chống dính",
+      "expected_ids": [1],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm/nhu cầu có dấu, từ khóa trùng tên."
+    },
+    {
+      "id": "Q002",
+      "group": "vi_diacritics",
+      "query": "bình giữ nhiệt",
+      "expected_ids": [2],
+      "semantic_use": false,
+      "notes": "Truy vấn tiếng Việt có dấu phổ biến."
+    },
+    {
+      "id": "Q003",
+      "group": "vi_diacritics",
+      "query": "nồi cơm điện",
+      "expected_ids": [5],
+      "semantic_use": false,
+      "notes": "Danh mục đồ gia dụng nấu ăn."
+    },
+    {
+      "id": "Q004",
+      "group": "vi_diacritics",
+      "query": "tai nghe bluetooth",
+      "expected_ids": [6, 7],
+      "semantic_use": false,
+      "notes": "Hai sản phẩm tai nghe Bluetooth cùng liên quan."
+    },
+    {
+      "id": "Q005",
+      "group": "vi_diacritics",
+      "query": "bộ chén đĩa sứ",
+      "expected_ids": [4],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm gần khớp."
+    },
+    {
+      "id": "Q006",
+      "group": "vi_diacritics",
+      "query": "kem chống nắng",
+      "expected_ids": [15],
+      "semantic_use": false,
+      "notes": "Mỹ phẩm chăm sóc da."
+    },
+    {
+      "id": "Q007",
+      "group": "vi_no_diacritics",
+      "query": "chao chong dinh",
+      "expected_ids": [1],
+      "semantic_use": false,
+      "notes": "Ví dụ trong plan: tìm không dấu phải bù điểm yếu embedding."
+    },
+    {
+      "id": "Q008",
+      "group": "vi_no_diacritics",
+      "query": "binh giu nhiet",
+      "expected_ids": [2],
+      "semantic_use": false,
+      "notes": "Tiêu chí đặc biệt trong plan Phase 5.4."
+    },
+    {
+      "id": "Q009",
+      "group": "vi_no_diacritics",
+      "query": "noi com dien",
+      "expected_ids": [5],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm không dấu."
+    },
+    {
+      "id": "Q010",
+      "group": "vi_no_diacritics",
+      "query": "may xay sinh to",
+      "expected_ids": [3],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm không dấu."
+    },
+    {
+      "id": "Q011",
+      "group": "vi_no_diacritics",
+      "query": "bo chen dia",
+      "expected_ids": [4],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm không dấu."
+    },
+    {
+      "id": "Q012",
+      "group": "vi_no_diacritics",
+      "query": "tai nghe khong day",
+      "expected_ids": [6, 7],
+      "semantic_use": false,
+      "notes": "Hai sản phẩm tai nghe không dây."
+    },
+    {
+      "id": "Q013",
+      "group": "en",
+      "query": "wireless headphones",
+      "expected_ids": [6, 7],
+      "semantic_use": false,
+      "notes": "Ví dụ trong plan, tiếng Anh."
+    },
+    {
+      "id": "Q014",
+      "group": "en",
+      "query": "bluetooth headphones",
+      "expected_ids": [6, 7],
+      "semantic_use": false,
+      "notes": "Tiếng Anh, nhóm sản phẩm tai nghe Bluetooth."
+    },
+    {
+      "id": "Q015",
+      "group": "en",
+      "query": "standing fan",
+      "expected_ids": [20],
+      "semantic_use": false,
+      "notes": "Tiếng Anh, quạt đứng."
+    },
+    {
+      "id": "Q016",
+      "group": "en",
+      "query": "wireless keyboard",
+      "expected_ids": [32],
+      "semantic_use": false,
+      "notes": "Tiếng Anh, bàn phím không dây."
+    },
+    {
+      "id": "Q017",
+      "group": "en",
+      "query": "laptop backpack",
+      "expected_ids": [16],
+      "semantic_use": false,
+      "notes": "Tiếng Anh, balo laptop."
+    },
+    {
+      "id": "Q018",
+      "group": "en",
+      "query": "sunscreen spf 50",
+      "expected_ids": [15],
+      "semantic_use": false,
+      "notes": "Tiếng Anh, kem chống nắng SPF50."
+    },
+    {
+      "id": "Q019",
+      "group": "vi_en_mix",
+      "query": "tai nghe wireless",
+      "expected_ids": [7, 6],
+      "semantic_use": false,
+      "notes": "Ví dụ trong plan, trộn Việt-Anh."
+    },
+    {
+      "id": "Q020",
+      "group": "vi_en_mix",
+      "query": "balo laptop 15.6 inch",
+      "expected_ids": [16],
+      "semantic_use": false,
+      "notes": "Trộn Việt-Anh, kích thước cụ thể."
+    },
+    {
+      "id": "Q021",
+      "group": "vi_en_mix",
+      "query": "sạc dự phòng 20000mAh",
+      "expected_ids": [34],
+      "semantic_use": false,
+      "notes": "Trộn Việt-Anh, thông số dung lượng."
+    },
+    {
+      "id": "Q022",
+      "group": "vi_en_mix",
+      "query": "đèn LED học sinh",
+      "expected_ids": [19],
+      "semantic_use": false,
+      "notes": "Trộn Việt-Anh, công dụng học sinh nằm trong mô tả."
+    },
+    {
+      "id": "Q023",
+      "group": "vi_en_mix",
+      "query": "webcam Full HD",
+      "expected_ids": [31],
+      "semantic_use": false,
+      "notes": "Trộn Việt-Anh, tên sản phẩm."
+    },
+    {
+      "id": "Q024",
+      "group": "vi_en_mix",
+      "query": "nồi cơm điện 1.8L",
+      "expected_ids": [5],
+      "semantic_use": false,
+      "notes": "Trộn Việt-Anh, dung tích."
+    },
+    {
+      "id": "Q025",
+      "group": "use_case",
+      "query": "Dụng cụ rán trứng",
+      "expected_ids": [1],
+      "semantic_use": true,
+      "notes": "Ví dụ trong plan: không chứa từ khóa 'chảo' trong tên sản phẩm."
+    },
+    {
+      "id": "Q026",
+      "group": "use_case",
+      "query": "Đồ dùng mang nước đi học",
+      "expected_ids": [2],
+      "semantic_use": true,
+      "notes": "Ví dụ trong plan: công dụng mang nước đi học."
+    },
+    {
+      "id": "Q027",
+      "group": "use_case",
+      "query": "Tôi muốn uống sinh tố",
+      "expected_ids": [3],
+      "semantic_use": true,
+      "notes": "Ví dụ trong plan: ý định uống sinh tố, không nêu tên máy xay."
+    },
+    {
+      "id": "Q028",
+      "group": "use_case",
+      "query": "Quà tặng tân gia",
+      "expected_ids": [4, 36],
+      "semantic_use": true,
+      "notes": "Ví dụ trong plan: bộ chén đĩa và nến thơm đều phù hợp làm quà tân gia."
+    },
+    {
+      "id": "Q029",
+      "group": "use_case",
+      "query": "Đồ dùng nấu cơm",
+      "expected_ids": [5],
+      "semantic_use": true,
+      "notes": "Ví dụ trong plan: nồi cơm điện."
+    },
+    {
+      "id": "Q030",
+      "group": "use_case",
+      "query": "Tôi cần dụng cụ để rán trứng",
+      "expected_ids": [1],
+      "semantic_use": true,
+      "notes": "Tiêu chí đặc biệt Phase 5.4: tìm chảo dù không có từ 'chảo'."
+    },
+    {
+      "id": "Q031",
+      "group": "use_case",
+      "query": "Thiết bị học online",
+      "expected_ids": [31],
+      "semantic_use": true,
+      "notes": "Công dụng học online nằm trong mô tả webcam."
+    },
+    {
+      "id": "Q032",
+      "group": "use_case",
+      "query": "Dụng cụ làm sạch nhà cửa",
+      "expected_ids": [30],
+      "semantic_use": true,
+      "notes": "Công dụng hút bụi nhà cửa không trùng từ 'máy hút bụi'."
+    },
+    {
+      "id": "Q033",
+      "group": "use_case",
+      "query": "Đồ dùng giữ ấm nước uống",
+      "expected_ids": [2],
+      "semantic_use": true,
+      "notes": "Công dụng giữ nhiệt nước uống."
+    },
+    {
+      "id": "Q034",
+      "group": "exact_name",
+      "query": "Chảo chống dính đá mây 28cm",
+      "expected_ids": [1],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q035",
+      "group": "exact_name",
+      "query": "Bình giữ nhiệt inox 500ml",
+      "expected_ids": [2],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q036",
+      "group": "exact_name",
+      "query": "Máy xay sinh tố 1200W",
+      "expected_ids": [3],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q037",
+      "group": "exact_name",
+      "query": "Điện thoại iPhone 15 128GB",
+      "expected_ids": [8],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q038",
+      "group": "exact_name",
+      "query": "Tai nghe Bluetooth chống ồn",
+      "expected_ids": [6],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q039",
+      "group": "exact_name",
+      "query": "Bộ chén đĩa sứ 24 món",
+      "expected_ids": [4],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q040",
+      "group": "exact_name",
+      "query": "Nồi áp suất điện 5L",
+      "expected_ids": [21],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q041",
+      "group": "exact_name",
+      "query": "Máy hút bụi cầm tay",
+      "expected_ids": [30],
+      "semantic_use": false,
+      "notes": "Tên sản phẩm chính xác."
+    },
+    {
+      "id": "Q042",
+      "group": "sku",
+      "query": "CHAO-28-SUN",
+      "expected_ids": [1],
+      "semantic_use": false,
+      "notes": "SKU chính xác phải được ưu tiên tuyệt đối."
+    },
+    {
+      "id": "Q043",
+      "group": "sku",
+      "query": "BINH-500-LOCK",
+      "expected_ids": [2],
+      "semantic_use": false,
+      "notes": "SKU chính xác."
+    },
+    {
+      "id": "Q044",
+      "group": "sku",
+      "query": "XAY-1200-PHIL",
+      "expected_ids": [3],
+      "semantic_use": false,
+      "notes": "SKU chính xác."
+    },
+    {
+      "id": "Q045",
+      "group": "sku",
+      "query": "TAI-BT-ANC01",
+      "expected_ids": [6],
+      "semantic_use": false,
+      "notes": "SKU chính xác."
+    },
+    {
+      "id": "Q046",
+      "group": "sku",
+      "query": "IP15-128-BLK",
+      "expected_ids": [8],
+      "semantic_use": false,
+      "notes": "SKU chính xác."
+    },
+    {
+      "id": "Q047",
+      "group": "sku",
+      "query": "BALO-LAP-15",
+      "expected_ids": [16],
+      "semantic_use": false,
+      "notes": "SKU chính xác."
+    },
+    {
+      "id": "Q048",
+      "group": "sku",
+      "query": "SAC-ANK-20K",
+      "expected_ids": [34],
+      "semantic_use": false,
+      "notes": "SKU chính xác."
+    },
+    {
+      "id": "Q049",
+      "group": "sku",
+      "query": "chao-28-sun",
+      "expected_ids": [1],
+      "semantic_use": false,
+      "notes": "SKU chính xác viết thường, kiểm so khớp không phân biệt hoa thường."
+    },
+    {
+      "id": "Q050",
+      "group": "irrelevant",
+      "query": "bánh xe tăng quân sự",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Không có sản phẩm liên quan trong catalog thử."
+    },
+    {
+      "id": "Q051",
+      "group": "irrelevant",
+      "query": "nhiệt độ lò phản ứng hạt nhân",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Không có sản phẩm liên quan."
+    },
+    {
+      "id": "Q052",
+      "group": "irrelevant",
+      "query": "cá heo biết nói tiếng Tây Ban Nha",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Không có sản phẩm liên quan."
+    },
+    {
+      "id": "Q053",
+      "group": "irrelevant",
+      "query": "tủ lạnh âm 1200 lít",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Không có tủ lạnh trong catalog thử."
+    },
+    {
+      "id": "Q054",
+      "group": "irrelevant",
+      "query": "giày trượt tuyết chuyên nghiệp",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Có giày sneaker nhưng không có giày trượt tuyết."
+    },
+    {
+      "id": "Q055",
+      "group": "irrelevant",
+      "query": "kính viễn vọng thiên văn",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Không có sản phẩm quang học thiên văn."
+    },
+    {
+      "id": "Q056",
+      "group": "irrelevant",
+      "query": "cà phê hạt rang mộc",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Có ấm pha cà phê nhưng không bán hạt cà phê."
+    },
+    {
+      "id": "Q057",
+      "group": "irrelevant",
+      "query": "máy bay không người lái nông nghiệp",
+      "expected_ids": [],
+      "semantic_use": false,
+      "notes": "Không có drone trong catalog thử."
+    },
+    {
+      "id": "Q058",
+      "group": "typo",
+      "query": "chao chog dinh",
+      "expected_ids": [1],
+      "semantic_use": false,
+      "notes": "Lỗi chính tả nhẹ ở từ 'chống'."
+    },
+    {
+      "id": "Q059",
+      "group": "typo",
+      "query": "binh giu nhietj",
+      "expected_ids": [2],
+      "semantic_use": false,
+      "notes": "Lỗi chính tả thừa ký tự cuối."
+    },
+    {
+      "id": "Q060",
+      "group": "typo",
+      "query": "may xay sinh tos",
+      "expected_ids": [3],
+      "semantic_use": false,
+      "notes": "Lỗi chính tả thừa ký tự cuối."
+    },
+    {
+      "id": "Q061",
+      "group": "typo",
+      "query": "noi com djen",
+      "expected_ids": [5],
+      "semantic_use": false,
+      "notes": "Lỗi chính tả thay ký tự."
+    },
+    {
+      "id": "Q062",
+      "group": "typo",
+      "query": "tai nge blutooth",
+      "expected_ids": [6],
+      "semantic_use": false,
+      "notes": "Hai lỗi chính tả nhẹ trong từ khóa."
+    },
+    {
+      "id": "Q063",
+      "group": "typo",
+      "query": "ao thun coton",
+      "expected_ids": [10],
+      "semantic_use": false,
+      "notes": "Lỗi chính tả 'cotton'."
+    },
+    {
+      "id": "Q064",
+      "group": "typo",
+      "query": "son moi liu",
+      "expected_ids": [13],
+      "semantic_use": false,
+      "notes": "Lỗi chính tả ở 'lì'."
+    },
+    {
+      "id": "Q065",
+      "group": "typo",
+      "query": "balo latop",
+      "expected_ids": [16],
+      "semantic_use": false,
+      "notes": "Đảo chữ trong 'laptop'."
+    },
+    {
+      "id": "Q066",
+      "group": "vi_en_mix",
+      "query": "iphone 15",
+      "expected_ids": [8],
+      "semantic_use": false,
+      "rank_guard": { "above_id": 8, "below_id": 9 },
+      "notes": "Tiêu chí đặc biệt Phase 5.4: iPhone 15 phải xếp trên iPhone 14."
+    }
+  ]
+}
