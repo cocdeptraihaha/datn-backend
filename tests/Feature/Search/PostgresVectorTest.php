@@ -4,17 +4,24 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Search;
 
+use App\Jobs\GenerateProductEmbedding;
 use App\Models\Product;
+use App\Models\ProductEmbedding;
 use App\Models\Tenant;
 use App\Services\Search\KeywordProductSearch;
+use App\Services\Search\ProductSearchDocumentBuilder;
 use App\Services\Search\SearchQueryNormalizer;
 use App\Services\Search\SemanticProductSearch;
 use App\Tenancy\DatabaseTenancyBootstrapper;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Stancl\Tenancy\Bootstrappers\QueueTenancyBootstrapper;
 use Stancl\Tenancy\Jobs\CreateDatabase;
 use Tests\TestCase;
 use Throwable;
@@ -72,7 +79,7 @@ class PostgresVectorTest extends TestCase
             'database' => config('database'),
             'tenancy' => config('tenancy'),
             'cache.default' => config('cache.default'),
-            'queue.default' => config('queue.default'),
+            'queue' => config('queue'),
             'mail.default' => config('mail.default'),
             'session.driver' => config('session.driver'),
             'broadcasting.default' => config('broadcasting.default'),
@@ -240,6 +247,310 @@ class PostgresVectorTest extends TestCase
             $this->assertSame([920001], array_map(static fn ($row) => (int) $row->product_id, $rows));
             $this->assertNotContains(910001, array_map(static fn ($row) => (int) $row->product_id, $rows));
         });
+    }
+
+    public function test_database_queue_roundtrip_stores_jobs_centrally_and_writes_only_the_tenant_vector(): void
+    {
+        $this->configureDatabaseQueue();
+
+        $vector = $this->unitVector(0);
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8100/embed/product' => fn () => Http::response([
+                'embedding' => $vector,
+                'dimensions' => 768,
+                'model' => 'embeddinggemma-300m-q4',
+            ]),
+        ]);
+
+        $tenantA = $this->createTenant('searchq', 'searchq.localhost');
+        $tenantB = $this->createTenant('searchr', 'searchr.localhost');
+
+        config(['semantic-search.indexing_enabled' => false]);
+        $tenantB->run(function (): void {
+            $this->seedProduct(940001, 'Sản phẩm B', 'san-pham-b');
+        });
+        config(['semantic-search.indexing_enabled' => true]);
+
+        $expectedHash = null;
+        $expectedDocument = null;
+
+        $tenantA->run(function () use (&$expectedHash, &$expectedDocument, $tenantA): void {
+            $this->seedProduct(930001, 'Chảo chống dính đá mây', 'chao-db-queue', [
+                'brand' => 'Sunhouse',
+                'description' => 'Dụng cụ chiên trứng, rán cá',
+            ]);
+
+            $product = Product::query()->findOrFail(930001);
+            $builder = app(ProductSearchDocumentBuilder::class);
+            $expectedDocument = $builder->build($product);
+            $expectedHash = $builder->hash($product);
+
+            $jobs = DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->get();
+            $this->assertCount(1, $jobs, 'Tenant dispatch must store the job in the central database.');
+            $payload = json_decode((string) $jobs->first()->payload, true);
+            $this->assertIsArray($payload);
+            $this->assertSame(GenerateProductEmbedding::class, $payload['displayName']);
+            $this->assertSame($tenantA->id, $payload['tenant_id'] ?? null);
+
+            $tenantJobs = DB::connection($this->connection)->selectOne(
+                "SELECT COUNT(*) AS total FROM information_schema.tables
+                 WHERE table_schema = 'tenantsearchq' AND table_name = 'jobs'"
+            );
+            $this->assertSame(0, (int) $tenantJobs->total);
+        });
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+
+        $this->runCentralWorker();
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $this->assertSame(0, DB::connection($this->connection)->table('jobs')->count());
+        $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) use ($expectedDocument): bool {
+            $normalized = preg_replace('/[\s\x{00A0}]+/u', ' ', trim((string) $expectedDocument)) ?? '';
+
+            return $request->url() === 'http://127.0.0.1:8100/embed/product'
+                && $request['title'] === 'Chảo chống dính đá mây'
+                && $request['text'] === trim($normalized);
+        });
+
+        $tenantA->run(function () use ($vector, $expectedHash): void {
+            $row = ProductEmbedding::query()->where('product_id', 930001)->firstOrFail();
+            $this->assertSame($expectedHash, $row->content_hash);
+            $this->assertSame('embeddinggemma-300m-q4', $row->model_version);
+            $this->assertNotNull($row->embedded_at);
+
+            $rows = app(SemanticProductSearch::class)->search($vector);
+            $this->assertNotEmpty($rows);
+            $this->assertSame(930001, (int) $rows[0]['product_id']);
+            $this->assertGreaterThan(0.999, (float) $rows[0]['similarity']);
+
+            Product::query()->whereKey(930001)->delete();
+            $this->assertSame(0, ProductEmbedding::query()->count());
+        });
+
+        $tenantB->run(function () use ($vector): void {
+            $this->assertSame(0, ProductEmbedding::query()->count());
+            $this->assertSame(1, Product::query()->whereKey(940001)->count());
+            $this->assertSame([], app(SemanticProductSearch::class)->search($vector));
+        });
+    }
+
+    public function test_reindex_command_queues_embeddings_on_the_central_database(): void
+    {
+        $this->configureDatabaseQueue();
+        $vector = $this->unitVector(0);
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8100/embed/product' => fn () => Http::response([
+                'embedding' => $vector,
+                'dimensions' => 768,
+                'model' => 'embeddinggemma-300m-q4',
+            ]),
+        ]);
+
+        $tenant = $this->createTenant('searchidx', 'searchidx.localhost');
+        $tenant->run(function (): void {
+            $this->seedProduct(930301, 'Nồi cơm điện', 'noi-com-reindex', ['description' => 'Nấu cơm']);
+            DB::connection($this->connection)->table('jobs')->delete();
+        });
+
+        config(['semantic-search.indexing_enabled' => true]);
+        $exitCode = Artisan::call('search:reindex', ['--tenant' => 'searchidx', '--force' => true]);
+
+        $this->assertSame(0, $exitCode, trim(Artisan::output()));
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $jobs = DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->get();
+        $this->assertCount(1, $jobs);
+        $payload = json_decode((string) $jobs->first()->payload, true);
+        $this->assertSame(GenerateProductEmbedding::class, $payload['displayName']);
+        $this->assertSame('searchidx', $payload['tenant_id'] ?? null);
+
+        $tenantJobs = DB::connection($this->connection)->selectOne(
+            "SELECT COUNT(*) AS total FROM information_schema.tables
+             WHERE table_schema = 'tenantsearchidx' AND table_name = 'jobs'"
+        );
+        $this->assertSame(0, (int) $tenantJobs->total);
+
+        $this->runCentralWorker();
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $this->assertSame(0, DB::connection($this->connection)->table('jobs')->count());
+        $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+
+        $tenant->run(function () use ($vector): void {
+            $row = ProductEmbedding::query()->where('product_id', 930301)->firstOrFail();
+            $this->assertSame('embeddinggemma-300m-q4', $row->model_version);
+            $rows = app(SemanticProductSearch::class)->search($vector);
+            $this->assertSame(930301, (int) ($rows[0]['product_id'] ?? 0));
+            $this->assertGreaterThan(0.999, (float) ($rows[0]['similarity'] ?? 0.0));
+        });
+    }
+
+    public function test_database_queue_retries_failed_embedding_and_keeps_one_clean_row(): void
+    {
+        $this->configureDatabaseQueue();
+        $vector = $this->unitVector(2);
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8100/embed/product' => Http::sequence()
+                ->push(['error' => 'busy'], 503)
+                ->push([
+                    'embedding' => $vector,
+                    'dimensions' => 768,
+                    'model' => 'embeddinggemma-300m-q4',
+                ]),
+        ]);
+
+        $tenant = $this->createTenant('searchretry', 'searchretry.localhost');
+        $expectedHash = null;
+
+        $tenant->run(function () use (&$expectedHash): void {
+            $this->seedProduct(930401, 'Bình giữ nhiệt', 'binh-giu-nhiet-retry', ['description' => 'Giữ nóng lạnh']);
+            $expectedHash = app(ProductSearchDocumentBuilder::class)->hash(Product::query()->findOrFail(930401));
+            $this->assertSame(1, DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->count());
+        });
+
+        $this->runCentralWorker();
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+        $jobRow = DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->first();
+        $this->assertNotNull($jobRow);
+        $this->assertSame(1, (int) $jobRow->attempts);
+        $this->assertNull($jobRow->reserved_at);
+        Http::assertSentCount(1);
+
+        $tenant->run(function (): void {
+            $this->assertSame(0, ProductEmbedding::query()->count());
+        });
+
+        DB::connection($this->connection)->table('jobs')->where('id', $jobRow->id)->update([
+            'available_at' => now()->subSecond()->timestamp,
+        ]);
+
+        $this->runCentralWorker();
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $this->assertSame(0, DB::connection($this->connection)->table('jobs')->count());
+        $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+        Http::assertSentCount(2);
+
+        $tenant->run(function () use ($vector, $expectedHash): void {
+            $this->assertSame(1, ProductEmbedding::query()->count());
+            $row = ProductEmbedding::query()->where('product_id', 930401)->firstOrFail();
+            $this->assertSame($expectedHash, $row->content_hash);
+            $this->assertSame('embeddinggemma-300m-q4', $row->model_version);
+            $rows = app(SemanticProductSearch::class)->search($vector);
+            $this->assertSame(930401, (int) ($rows[0]['product_id'] ?? 0));
+            $this->assertGreaterThan(0.999, (float) ($rows[0]['similarity'] ?? 0.0));
+        });
+    }
+
+    public function test_database_queue_stale_job_does_not_overwrite_newer_tenant_embedding(): void
+    {
+        $this->configureDatabaseQueue();
+        $oldVector = $this->unitVector(0);
+        $newVector = $this->unitVector(1);
+        $newHash = null;
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8100/embed/product' => function () use ($oldVector, $newVector, &$newHash) {
+                Product::query()->whereKey(930501)->update(['description' => 'Bản mới']);
+                $fresh = Product::query()->findOrFail(930501);
+                $newHash = app(ProductSearchDocumentBuilder::class)->hash($fresh);
+
+                ProductEmbedding::query()->updateOrCreate(
+                    ['product_id' => 930501],
+                    [
+                        'embedding' => json_encode($newVector, JSON_PRESERVE_ZERO_FRACTION),
+                        'content_hash' => $newHash,
+                        'model_version' => 'embeddinggemma-300m-q4',
+                        'embedded_at' => now(),
+                    ],
+                );
+
+                return Http::response([
+                    'embedding' => $oldVector,
+                    'dimensions' => 768,
+                    'model' => 'embeddinggemma-300m-q4',
+                ]);
+            },
+        ]);
+
+        $tenant = $this->createTenant('searchstale', 'searchstale.localhost');
+
+        $tenant->run(function (): void {
+            $this->seedProduct(930501, 'Bình giữ nhiệt', 'binh-giu-nhiet-stale', ['description' => 'Bản cũ']);
+            $this->assertSame(1, DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->count());
+        });
+
+        $this->runCentralWorker();
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $this->assertSame(0, DB::connection($this->connection)->table('jobs')->count());
+        $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+        Http::assertSentCount(1);
+
+        $tenant->run(function () use ($newVector, &$newHash): void {
+            $this->assertSame('Bản mới', Product::query()->findOrFail(930501)->description);
+            $this->assertNotNull($newHash);
+            $row = ProductEmbedding::query()->where('product_id', 930501)->firstOrFail();
+            $this->assertSame($newHash, $row->content_hash);
+            $rows = app(SemanticProductSearch::class)->search($newVector);
+            $this->assertSame(930501, (int) ($rows[0]['product_id'] ?? 0));
+            $this->assertGreaterThan(0.999, (float) ($rows[0]['similarity'] ?? 0.0));
+        });
+    }
+
+    private function configureDatabaseQueue(): void
+    {
+        config([
+            'queue.default' => 'database',
+            'queue.connections.database.connection' => $this->connection,
+            'queue.connections.database.table' => 'jobs',
+            'queue.connections.database.queue' => 'default',
+            'queue.connections.database.retry_after' => 90,
+            'queue.connections.database.after_commit' => false,
+            'tenancy.bootstrappers' => [DatabaseTenancyBootstrapper::class, QueueTenancyBootstrapper::class],
+            'semantic-search.enabled' => false,
+            'semantic-search.indexing_enabled' => true,
+            'semantic-search.url' => 'http://127.0.0.1:8100',
+            'semantic-search.model' => 'embeddinggemma-300m-q4',
+            'semantic-search.dimensions' => 768,
+            'semantic-search.connect_timeout' => 0.5,
+            'semantic-search.query_timeout' => 0.5,
+            'semantic-search.product_timeout' => 1.0,
+            'semantic-search.query_cache_ttl' => 3600,
+            'semantic-search.cache_ttl' => 300,
+            'semantic-search.candidates' => 50,
+            'semantic-search.min_length' => 3,
+        ]);
+
+        Cache::store('array')->flush();
+    }
+
+    private function runCentralWorker(): void
+    {
+        $exitCode = Artisan::call('queue:work', [
+            '--once' => true,
+            '--queue' => 'embeddings',
+            '--tries' => 3,
+            '--sleep' => 0,
+            '--timeout' => 30,
+        ]);
+
+        $this->assertSame(0, $exitCode, trim(Artisan::output()));
     }
 
     private function createTenant(string $id, string $domain): Tenant
