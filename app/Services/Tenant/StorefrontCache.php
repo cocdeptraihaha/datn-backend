@@ -28,6 +28,11 @@ class StorefrontCache
         return 'tenant_'.tenant('id').'_v'.static::version().'_catalog_json_v2_product_'.$identifier;
     }
 
+    public static function searchKey(string $fingerprint, string $model = 'default'): string
+    {
+        return 'search:'.(tenant('id') ?? 'central').':'.static::version().':'.$model.':'.$fingerprint;
+    }
+
     public static function version(): string
     {
         $key = static::versionKey();
