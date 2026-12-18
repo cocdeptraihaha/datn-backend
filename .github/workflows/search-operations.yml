@@ -1,0 +1,198 @@
+name: Search operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Hybrid search operation'
+        type: choice
+        options:
+          - status
+          - prepare
+          - pilot
+          - verify-pilot
+          - batch
+          - enable
+          - disable
+        default: status
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: Search operation (${{ inputs.operation }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+      SEARCH_OPERATION: ${{ inputs.operation }}
+      DEPLOY_SHA: ${{ github.sha }}
+      EXPECTED_REPO: ${{ github.repository }}
+      WORKFLOW_REF_NAME: ${{ github.ref_name }}
+      WORKFLOW_EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -eu
+          missing=""
+          [ -n "${VPS_HOST:-}" ] || missing="$missing VPS_HOST"
+          [ -n "${VPS_USER:-}" ] || missing="$missing VPS_USER"
+          if [ -z "${VPS_SSH_KEY:-}" ] && [ -z "${VPS_PASSWORD:-}" ]; then
+            missing="$missing VPS_SSH_KEY-or-VPS_PASSWORD"
+          fi
+          if [ -n "$missing" ]; then
+            echo "Missing required repository secrets:$missing" >&2
+            echo "Add them in GitHub Settings > Secrets and variables > Actions > New repository secret." >&2
+            exit 1
+          fi
+          echo "Required deployment secrets are present."
+
+      - name: Validate operation and rollout variables
+        run: |
+          set -eu
+          operation="${SEARCH_OPERATION:-}"
+          case "$operation" in
+            status|prepare|pilot|verify-pilot|batch|enable|disable) ;;
+            *) echo "Unsupported search operation." >&2; exit 1 ;;
+          esac
+          if [ "${WORKFLOW_EVENT_NAME:-}" != "workflow_dispatch" ]; then
+            echo "Search operations only accept manual workflow_dispatch runs." >&2
+            exit 1
+          fi
+          if [ "${WORKFLOW_REF_NAME:-}" != "main" ]; then
+            echo "Search operations are only allowed from branch main." >&2
+            exit 1
+          fi
+          case "${VPS_DEPLOY_PATH:-}" in
+            /?*) ;;
+            *) echo "VPS_DEPLOY_PATH must be an absolute path" >&2; exit 1 ;;
+          esac
+          case "${VPS_DEPLOY_PATH:-}" in
+            *[!A-Za-z0-9._/-]*) echo "VPS_DEPLOY_PATH contains unsupported characters" >&2; exit 1 ;;
+          esac
+          case "${DEPLOY_SHA:-}" in
+            ''|*[!A-Za-z0-9]*) echo "DEPLOY_SHA is missing or unsupported" >&2; exit 1 ;;
+          esac
+          case "${EXPECTED_REPO:-}" in
+            ''|*[!A-Za-z0-9._/-]*) echo "EXPECTED_REPO is missing or unsupported" >&2; exit 1 ;;
+          esac
+          echo "Search operation input and branch are valid."
+
+      - name: SSH search operation
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: VPS_DEPLOY_PATH,SEARCH_OPERATION,DEPLOY_SHA,EXPECTED_REPO
+          command_timeout: 30m
+          script: |
+            set -euo pipefail
+
+            deploy_path="${VPS_DEPLOY_PATH:-}"
+            operation="${SEARCH_OPERATION:-}"
+            target="${DEPLOY_SHA:-}"
+            expected_repo="${EXPECTED_REPO:-}"
+
+            case "$deploy_path" in
+              /?*) ;;
+              *) echo "deploy path must be absolute" >&2; exit 1 ;;
+            esac
+            case "$deploy_path" in
+              *[!A-Za-z0-9._/-]*) echo "deploy path contains unsupported characters" >&2; exit 1 ;;
+            esac
+            case "$operation" in
+              status|prepare|pilot|verify-pilot|batch|enable|disable) ;;
+              *) echo "unsupported search operation" >&2; exit 1 ;;
+            esac
+            case "$target" in
+              ''|*[!A-Za-z0-9]*) echo "target commit is missing or unsupported" >&2; exit 1 ;;
+            esac
+            case "$expected_repo" in
+              ''|*[!A-Za-z0-9._/-]*) echo "expected repository is missing or unsupported" >&2; exit 1 ;;
+            esac
+
+            cd "$deploy_path"
+
+            if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+              echo "deploy path is not a git work tree" >&2
+              exit 1
+            fi
+
+            prefix="$(git rev-parse --show-prefix)"
+            if [ -n "$prefix" ]; then
+              echo "deploy path is not the repository root" >&2
+              exit 1
+            fi
+
+            branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)"
+            if [ "$branch" != "main" ]; then
+              echo "checkout is not on branch main" >&2
+              exit 1
+            fi
+
+            origin_url="$(git config --get remote.origin.url 2>/dev/null || true)"
+            case "$origin_url" in
+              "git@github.com:${expected_repo}.git"|"https://github.com/${expected_repo}.git"|"https://github.com/${expected_repo}"|"ssh://git@github.com/${expected_repo}.git") ;;
+              *) echo "origin remote does not match the expected repository" >&2; exit 1 ;;
+            esac
+
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "tracked files have uncommitted changes; refusing search operation" >&2
+              exit 1
+            fi
+
+            if [ -n "$(git status --porcelain -- scripts/search-ops)" ]; then
+              echo "search operations script directory is dirty or untracked" >&2
+              exit 1
+            fi
+
+            current="$(git rev-parse HEAD)"
+            if [ "$current" != "$target" ]; then
+              echo "deployed commit does not match the workflow commit; deploy main first" >&2
+              exit 1
+            fi
+
+            script_rel="scripts/search-ops/run.sh"
+            script_path="$deploy_path/$script_rel"
+            if [ ! -f "$script_path" ] || [ -L "$script_path" ]; then
+              echo "trusted search operations script is missing or not a regular file" >&2
+              exit 1
+            fi
+
+            root_real="$(pwd -P)"
+            script_real="$(readlink -f -- "$script_path" 2>/dev/null || true)"
+            if [ "$script_real" != "$root_real/$script_rel" ]; then
+              echo "search operations script path is not trusted" >&2
+              exit 1
+            fi
+
+            if ! git ls-files --error-unmatch -- "$script_rel" >/dev/null 2>&1; then
+              echo "search operations script is not tracked by the deployed commit" >&2
+              exit 1
+            fi
+            if ! git diff --quiet HEAD -- scripts/search-ops; then
+              echo "search operations scripts differ from the deployed commit" >&2
+              exit 1
+            fi
+
+            export SEARCH_EXPECTED_SHA="$target"
+            export SEARCH_OPERATION="$operation"
+            bash "$script_path" "$operation"
