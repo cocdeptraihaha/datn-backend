@@ -1,0 +1,269 @@
+name: Search benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: search-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Sequential EmbeddingGemma benchmark
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -eu
+          missing=""
+          [ -n "${VPS_HOST:-}" ] || missing="$missing VPS_HOST"
+          [ -n "${VPS_USER:-}" ] || missing="$missing VPS_USER"
+          if [ -z "${VPS_SSH_KEY:-}" ] && [ -z "${VPS_PASSWORD:-}" ]; then
+            missing="$missing VPS_SSH_KEY-or-VPS_PASSWORD"
+          fi
+          if [ -n "$missing" ]; then
+            echo "Missing required repository secrets:$missing" >&2
+            echo "Add them in GitHub Settings > Secrets and variables > Actions > New repository secret." >&2
+            exit 1
+          fi
+          echo "Required deployment secrets are present."
+
+      - name: Validate benchmark variable
+        env:
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || '/var/www/datn/backend' }}
+        run: |
+          set -eu
+          case "$VPS_DEPLOY_PATH" in
+            /?*) ;;
+            *) echo "VPS_DEPLOY_PATH must be an absolute path" >&2; exit 1 ;;
+          esac
+          case "$VPS_DEPLOY_PATH" in
+            *[!A-Za-z0-9._/-]*) echo "VPS_DEPLOY_PATH contains unsupported characters" >&2; exit 1 ;;
+          esac
+          echo "Benchmark variable is valid."
+
+      - name: Run sequential search benchmark
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: VPS_DEPLOY_PATH
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+
+            deploy_path="${VPS_DEPLOY_PATH:-}"
+            case "$deploy_path" in
+              /?*) ;;
+              *) echo "benchmark_failed: VPS_DEPLOY_PATH must be absolute" >&2; exit 1 ;;
+            esac
+            case "$deploy_path" in
+              *[!A-Za-z0-9._/-]*) echo "benchmark_failed: VPS_DEPLOY_PATH contains unsupported characters" >&2; exit 1 ;;
+            esac
+            if [ ! -d "$deploy_path" ]; then
+              echo "benchmark_failed: deploy path is missing" >&2
+              exit 1
+            fi
+
+            run_as_www_data() {
+              if [ "$(id -u 2>/dev/null || echo 1)" -eq 0 ]; then
+                if ! command -v runuser >/dev/null 2>&1; then
+                  return 126
+                fi
+                runuser -u www-data -- "$@"
+              elif [ "$(id -un 2>/dev/null || echo unknown)" = "www-data" ]; then
+                "$@"
+              elif command -v sudo >/dev/null 2>&1 && sudo -n -u www-data true >/dev/null 2>&1; then
+                sudo -n -u www-data -- "$@"
+              else
+                return 126
+              fi
+            }
+
+            if ! run_as_www_data true >/dev/null 2>&1; then
+              echo "benchmark_failed: unable to run benchmark as www-data" >&2
+              exit 1
+            fi
+
+            if ! run_as_www_data php -v >/dev/null 2>&1; then
+              echo "benchmark_failed: php is unavailable for www-data" >&2
+              exit 1
+            fi
+
+            if ! run_as_www_data php -r 'exit(extension_loaded("pdo_sqlite") ? 0 : 1);' >/dev/null 2>&1; then
+              echo "benchmark_failed: pdo_sqlite extension is missing for www-data; stopping before benchmark" >&2
+              exit 1
+            fi
+
+            if ! run_as_www_data test -r "$deploy_path/scripts/search/benchmark.php" \
+              || ! run_as_www_data test -r "$deploy_path/scripts/search/fixtures/queries.json" \
+              || ! run_as_www_data test -r "$deploy_path/scripts/search/fixtures/products.json"; then
+              echo "benchmark_failed: benchmark script or shipped synthetic fixtures are missing/unreadable" >&2
+              exit 1
+            fi
+
+            cd "$deploy_path"
+
+            config_cache_path="/tmp/datn-search-benchmark-config-$$-${RANDOM}.php"
+            php_env=(
+              "APP_ENV=testing"
+              "APP_CONFIG_CACHE=${config_cache_path}"
+              "APP_MAINTENANCE_DRIVER=file"
+              "BCRYPT_ROUNDS=4"
+              "BROADCAST_CONNECTION=null"
+              "CACHE_STORE=array"
+              "DB_CONNECTION=sqlite"
+              "DB_DATABASE=:memory:"
+              "DB_HOST="
+              "DB_PORT="
+              "DB_USERNAME="
+              "DB_PASSWORD="
+              "DB_URL="
+              "TENANCY_TEMPLATE_CONNECTION=sqlite"
+              "QUEUE_CONNECTION=sync"
+              "MAIL_MAILER=array"
+              "SESSION_DRIVER=array"
+              "LOG_CHANNEL=null"
+              "LOG_DEPRECATIONS_CHANNEL=null"
+              "PULSE_ENABLED=false"
+              "TELESCOPE_ENABLED=false"
+              "NIGHTWATCH_ENABLED=false"
+            )
+
+            if benchmark_json="$(run_as_www_data env "${php_env[@]}" php scripts/search/benchmark.php --embed-url=http://127.0.0.1:8100 2>/dev/null)"; then
+              :
+            else
+              benchmark_status=$?
+              echo "benchmark_failed: benchmark script exited with status ${benchmark_status}" >&2
+              exit 1
+            fi
+
+            aggregate_filter="$(cat <<'PHP'
+            declare(strict_types=1);
+
+            try {
+                $raw = stream_get_contents(STDIN);
+                $data = json_decode((string) $raw, true, 512, JSON_THROW_ON_ERROR);
+            } catch (Throwable $exception) {
+                fwrite(STDERR, "benchmark_failed: invalid benchmark output\n");
+                exit(1);
+            }
+
+            if (! is_array($data)
+                || ($data['benchmark'] ?? null) !== 'datn-search-quality-benchmark'
+                || ($data['mode'] ?? null) !== 'live_sequential_ai') {
+                fwrite(STDERR, "benchmark_failed: unexpected benchmark report shape\n");
+                exit(1);
+            }
+
+            $failures = [];
+            $methods = [];
+            $methodNames = ['legacy_keyword_like', 'keyword_flag_off', 'semantic', 'hybrid'];
+
+            foreach ($methodNames as $name) {
+                $method = $data['methods'][$name] ?? null;
+                if (! is_array($method)) {
+                    $failures[] = $name.':missing';
+                    continue;
+                }
+
+                $metrics = $method['metrics'] ?? null;
+                $latency = $method['latency_ms'] ?? null;
+                $failedQueries = array_key_exists('failed_queries', $method) ? (int) $method['failed_queries'] : -1;
+                $inactiveLeaks = array_key_exists('inactive_leaks', $method) ? (int) $method['inactive_leaks'] : -1;
+                $semanticUsed = (int) ($method['semantic_used_queries'] ?? 0);
+                $semanticExpected = (int) ($method['semantic_expected_queries'] ?? 0);
+
+                if (! is_array($metrics) || ! is_array($metrics['overall'] ?? null)) {
+                    $failures[] = $name.'.metrics_missing';
+                }
+                if (! is_array($latency)) {
+                    $failures[] = $name.'.latency_missing';
+                }
+                if ($failedQueries !== 0) {
+                    $failures[] = $name.'.failed_queries='.$failedQueries;
+                }
+                if ($inactiveLeaks !== 0) {
+                    $failures[] = $name.'.inactive_leaks='.$inactiveLeaks;
+                }
+                if (in_array($name, ['semantic', 'hybrid'], true) && $semanticExpected > 0 && $semanticUsed === 0) {
+                    $failures[] = $name.'.semantic_unused';
+                }
+
+                $methods[$name] = [
+                    'metrics' => $metrics,
+                    'latency_ms' => $latency,
+                    'failed_queries' => $failedQueries,
+                    'inactive_leaks' => $inactiveLeaks,
+                    'semantic_used_queries' => $semanticUsed,
+                    'semantic_expected_queries' => $semanticExpected,
+                ];
+            }
+
+            $embedding = is_array($data['embedding'] ?? null) ? $data['embedding'] : [];
+            $health = is_array($embedding['health'] ?? null) ? $embedding['health'] : [];
+            $fixtures = is_array($data['fixtures'] ?? null) ? $data['fixtures'] : [];
+
+            if (($health['available'] ?? false) !== true) {
+                $failures[] = 'embedding_health:unavailable';
+            }
+            if (($embedding['model'] ?? null) !== 'embeddinggemma-300m-q4'
+                || (int) ($embedding['dimensions'] ?? 0) !== 768) {
+                $failures[] = 'embedding_metadata:invalid';
+            }
+
+            $summary = [
+                'benchmark' => $data['benchmark'],
+                'mode' => $data['mode'],
+                'fixtures' => [
+                    'products_total' => (int) ($fixtures['products_total'] ?? 0),
+                    'products_active' => (int) ($fixtures['products_active'] ?? 0),
+                    'products_inactive_guard' => (int) ($fixtures['products_inactive_guard'] ?? 0),
+                    'queries_total' => (int) ($fixtures['queries_total'] ?? 0),
+                    'group_counts' => is_array($fixtures['group_counts'] ?? null) ? $fixtures['group_counts'] : [],
+                    'semantic_use_queries' => (int) ($fixtures['semantic_use_queries'] ?? 0),
+                    'rank_guard_queries' => (int) ($fixtures['rank_guard_queries'] ?? 0),
+                    'exact_sku_queries' => (int) ($fixtures['exact_sku_queries'] ?? 0),
+                ],
+                'embedding' => [
+                    'model' => $embedding['model'] ?? null,
+                    'dimensions' => (int) ($embedding['dimensions'] ?? 0),
+                    'product_inference_calls' => (int) ($embedding['product_inference_calls'] ?? 0),
+                    'product_sync_latency_ms' => $embedding['product_sync_latency_ms'] ?? null,
+                    'vectors_validated' => (int) ($embedding['embeddings']['vectors_validated'] ?? 0),
+                ],
+                'methods' => $methods,
+                'checks' => $failures === [] ? 'passed' : 'failed',
+            ];
+
+            echo json_encode($summary, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
+
+            if ($failures !== []) {
+                fwrite(STDERR, 'benchmark_checks_failed: '.implode(', ', $failures).PHP_EOL);
+                exit(1);
+            }
+            PHP
+            )"
+
+            if ! printf '%s' "$benchmark_json" | run_as_www_data php -r "$aggregate_filter"; then
+              exit 1
+            fi
+
+            echo "benchmark_finished: ok"
