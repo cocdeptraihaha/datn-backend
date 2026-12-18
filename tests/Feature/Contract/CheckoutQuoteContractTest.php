@@ -62,6 +62,23 @@ class CheckoutQuoteContractTest extends TenantApiTestCase
         $this->assertSame('cod', $response->json('data.payment_methods.0.code'));
     }
 
+    public function test_seller_domain_prefers_current_root_subdomain_over_old_domain(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.central_domains' => ['tenantify.id.vn', 'platform.localhost', '127.0.0.1'],
+        ]);
+
+        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
+        $tenant->domains()->create(['domain' => 'preferred-quote.tenantify.id.vn']);
+        $variant = $this->makeVariant(price: '10.00', stock: 2);
+        $sessionId = $this->makeCart($variant, 1);
+
+        $this->postJson($this->tenantUrl($domain, 'checkout/quote'), ['session_id' => $sessionId])
+            ->assertOk()
+            ->assertJsonPath('data.seller.domain', 'preferred-quote.tenantify.id.vn');
+    }
+
     public function test_two_fractional_cents_lines_allocate_without_losing_a_dong(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');

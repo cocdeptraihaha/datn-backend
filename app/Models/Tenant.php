@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Support\TenantDomains;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDomains;
@@ -75,6 +77,23 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     public function domainRequests(): HasMany
     {
         return $this->hasMany(TenantDomain::class, 'tenant_id')->orderBy('id');
+    }
+
+    /**
+     * @return Collection<int, object>
+     */
+    public function orderedDomains(): Collection
+    {
+        $domains = $this->relationLoaded('domains')
+            ? $this->domains->sortBy('id')->values()
+            : $this->domains()->orderBy('id')->get();
+
+        return TenantDomains::preferredFirst($domains);
+    }
+
+    public function preferredDomain(): ?string
+    {
+        return TenantDomains::pickPreferred($this->orderedDomains());
     }
 
     public function openSupportTickets(): HasMany

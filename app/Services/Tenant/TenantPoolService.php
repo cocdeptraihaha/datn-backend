@@ -5,6 +5,7 @@ namespace App\Services\Tenant;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
+use App\Support\TenantDomains;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -200,6 +201,12 @@ class TenantPoolService
 
     private function assertDomainAvailable(string $domain): void
     {
+        if (TenantDomains::isReserved($domain)) {
+            throw ValidationException::withMessages([
+                'domain' => ['Tên miền này là miền quản trị, không thể dùng cho cửa hàng.'],
+            ]);
+        }
+
         if (Domain::query()->where('domain', $domain)->exists()) {
             throw ValidationException::withMessages([
                 'domain' => ['Tên miền này đã có người sử dụng. Vui lòng chọn tên khác.'],

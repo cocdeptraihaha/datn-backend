@@ -49,7 +49,7 @@ class TenantResource extends JsonResource
             $out[$key] = $tenant->{$key};
         }
 
-        $out['domains'] = $this->whenLoaded('domains', fn () => $tenant->domains->map(fn ($domain) => [
+        $out['domains'] = $this->whenLoaded('domains', fn () => $tenant->orderedDomains()->map(fn ($domain) => [
             'id' => $domain->id,
             'domain' => $domain->domain,
             'tenant_id' => $domain->tenant_id,

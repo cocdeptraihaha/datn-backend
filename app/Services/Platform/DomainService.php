@@ -7,6 +7,7 @@ use App\Models\TenantDomain;
 use App\Models\User;
 use App\Services\Platform\Contracts\DnsLookup;
 use App\Services\Platform\Contracts\SslProbe;
+use App\Support\TenantDomains;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -58,7 +59,7 @@ class DomainService
         $domain = Str::lower(trim($domain));
 
         if (! preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $domain)
-            || in_array($domain, (array) config('tenancy.central_domains', []), true)) {
+            || TenantDomains::isReserved($domain)) {
             throw ValidationException::withMessages(['domain' => ['Tên miền không hợp lệ hoặc là miền quản trị.']]);
         }
 

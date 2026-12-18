@@ -45,6 +45,22 @@ class AdminAccessContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.stores.0.role', 'owner');
     }
 
+    public function test_access_context_prefers_current_root_subdomain_over_old_domain(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.central_domains' => ['tenantify.id.vn', 'platform.localhost', '127.0.0.1'],
+        ]);
+
+        [$tenant] = $this->actingAsTenantRole('owner');
+        $tenant->domains()->create(['domain' => 'preferred-shop.tenantify.id.vn']);
+
+        $this->getJson($this->adminUrl('admin/access-context'))
+            ->assertOk()
+            ->assertJsonPath('data.domain', 'preferred-shop.tenantify.id.vn')
+            ->assertJsonPath('data.stores.0.domain', 'preferred-shop.tenantify.id.vn');
+    }
+
     public function test_staff_permissions_are_scoped_inside_data(): void
     {
         $this->actingAsTenantRole('staff');

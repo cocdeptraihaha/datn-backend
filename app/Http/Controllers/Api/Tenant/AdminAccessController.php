@@ -19,7 +19,7 @@ class AdminAccessController extends Controller
 
         if ($supportSession !== null) {
             $tenant = tenant();
-            $domain = $tenant->domains()->orderBy('id')->value('domain');
+            $domain = $tenant->preferredDomain();
 
             return ApiResponse::item([
                 'tenant' => tenant('id'),
@@ -49,7 +49,7 @@ class AdminAccessController extends Controller
             ->firstOrFail();
 
         $storeName = tenant('store_name') ?? tenant('id');
-        $domain = tenant()->domains()->orderBy('id')->value('domain');
+        $domain = tenant()->preferredDomain();
         $tenantRecord = Tenant::query()->find(tenant('id'));
 
         $stores = UserTenant::query()
@@ -68,7 +68,7 @@ class AdminAccessController extends Controller
                 return [
                     'id' => $tenant->id,
                     'name' => $tenant->store_name ?? $tenant->id,
-                    'domain' => $tenant->domains->sortBy('id')->first()?->domain,
+                    'domain' => $tenant->preferredDomain(),
                     'role' => $membership->role,
                     // Permission groups of this membership only. NULL keeps the
                     // legacy role-based allowlist; [] means an explicit empty grant.

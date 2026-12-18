@@ -63,6 +63,22 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             ->assertJsonPath('data.0.id', 'poolmanual1');
     }
 
+    public function test_manual_creation_store_url_uses_frontend_url_scheme(): void
+    {
+        config(['app.frontend_url' => 'https://tenantify.id.vn']);
+
+        $superadmin = User::factory()->create(['is_super_admin' => true]);
+        $owner = User::factory()->create();
+        Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'poolhttps01', 'status' => 'pool', 'store_name' => 'Pool']));
+        Sanctum::actingAs($superadmin);
+
+        $this->postJson('http://platform.localhost/api/superadmin/tenants', [
+            'store_name' => 'Shop HTTPS',
+            'slug' => 'shop-https',
+            'owner_user_id' => $owner->id,
+        ])->assertCreated()->assertJsonPath('meta.store_url', 'https://shop-https.localhost');
+    }
+
     public function test_duplicate_slug_does_not_leave_a_partial_tenant(): void
     {
         $superadmin = User::factory()->create(['is_super_admin' => true]);
@@ -83,6 +99,26 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $this->assertSame('pool', Tenant::query()->find('poolstill')->status);
         $this->assertSame(0, UserTenant::query()->where('user_id', $owner->id)->count());
         $this->assertSame(2, Tenant::query()->count());
+    }
+
+    public function test_reserved_central_slug_is_rejected_before_provisioning(): void
+    {
+        $superadmin = User::factory()->create(['is_super_admin' => true]);
+        $owner = User::factory()->create();
+        $pool = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'reservedpool02', 'status' => 'pool']));
+        Sanctum::actingAs($superadmin);
+
+        foreach (['platform', 'api', 'www'] as $slug) {
+            $this->postJson('http://platform.localhost/api/superadmin/tenants', [
+                'store_name' => 'Reserved',
+                'slug' => $slug,
+                'owner_user_id' => $owner->id,
+            ])->assertStatus(422)->assertJsonValidationErrors('slug');
+        }
+
+        $this->assertSame('pool', $pool->fresh()->status);
+        $this->assertSame(0, UserTenant::query()->where('user_id', $owner->id)->count());
+        $this->assertDatabaseMissing('domains', ['domain' => 'platform.localhost']);
     }
 
     public function test_suspended_tenant_blocks_writes_keeps_reads_support_ticket_and_restores_without_data_loss(): void

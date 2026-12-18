@@ -40,6 +40,28 @@ class MerchantStoreManagementContractTest extends TestCase
         $this->assertSame('Cửa hàng của người khác', $staffed->fresh()->store_name);
     }
 
+    public function test_store_payload_prefers_current_root_subdomain_over_old_domain(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.central_domains' => ['tenantify.id.vn', 'platform.localhost', '127.0.0.1'],
+        ]);
+
+        $owner = User::factory()->create();
+        $owned = $this->store('dual-fixture', 'Cửa hàng dual');
+        $owned->domains()->create(['domain' => 'dual-fixture.tenantify.id.vn']);
+        $this->membership($owner, $owned, 'owner');
+        Sanctum::actingAs($owner);
+
+        $this->getJson('http://tenantify.id.vn/api/auth/stores')
+            ->assertOk()
+            ->assertJsonPath('data.0.domain', 'dual-fixture.tenantify.id.vn');
+
+        $this->patchJson('http://tenantify.id.vn/api/auth/stores/'.$owned->id, ['name' => 'Đổi tên'])
+            ->assertOk()
+            ->assertJsonPath('data.domain', 'dual-fixture.tenantify.id.vn');
+    }
+
     public function test_confirmed_delete_removes_one_store_and_keeps_the_account_subscription(): void
     {
         $this->assertSame('sqlite', config('tenancy.database.central_connection'));

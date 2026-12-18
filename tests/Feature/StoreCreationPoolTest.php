@@ -85,6 +85,51 @@ class StoreCreationPoolTest extends TenantApiTestCase
         ])->assertUnauthorized();
     }
 
+    public function test_provisioning_rejects_reserved_central_domains(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.platform_domain' => 'platform.tenantify.id.vn',
+            'tenancy.api_domain' => 'api.tenantify.id.vn',
+            'tenancy.central_domains' => [
+                'tenantify.id.vn',
+                'platform.tenantify.id.vn',
+                'api.tenantify.id.vn',
+                '127.0.0.1',
+            ],
+        ]);
+
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $this->giveActiveSubscription($user);
+        $pool = $this->poolTenant('reservedpool001');
+
+        foreach (['platform', 'api', 'www'] as $slug) {
+            $this->postJson('https://api.tenantify.id.vn/api/auth/stores', [
+                'store_id' => $slug.'-shop',
+                'domain' => $slug,
+                'store_name' => 'Reserved',
+            ])->assertUnprocessable()->assertJsonValidationErrors('domain');
+        }
+
+        $this->assertSame('pool', $pool->fresh()->status);
+        $this->assertSame(1, Tenant::query()->count());
+        $this->assertSame(0, Domain::query()->count());
+        $this->assertSame(0, UserTenant::query()->where('user_id', $user->id)->count());
+
+        $pool->delete();
+
+        $this->postJson('https://api.tenantify.id.vn/api/auth/stores', [
+            'store_id' => 'platform-fresh',
+            'domain' => 'platform',
+            'store_name' => 'Reserved fresh',
+        ])->assertUnprocessable()->assertJsonValidationErrors('domain');
+
+        $this->assertSame(0, Tenant::query()->count());
+        $this->assertSame(0, Domain::query()->count());
+        $this->assertSame(0, UserTenant::query()->where('user_id', $user->id)->count());
+    }
+
     private function poolTenant(string $id): Tenant
     {
         return Tenant::withoutEvents(fn () => Tenant::create([

@@ -87,6 +87,24 @@ class SuperAdminContractTest extends TestCase
         $response->assertJsonPath('data.id', 'shoptwo');
     }
 
+    public function test_tenant_resource_orders_current_root_subdomain_before_old_domain(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.central_domains' => ['tenantify.id.vn', 'platform.localhost', '127.0.0.1'],
+        ]);
+
+        $tenant = $this->makeTenant(['id' => 'shopdual', 'status' => 'active']);
+        $tenant->domains()->create(['domain' => 'shopdual.localhost']);
+        $tenant->domains()->create(['domain' => 'shopdual.tenantify.id.vn']);
+
+        $this->getJson($this->url('tenants/shopdual'))
+            ->assertOk()
+            ->assertJsonCount(2, 'data.domains')
+            ->assertJsonPath('data.domains.0.domain', 'shopdual.tenantify.id.vn')
+            ->assertJsonPath('data.domains.1.domain', 'shopdual.localhost');
+    }
+
     public function test_tenant_status_update_returns_the_tenant_in_data(): void
     {
         $this->makeTenant(['id' => 'shopthree', 'status' => 'active']);

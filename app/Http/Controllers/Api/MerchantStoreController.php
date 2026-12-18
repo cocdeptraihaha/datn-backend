@@ -103,7 +103,7 @@ class MerchantStoreController extends Controller
         return [
             'id' => $tenant->getKey(),
             'name' => $this->displayName($tenant),
-            'domain' => $tenant->domains->sortBy('id')->first()?->domain,
+            'domain' => $tenant->preferredDomain(),
         ];
     }
 

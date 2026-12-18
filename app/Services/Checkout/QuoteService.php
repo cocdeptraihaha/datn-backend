@@ -273,7 +273,7 @@ class QuoteService
         return [
             'name' => tenant('store_name') ?? tenant('id'),
             'tenant_id' => tenant('id'),
-            'domain' => tenant()->domains()->orderBy('id')->value('domain'),
+            'domain' => tenant()->preferredDomain(),
         ];
     }
 

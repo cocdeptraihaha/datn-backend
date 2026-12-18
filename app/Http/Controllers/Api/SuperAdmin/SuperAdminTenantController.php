@@ -128,11 +128,12 @@ class SuperAdminTenantController extends Controller
         }
 
         $tenant = $this->lifecycle->create($validated, $request->user());
+        $scheme = parse_url((string) config('app.frontend_url', 'http://localhost:3000'), PHP_URL_SCHEME) ?: 'http';
 
         return ApiResponse::entity(
             TenantResource::make($tenant),
             'Tenant created successfully.',
-            ['store_url' => 'http://'.($tenant->domains->first()?->domain ?? '')],
+            ['store_url' => $scheme.'://'.($tenant->preferredDomain() ?? '')],
             201,
         );
     }

@@ -127,7 +127,7 @@ class StaffInvitationAcceptanceController extends Controller
             ],
             'tenant' => $tenantId,
             'store_name' => $tenant?->store_name ?? $tenantId,
-            'domain' => $tenant?->domains()->orderBy('id')->value('domain'),
+            'domain' => $tenant?->preferredDomain(),
             'role' => 'staff',
         ], 'Tham gia cửa hàng thành công.', ['token' => $token]);
     }

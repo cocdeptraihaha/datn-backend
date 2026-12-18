@@ -30,6 +30,25 @@ class StaffInvitationFlowTest extends TenantApiTestCase
         $this->assertSame($staff, $union);
     }
 
+    public function test_acceptance_prefers_current_root_subdomain_over_old_domain(): void
+    {
+        config([
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.central_domains' => ['tenantify.id.vn', 'platform.localhost', '127.0.0.1'],
+        ]);
+
+        [$tenant] = $this->actingAsTenantRole('owner');
+        $tenant->domains()->create(['domain' => 'preferred-staff.tenantify.id.vn']);
+        Mail::fake();
+
+        $this->invite('domain@example.test', ['orders'])->assertCreated();
+        $token = $this->tokenFor('domain@example.test');
+
+        $this->accept($token, 'domain@example.test')
+            ->assertOk()
+            ->assertJsonPath('data.domain', 'preferred-staff.tenantify.id.vn');
+    }
+
     public function test_invitation_stays_pending_without_creating_a_membership(): void
     {
         [$tenant] = $this->actingAsTenantRole('owner');

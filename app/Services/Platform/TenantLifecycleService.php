@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Subscription\SubscriptionManager;
 use App\Services\Subscription\SubscriptionService;
 use App\Services\Tenant\TenantPoolService;
+use App\Support\TenantDomains;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -40,7 +41,8 @@ class TenantLifecycleService
             throw ValidationException::withMessages(['slug' => ['Slug không hợp lệ (chỉ chữ thường, số, dấu gạch).']]);
         }
 
-        if (in_array($slug, (array) config('tenancy.central_domains', []), true)) {
+        if (in_array($slug, (array) config('tenancy.central_domains', []), true)
+            || TenantDomains::isReserved($this->pool->fullDomain($slug))) {
             throw ValidationException::withMessages(['slug' => ['Slug không được trùng miền quản trị.']]);
         }
 
