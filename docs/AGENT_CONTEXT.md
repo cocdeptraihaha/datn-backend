@@ -2,6 +2,16 @@
 
 Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án nằm ở `../context.md`; hướng dẫn vận hành nằm ở `../README.md`.
 
+## Hybrid Search ngày 2026-12-18
+
+- Kế hoạch đã được Product Owner duyệt ngày 18/12/2026: [PLAN_HYBRID_SEARCH_EMBEDDINGGEMMA.md](../../docs/requirements/PLAN_HYBRID_SEARCH_EMBEDDINGGEMMA.md) (nội dung gốc được giữ nguyên; khi mở trong workspace DATN). Mục này chỉ ghi phạm vi mã/kiểm thử/công cụ, không tuyên bố đã deploy production.
+- Backend: cấu hình `config/semantic-search.php` (khóa `enabled`, `url`, `model`, `dimensions`, timeout/cache/candidate/min_length, `indexing_enabled`). `App\Services\Search\EmbeddingService` sở hữu cache truy vấn theo tenant, khóa chống trùng và cầu dao; caller kiểm tra feature flag. Các service `ProductEmbeddingService`, `ProductSearchDocumentBuilder`, `KeywordProductSearch`, `SemanticProductSearch`, `HybridRankingService`, `SearchQueryNormalizer`, `ProductSearchService` giữ tìm kiếm từ khóa khi tắt AI/fallback và không đổi hành vi khi không truyền `search`.
+- Lưu trữ tenant: migration `database/migrations/tenant/2026_12_18_000001_create_product_embeddings_table.php`, model `App\Models\ProductEmbedding`, observer `ProductObserver`/`ProductVariantObserver`/`CategoryObserver`, job `App\Jobs\GenerateProductEmbedding` (queue `embeddings`), command `search:reindex --tenant|--all [--force] [--dry-run]`. PostgreSQL lưu `public.vector(768)` và truy vấn bằng `OPERATOR(public.<=>)`; SQLite lưu text. Không tự tạo extension `public.vector` nếu thiếu quyền.
+- Flag: `SEMANTIC_SEARCH_ENABLED` mặc định tắt; `SEMANTIC_INDEXING_ENABLED` nếu bỏ trống sẽ kế thừa flag tìm kiếm, cho phép backfill trước khi phục vụ. Rollback nhanh bằng cách tắt flag, không cần xóa bảng/migration.
+- API công khai giữ envelope cũ: `GET /api/products` hỗ trợ thêm `search`, `category_id`, `sort=relevance|price_asc|price_desc`, `page`, `per_page`; không truyền `search` giữ nguyên hành vi cũ; không trả vector/similarity nội bộ.
+- Kiểm thử scoped trong `tests/Feature/Search/`: `EmbeddingServiceTest.php`, `ProductEmbeddingStorageTest.php`, `ProductEmbeddingSyncTest.php`, `ProductSearchDocumentBuilderTest.php`, `HybridRankingServiceTest.php`, `SemanticProductSearchTest.php`, `SearchTenantIsolationTest.php`, `HybridSearchContractTest.php`, `PostgresVectorTest.php`. `PostgresVectorTest` bỏ qua mặc định; chỉ chạy khi đặt `SEARCH_PG_TEST=1` với database cô lập tiền tố `datn_search_test`, loopback và extension vector đã cài (CI dùng `pgvector/pgvector:pg16`). Frontend liên quan có `frontend/src/components/storefront/HeaderSearch.test.tsx`, `frontend/src/page-builder/components/ProductSearch.test.tsx`.
+- Runbook và công cụ vận hành: `docs/search-operations.md` (preflight/read-only, rollout, rollback, worker đơn), `docs/search-benchmark.md` và `scripts/search-ops/README.md`; workflow `search-operations.yml`, `search-postgres.yml`, `search-benchmark.yml` và job `check` trong `deploy.yml`. Không chạy `search:reindex --all --force` hoặc thay đổi production khi chưa được duyệt; worker `datn-queue-embeddings` khuyến nghị một tiến trình và tách khỏi `datn-queue`.
+
 ## Frontend chuẩn hóa form ngày 2026-12-04
 
 - Frontend `main` tại `4e4ac53` dùng React Hook Form và Zod. Đợt này giữ nguyên endpoint, quyền và hợp đồng API Laravel. Lỗi `422` từ Laravel được gắn vào các ô và dòng biến thể tương ứng.

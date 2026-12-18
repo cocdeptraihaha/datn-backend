@@ -215,10 +215,18 @@ Load harness trả:
 - **Độ trễ**: benchmark đo trong tiến trình trên SQLite `:memory:`; load harness
   đo phía client qua loopback, chưa gồm độ trễ mạng WAN. Không suy diễn p95
   PostgreSQL/pgvector thật từ các số này.
-- **Rate limit**: `GET /api/products` đang chịu `throttle:api` 60 request/phút;
-  ở mức 5/10 với `requests-per-user` lớn, kết quả có thể xuất hiện HTTP 429 trong
-  `status_counts`/`errors`. Harness không retry hay che 429; dùng server cô lập
-  có cấu hình phù hợp hoặc diễn giải 429 như hành vi bảo vệ tài nguyên.
+- **Rate limit**: chính sách mới giới hạn tần suất các request tìm kiếm có `search`
+  (filled search) theo tenant và IP, không áp dụng cho các lượt xem/duyệt sản
+  phẩm không liên quan. Khi vượt ngưỡng, API trả HTTP 429 kèm header
+  `Retry-After`; ngưỡng cụ thể chưa được xác nhận nên tài liệu không nêu một con
+  số cố định. Ở mức tải 5/10 với `requests-per-user` lớn, kết quả vẫn có thể xuất
+  hiện 429 trong `status_counts`/`errors`; harness không retry hay che 429, hãy
+  đọc `Retry-After`/giảm tải hoặc dùng server cô lập phù hợp.
+- **PostgreSQL cô lập (CI)**: [run 50276265682](https://github.com/cocdeptraihaha/datn-backend/actions/runs/50276265682)
+  trên commit `c2705a0` đạt 6 test, 108 assertions cho `PostgresVectorTest` trên
+  `pgvector/pgvector:pg16` cô lập. Đây là bằng chứng kiểm thử migration và truy vấn
+  vector trên PostgreSQL cô lập, tách biệt với benchmark chất lượng; không phải
+  số đo benchmark trên production.
 - **Model**: chỉ dùng API EmbeddingGemma hiện có qua cổng loopback do người chạy
   truyền; không tải model, không đổi container, không gọi API trả phí.
 - Các số trong `--self-check` (đặc biệt stub HTTP và metrics keyword) là kiểm tra
