@@ -201,10 +201,6 @@ SQL;
                     continue;
                 }
 
-                if (mb_strtolower($char) !== $char) {
-                    continue;
-                }
-
                 $from .= $char;
                 $to .= $replacement;
             }
