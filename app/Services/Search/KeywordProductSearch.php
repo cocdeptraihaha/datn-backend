@@ -13,8 +13,10 @@ class KeywordProductSearch
 
     public function search(array $normalized, array $filters = []): array
     {
-        $tokens = $normalized['tokens'] ?? [];
-        $query = (string) ($normalized['ascii'] ?? '');
+        $rawTokens = $normalized['tokens'] ?? [];
+        $tokens = is_array($rawTokens) ? array_slice($rawTokens, 0, SearchQueryNormalizer::MAX_TOKENS) : [];
+        $rawQuery = $normalized['ascii'] ?? '';
+        $query = is_scalar($rawQuery) ? mb_substr((string) $rawQuery, 0, SearchQueryNormalizer::MAX_QUERY_LENGTH) : '';
 
         if ($tokens === []) {
             return ['items' => [], 'ids' => [], 'exact_sku_ids' => [], 'exact_name_ids' => []];

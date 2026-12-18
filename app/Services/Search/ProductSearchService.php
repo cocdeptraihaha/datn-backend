@@ -6,6 +6,10 @@ use App\Models\Category;
 
 class ProductSearchService
 {
+    public const MAX_PER_PAGE = 100;
+
+    public const MAX_PAGE = 1000000;
+
     private const ALLOWED_SORTS = ['relevance', 'price_asc', 'price_desc', 'latest'];
 
     public function __construct(
@@ -28,11 +32,12 @@ class ProductSearchService
 
         $orderedIds = $ranked['ids'];
         $total = count($orderedIds);
-        $perPage = $perPage > 0 ? $perPage : 12;
-        $page = max(1, $page);
-        $offset = ($page - 1) * $perPage;
-        $pageIds = $total === 0 ? [] : array_slice($orderedIds, $offset, $perPage);
+        $perPage = $perPage > 0 ? min($perPage, self::MAX_PER_PAGE) : 12;
+        $page = min(max(1, $page), self::MAX_PAGE);
         $lastPage = $total === 0 ? 1 : (int) ceil($total / $perPage);
+        $pageIds = $page > $lastPage || $total === 0
+            ? []
+            : array_slice($orderedIds, ($page - 1) * $perPage, $perPage);
 
         return [
             'ids' => $pageIds,

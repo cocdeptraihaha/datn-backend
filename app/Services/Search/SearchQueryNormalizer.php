@@ -4,18 +4,31 @@ namespace App\Services\Search;
 
 class SearchQueryNormalizer
 {
+    public const MAX_QUERY_LENGTH = 255;
+
+    public const MAX_TOKENS = 20;
+
     /** @var array<string, string>|null */
     private ?array $charMap = null;
 
     public function normalize(string $query): array
     {
         $raw = trim($query);
+
+        if (mb_strlen($raw) > self::MAX_QUERY_LENGTH) {
+            $raw = mb_substr($raw, 0, self::MAX_QUERY_LENGTH);
+        }
+
         $collapsed = preg_replace('/\s+/u', ' ', $raw) ?? $raw;
         $normalized = mb_strtolower($collapsed);
         $ascii = trim($this->toAscii($collapsed));
         $tokens = $ascii === ''
             ? []
-            : array_values(array_filter(explode(' ', $ascii), static fn (string $token): bool => $token !== ''));
+            : array_slice(
+                array_values(array_filter(explode(' ', $ascii), static fn (string $token): bool => $token !== '')),
+                0,
+                self::MAX_TOKENS,
+            );
 
         return [
             'raw' => $raw,
