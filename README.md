@@ -112,6 +112,9 @@ php artisan demo-catalog:seed <tenant-id> goc-so
 |---|---|---|
 | `TENANCY_ROOT_DOMAIN` | Domain gốc cho merchant admin/auth | `localhost` |
 | `TENANCY_PLATFORM_DOMAIN` | Domain superadmin API (platform host) | `platform.localhost` |
+| `TENANCY_API_DOMAIN` | Host API riêng (ví dụ `api.example.com`) dùng được cho admin/auth/platform; rỗng thì giữ hành vi cũ | — |
+| `TRUSTED_PROXIES` | Danh sách IP/CIDR proxy tin cậy cho `X-Forwarded-*` (ví dụ `127.0.0.1` cho cloudflared) | — |
+| `CORS_ALLOWED_ORIGINS` | Danh sách origin trình duyệt được phép gọi API; mặc định `*` cho dev | `*` |
 | `TENANT_POOL_MAX` | Số tenant mẫu tối đa | `10` |
 | `TENANT_POOL_MIN` | Ngưỡng bù pool giờ cao điểm | `3` |
 | `TENANT_POOL_OFFPEAK_START` / `_END` | Khung giờ thấp điểm (giờ Việt Nam) | `1` / `5` |

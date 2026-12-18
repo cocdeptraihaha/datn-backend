@@ -35,6 +35,7 @@ Ba tầng host được tách bằng middleware `host.scope` (`EnsureHostScope`)
 - **root** (`localhost` / `<root-domain>`): auth merchant, tạo cửa hàng, `/admin` merchant.
 - **platform** (`platform.<root-domain>`): superadmin API `/api/superadmin/*`.
 - **tenant** (`<shop>.<root-domain>`): storefront và customer.
+- **api** (tuỳ chọn, `TENANCY_API_DOMAIN`): host API riêng (ví dụ `api.<root-domain>`) được chấp nhận cho cả `admin`, `auth`, `platform`; khi rỗng thì hành vi giữ nguyên như ba host trên. Storefront vẫn resolve tenant qua `X-Tenant-Host`.
 
 ---
 

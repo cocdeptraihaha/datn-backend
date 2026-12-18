@@ -339,3 +339,29 @@ BACKEND_API_URL=http://localhost:18000/api
 Khớp host là bắt buộc vì `EnsureHostScope` kiểm tra `Host` thật của request. API admin chỉ nhận đúng `TENANCY_ROOT_DOMAIN` (hoặc `127.0.0.1`), API platform chỉ nhận `TENANCY_PLATFORM_DOMAIN`. Header `X-Tenant-Id` chọn cửa hàng nhưng **không** vượt qua kiểm tra host. Với storefront, `X-Tenant-Host` chỉ nhận domain đã đăng ký dưới root domain cấu hình của backend.
 
 Vì vậy frontend local phải dùng đúng host/domain backend chấp nhận, hoặc map qua DNS/`hosts` hay SSH tunnel khớp domain đó. Chỉ báo end-to-end thành công khi host alignment đã đúng. Kiểm tra `check` mới xác nhận runtime VPS, **chưa** chứng minh E2E trên `platform.localhost`. Phạm vi được duyệt là backend only, frontend giữ local.
+
+### 6.1. Gọi API qua HTTPS `https://api.tenantify.id.vn/api`
+
+Khi chuyển sang topology domain thật (root `tenantify.id.vn`, platform `platform.tenantify.id.vn`, storefront `*.tenantify.id.vn`), backend thêm host API riêng `api.tenantify.id.vn` nhận cả `admin`, `auth`, `platform` qua `EnsureHostScope` (`TENANCY_API_DOMAIN`). Ingress vào VPS dùng Cloudflare Tunnel riêng (`datn-api`) trỏ `api.tenantify.id.vn` → `http://127.0.0.1:80`.
+
+`.env` production trên VPS:
+
+```dotenv
+APP_URL=https://api.tenantify.id.vn
+FRONTEND_URL=https://tenantify.id.vn
+TENANCY_ROOT_DOMAIN=tenantify.id.vn
+TENANCY_PLATFORM_DOMAIN=platform.tenantify.id.vn
+TENANCY_API_DOMAIN=api.tenantify.id.vn
+TRUSTED_PROXIES=127.0.0.1
+SANCTUM_STATEFUL_DOMAINS=tenantify.id.vn,platform.tenantify.id.vn,api.tenantify.id.vn,localhost:3000
+CORS_ALLOWED_ORIGINS=https://tenantify.id.vn,https://platform.tenantify.id.vn,http://localhost:3000
+```
+
+Sau khi đổi `.env`, chạy `php artisan optimize` và reload php-fpm. Domain tenant đang dùng `<slug>.localhost` được chuyển sang `<slug>.tenantify.id.vn` bằng lệnh idempotent (giữ nguyên domain cũ để rollback). Lệnh kiểm tra trước cả bảng `domains` và `tenant_domains` cùng các host trung tâm bị cấm; nếu có xung đột (kể cả `--dry-run`) lệnh dừng với mã khác 0 trước khi ghi, và lần chạy sau tự bổ sung mirror `tenant_domains` nếu lần trước đã ghi `domains`:
+
+```bash
+php artisan tenancy:rebase-domains --from=localhost --to=tenantify.id.vn --dry-run
+php artisan tenancy:rebase-domains --from=localhost --to=tenantify.id.vn
+```
+
+Frontend đặt `NEXT_PUBLIC_API_BASE_URL` và `BACKEND_API_URL` thành `https://api.tenantify.id.vn/api`, cùng `NEXT_PUBLIC_ROOT_DOMAIN=tenantify.id.vn` và `NEXT_PUBLIC_PLATFORM_DOMAIN=platform.tenantify.id.vn` (không còn cần SSH tunnel 18000). Mode `VPS` của `start-dev.bat` ghi các giá trị HTTPS này và chỉ chạy frontend; mode `Local` giữ `http://localhost:8000/api`, root `localhost`, platform `platform.localhost`. Tunnel và script vận hành ở `scripts/api-tunnel/` với workflow thủ công `api-tunnel.yml` (operations `status | install | stop`, secret `API_TUNNEL_TOKEN`); preflight kiểm `GET /up` trả 200 và `POST /api/auth/login` rỗng trả 422 qua Host `api.tenantify.id.vn`.
