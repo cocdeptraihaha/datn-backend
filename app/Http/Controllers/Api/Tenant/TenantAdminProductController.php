@@ -10,6 +10,7 @@ use App\Http\Requests\Tenant\UpdateProductVariantRequest;
 use App\Http\Resources\ProductResource;
 use App\Http\Resources\ProductVariantResource;
 use App\Http\Responses\ApiResponse;
+use App\Jobs\GenerateProductEmbedding;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -152,6 +153,10 @@ class TenantAdminProductController extends Controller
         });
 
         StorefrontCache::invalidate();
+
+        if (is_array($variantsInput)) {
+            GenerateProductEmbedding::dispatchForTenant(tenant('id'), (int) $product->id);
+        }
 
         return ApiResponse::entity(
             ProductResource::make($product->load(['category', 'variants.attributeValues.attribute', 'images.media', 'thumbnail.media'])),

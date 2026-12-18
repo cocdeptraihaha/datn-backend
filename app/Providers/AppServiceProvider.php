@@ -2,11 +2,17 @@
 
 namespace App\Providers;
 
+use App\Models\Category;
 use App\Models\PersonalAccessToken;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Observers\CategoryObserver;
+use App\Observers\ProductObserver;
+use App\Observers\ProductVariantObserver;
 use App\Observers\UserPlatformGuardObserver;
 use App\Policies\PlanPolicy;
 use App\Policies\PlatformInvoicePolicy;
@@ -57,6 +63,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(PlatformInvoice::class, PlatformInvoicePolicy::class);
 
         User::observe(UserPlatformGuardObserver::class);
+        Product::observe(ProductObserver::class);
+        ProductVariant::observe(ProductVariantObserver::class);
+        Category::observe(CategoryObserver::class);
 
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
