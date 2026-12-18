@@ -699,7 +699,7 @@ install_unit() {
 }
 
 start_service() {
-    local attempt
+    local attempt count
 
     command -v systemctl >/dev/null 2>&1 || fail "systemctl_unavailable"
     priv systemctl daemon-reload || fail "systemd_daemon_reload_failed"
@@ -707,27 +707,29 @@ start_service() {
     priv systemctl restart "$SERVICE_NAME" || fail "service_restart_failed"
 
     attempt=0
-    while [ "$attempt" -lt 5 ]; do
+    while [ "$attempt" -lt 10 ]; do
         if systemctl is-active --quiet "$SERVICE_NAME"; then
-            break
+            if ! command -v pgrep >/dev/null 2>&1; then
+                break
+            fi
+            count="$(pgrep -u "$SERVICE_USER" -fc '[c]loudflared' 2>/dev/null || true)"
+            case "$count" in
+                ''|*[!0-9]*) count=0 ;;
+            esac
+            if [ "$count" -ge 1 ]; then
+                say "ipn_tunnel_processes=present"
+                return 0
+            fi
         fi
         sleep 1
         attempt=$((attempt + 1))
     done
+
     if ! systemctl is-active --quiet "$SERVICE_NAME"; then
         fail "service_inactive_after_start"
     fi
-
     if command -v pgrep >/dev/null 2>&1; then
-        local count
-        count="$(pgrep -u "$SERVICE_USER" -fc '[c]loudflared' 2>/dev/null || true)"
-        case "$count" in
-            ''|*[!0-9]*) count=0 ;;
-        esac
-        if [ "$count" -lt 1 ]; then
-            fail "service_process_missing"
-        fi
-        say "ipn_tunnel_processes=present"
+        fail "service_process_missing"
     fi
 }
 
