@@ -2,49 +2,49 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\Merchant\AdminAccessController;
+use App\Http\Controllers\Api\Merchant\AnnouncementController;
+use App\Http\Controllers\Api\Merchant\AttributeController;
+use App\Http\Controllers\Api\Merchant\BankHubConnectionController;
+use App\Http\Controllers\Api\Merchant\CodSettlementController;
+use App\Http\Controllers\Api\Merchant\CustomerController;
+use App\Http\Controllers\Api\Merchant\DashboardController;
+use App\Http\Controllers\Api\Merchant\DiscountController;
+use App\Http\Controllers\Api\Merchant\FulfillmentController;
+use App\Http\Controllers\Api\Merchant\InventoryController;
+use App\Http\Controllers\Api\Merchant\LocationController;
+use App\Http\Controllers\Api\Merchant\MediaController;
+use App\Http\Controllers\Api\Merchant\OrderController;
+use App\Http\Controllers\Api\Merchant\OrderNotificationController;
+use App\Http\Controllers\Api\Merchant\OrderRefundController;
+use App\Http\Controllers\Api\Merchant\PaymentReconciliationController;
+use App\Http\Controllers\Api\Merchant\PaymentReportController;
+use App\Http\Controllers\Api\Merchant\ProductController;
+use App\Http\Controllers\Api\Merchant\ProductSpecTemplateController;
+use App\Http\Controllers\Api\Merchant\ReturnController;
+use App\Http\Controllers\Api\Merchant\ReviewController;
+use App\Http\Controllers\Api\Merchant\SitePageAdminController;
+use App\Http\Controllers\Api\Merchant\StaffController;
+use App\Http\Controllers\Api\Merchant\StaffInvitationController;
+use App\Http\Controllers\Api\Merchant\SubscriptionController;
+use App\Http\Controllers\Api\Merchant\SupportTicketController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformResourceController;
-use App\Http\Controllers\Api\Tenant\AdminAccessController;
-use App\Http\Controllers\Api\Tenant\BankHubConnectionController;
-use App\Http\Controllers\Api\Tenant\CodSettlementController;
-use App\Http\Controllers\Api\Tenant\CustomerController;
-use App\Http\Controllers\Api\Tenant\DashboardController;
-use App\Http\Controllers\Api\Tenant\DiscountController;
-use App\Http\Controllers\Api\Tenant\FulfillmentController;
-use App\Http\Controllers\Api\Tenant\InventoryController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
-use App\Http\Controllers\Api\Tenant\LocationController;
-use App\Http\Controllers\Api\Tenant\OrderNotificationController;
-use App\Http\Controllers\Api\Tenant\OrderRefundController;
 use App\Http\Controllers\Api\Tenant\PaymentNoticeController;
-use App\Http\Controllers\Api\Tenant\PaymentReconciliationController;
-use App\Http\Controllers\Api\Tenant\PaymentReportController;
-use App\Http\Controllers\Api\Tenant\ProductSpecTemplateController;
-use App\Http\Controllers\Api\Tenant\ReturnController;
-use App\Http\Controllers\Api\Tenant\SitePageAdminController;
-use App\Http\Controllers\Api\Tenant\TenantAdminOrderController;
-use App\Http\Controllers\Api\Tenant\TenantAdminProductController;
-use App\Http\Controllers\Api\Tenant\TenantAdminReviewController;
-use App\Http\Controllers\Api\Tenant\TenantAnnouncementController;
-use App\Http\Controllers\Api\Tenant\TenantAttributeController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
-use App\Http\Controllers\Api\Tenant\TenantMediaController;
-use App\Http\Controllers\Api\Tenant\TenantStaffController;
-use App\Http\Controllers\Api\Tenant\TenantStaffInvitationController;
-use App\Http\Controllers\Api\Tenant\TenantSubscriptionController;
-use App\Http\Controllers\Api\Tenant\TenantSupportTicketController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/access-context', [AdminAccessController::class, 'show']);
 
 Route::get('/feature-flags', [PlatformResourceController::class, 'adminFlags']);
-Route::get('/announcements', [TenantAnnouncementController::class, 'index']);
-Route::get('/subscription', [TenantSubscriptionController::class, 'show']);
+Route::get('/announcements', [AnnouncementController::class, 'index']);
+Route::get('/subscription', [SubscriptionController::class, 'show']);
 
 Route::middleware('tenant.permission:orders.view')->group(function () {
-    Route::get('/support-tickets', [TenantSupportTicketController::class, 'index']);
-    Route::post('/support-tickets', [TenantSupportTicketController::class, 'store']);
-    Route::get('/support-tickets/{ticket}', [TenantSupportTicketController::class, 'show']);
-    Route::post('/support-tickets/{ticket}/messages', [TenantSupportTicketController::class, 'reply']);
+    Route::get('/support-tickets', [SupportTicketController::class, 'index']);
+    Route::post('/support-tickets', [SupportTicketController::class, 'store']);
+    Route::get('/support-tickets/{ticket}', [SupportTicketController::class, 'show']);
+    Route::post('/support-tickets/{ticket}/messages', [SupportTicketController::class, 'reply']);
 });
 
 Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->group(function () {
@@ -59,15 +59,15 @@ Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->
 });
 
 Route::middleware('tenant.permission:staff.manage')->group(function () {
-    Route::get('/staff', [TenantStaffController::class, 'index']);
+    Route::get('/staff', [StaffController::class, 'index']);
 
-    Route::get('/staff/invitations', [TenantStaffInvitationController::class, 'index']);
-    Route::post('/staff/invitations', [TenantStaffInvitationController::class, 'store']);
-    Route::post('/staff/invitations/{invitation}/resend', [TenantStaffInvitationController::class, 'resend']);
-    Route::delete('/staff/invitations/{invitation}', [TenantStaffInvitationController::class, 'revoke']);
+    Route::get('/staff/invitations', [StaffInvitationController::class, 'index']);
+    Route::post('/staff/invitations', [StaffInvitationController::class, 'store']);
+    Route::post('/staff/invitations/{invitation}/resend', [StaffInvitationController::class, 'resend']);
+    Route::delete('/staff/invitations/{invitation}', [StaffInvitationController::class, 'revoke']);
 
-    Route::put('/staff/{staff}', [TenantStaffController::class, 'update']);
-    Route::delete('/staff/{staff}', [TenantStaffController::class, 'destroy']);
+    Route::put('/staff/{staff}', [StaffController::class, 'update']);
+    Route::delete('/staff/{staff}', [StaffController::class, 'destroy']);
 });
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('tenant.permission:dashboard.view');
@@ -89,59 +89,59 @@ Route::middleware('tenant.permission:categories.manage')->group(function () {
 });
 
 Route::middleware('tenant.permission:attributes.view')->group(function () {
-    Route::get('/attributes', [TenantAttributeController::class, 'index']);
-    Route::get('/attributes/{attribute}', [TenantAttributeController::class, 'show']);
+    Route::get('/attributes', [AttributeController::class, 'index']);
+    Route::get('/attributes/{attribute}', [AttributeController::class, 'show']);
 });
 Route::middleware('tenant.permission:attributes.manage')->group(function () {
-    Route::post('/attributes', [TenantAttributeController::class, 'store']);
-    Route::put('/attributes/{attribute}', [TenantAttributeController::class, 'update']);
-    Route::patch('/attributes/{attribute}', [TenantAttributeController::class, 'update']);
-    Route::delete('/attributes/{attribute}', [TenantAttributeController::class, 'destroy']);
-    Route::post('/attributes/{id}/values', [TenantAttributeController::class, 'storeValue']);
-    Route::delete('/attributes/values/{valueId}', [TenantAttributeController::class, 'destroyValue']);
+    Route::post('/attributes', [AttributeController::class, 'store']);
+    Route::put('/attributes/{attribute}', [AttributeController::class, 'update']);
+    Route::patch('/attributes/{attribute}', [AttributeController::class, 'update']);
+    Route::delete('/attributes/{attribute}', [AttributeController::class, 'destroy']);
+    Route::post('/attributes/{id}/values', [AttributeController::class, 'storeValue']);
+    Route::delete('/attributes/values/{valueId}', [AttributeController::class, 'destroyValue']);
 });
 
 Route::middleware('tenant.permission:products.view')->group(function () {
-    Route::get('/products', [TenantAdminProductController::class, 'index']);
-    Route::get('/products/{product}', [TenantAdminProductController::class, 'show']);
+    Route::get('/products', [ProductController::class, 'index']);
+    Route::get('/products/{product}', [ProductController::class, 'show']);
     Route::get('/product-spec-templates', [ProductSpecTemplateController::class, 'index']);
 });
-Route::middleware('tenant.permission:products.create')->post('/products', [TenantAdminProductController::class, 'store']);
+Route::middleware('tenant.permission:products.create')->post('/products', [ProductController::class, 'store']);
 Route::post('/product-spec-templates', [ProductSpecTemplateController::class, 'store']);
 Route::middleware('tenant.permission:products.update')->group(function () {
     Route::patch('/product-spec-templates/{template}', [ProductSpecTemplateController::class, 'update'])->whereNumber('template');
-    Route::put('/products/{product}', [TenantAdminProductController::class, 'update']);
-    Route::patch('/products/{product}', [TenantAdminProductController::class, 'update']);
-    Route::post('/products/{id}/variants', [TenantAdminProductController::class, 'storeVariant']);
-    Route::put('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'updateVariant']);
-    Route::post('/products/{id}/images', [TenantMediaController::class, 'assignToProduct']);
-    Route::patch('/products/{id}/images/{imageId}', [TenantMediaController::class, 'updateProductImage']);
-    Route::delete('/products/{id}/images/{imageId}', [TenantMediaController::class, 'destroyProductImage']);
+    Route::put('/products/{product}', [ProductController::class, 'update']);
+    Route::patch('/products/{product}', [ProductController::class, 'update']);
+    Route::post('/products/{id}/variants', [ProductController::class, 'storeVariant']);
+    Route::put('/products/{id}/variants/{variantId}', [ProductController::class, 'updateVariant']);
+    Route::post('/products/{id}/images', [MediaController::class, 'assignToProduct']);
+    Route::patch('/products/{id}/images/{imageId}', [MediaController::class, 'updateProductImage']);
+    Route::delete('/products/{id}/images/{imageId}', [MediaController::class, 'destroyProductImage']);
 });
 Route::middleware('tenant.permission:products.delete')->group(function () {
     Route::delete('/product-spec-templates/{template}', [ProductSpecTemplateController::class, 'destroy'])
         ->whereNumber('template');
-    Route::delete('/products/{product}', [TenantAdminProductController::class, 'destroy']);
-    Route::delete('/products/{id}/variants/{variantId}', [TenantAdminProductController::class, 'destroyVariant']);
+    Route::delete('/products/{product}', [ProductController::class, 'destroy']);
+    Route::delete('/products/{id}/variants/{variantId}', [ProductController::class, 'destroyVariant']);
 });
 
-Route::get('/reviews', [TenantAdminReviewController::class, 'index'])->middleware('tenant.permission:reviews.view');
-Route::put('/reviews/{id}/status', [TenantAdminReviewController::class, 'updateStatus'])->middleware('tenant.permission:reviews.moderate');
+Route::get('/reviews', [ReviewController::class, 'index'])->middleware('tenant.permission:reviews.view');
+Route::put('/reviews/{id}/status', [ReviewController::class, 'updateStatus'])->middleware('tenant.permission:reviews.moderate');
 
 Route::middleware('tenant.permission:orders.view')->group(function () {
-    Route::get('/orders', [TenantAdminOrderController::class, 'index']);
-    Route::get('/orders/{id}', [TenantAdminOrderController::class, 'show']);
+    Route::get('/orders', [OrderController::class, 'index']);
+    Route::get('/orders/{id}', [OrderController::class, 'show']);
     Route::get('/order-notifications', [OrderNotificationController::class, 'index']);
     Route::get('/order-notifications/{id}', [OrderNotificationController::class, 'show'])->whereNumber('id');
     Route::put('/order-notifications/{id}/read', [OrderNotificationController::class, 'read'])->whereNumber('id');
 });
-Route::put('/orders/{id}/status', [TenantAdminOrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
+Route::put('/orders/{id}/status', [OrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
 
 // COD money events are separate from the order status: collection is staff
 // work, remittance is an owner/admin reconciliation step.
-Route::post('/orders/{id}/cod/collection', [TenantAdminOrderController::class, 'recordCodCollection'])
+Route::post('/orders/{id}/cod/collection', [OrderController::class, 'recordCodCollection'])
     ->middleware('tenant.permission:orders.update_status');
-Route::post('/orders/{id}/cod/remittance', [TenantAdminOrderController::class, 'recordCodRemittance'])
+Route::post('/orders/{id}/cod/remittance', [OrderController::class, 'recordCodRemittance'])
     ->middleware('tenant.role:owner,admin');
 
 // Payment reconciliation exceptions are sensitive: only order viewers can list
@@ -180,11 +180,11 @@ Route::middleware('tenant.role:owner,admin')->group(function () {
     Route::get('/payment-report/export', [PaymentReportController::class, 'export']);
 });
 
-Route::get('/media', [TenantMediaController::class, 'index'])->middleware('tenant.permission:media.view');
+Route::get('/media', [MediaController::class, 'index'])->middleware('tenant.permission:media.view');
 Route::middleware('tenant.permission:media.upload')->group(function () {
-    Route::post('/media', [TenantMediaController::class, 'store']);
-    Route::put('/media/{media}', [TenantMediaController::class, 'update']);
-    Route::delete('/media/{media}', [TenantMediaController::class, 'destroy']);
+    Route::post('/media', [MediaController::class, 'store']);
+    Route::put('/media/{media}', [MediaController::class, 'update']);
+    Route::delete('/media/{media}', [MediaController::class, 'destroy']);
 });
 
 Route::middleware('tenant.permission:locations.view')->group(function () {

@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\Api\Tenant\BankHubCheckoutController;
-use App\Http\Controllers\Api\Tenant\CustomerAccountController;
-use App\Http\Controllers\Api\Tenant\CustomerAuthController;
+use App\Http\Controllers\Api\Storefront\BankHubCheckoutController;
+use App\Http\Controllers\Api\Storefront\CartController;
+use App\Http\Controllers\Api\Storefront\CheckoutController;
+use App\Http\Controllers\Api\Storefront\CustomerAccountController;
+use App\Http\Controllers\Api\Storefront\CustomerAuthController;
+use App\Http\Controllers\Api\Storefront\InfoController;
+use App\Http\Controllers\Api\Storefront\PaymentResumeController;
+use App\Http\Controllers\Api\Storefront\ProductController;
+use App\Http\Controllers\Api\Storefront\ReviewController;
+use App\Http\Controllers\Api\Storefront\SitePageController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\PaymentNoticeController;
-use App\Http\Controllers\Api\Tenant\PaymentResumeController;
-use App\Http\Controllers\Api\Tenant\SitePageController;
-use App\Http\Controllers\Api\Tenant\TenantCartController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
-use App\Http\Controllers\Api\Tenant\TenantCheckoutController;
-use App\Http\Controllers\Api\Tenant\TenantInfoController;
-use App\Http\Controllers\Api\Tenant\TenantProductController;
-use App\Http\Controllers\Api\Tenant\TenantReviewController;
 use App\Http\Controllers\Api\VNPayCallbackController;
 use App\Http\Middleware\UseRequestedTenantHost;
 use Illuminate\Support\Facades\Route;
@@ -28,29 +28,29 @@ Route::middleware([
     PreventAccessFromCentralDomains::class,
     'platform.maintenance:storefront',
 ])->prefix('api')->group(function () {
-    Route::get('/tenant-info', [TenantInfoController::class, 'show']);
-    Route::get('/shop-info', [TenantInfoController::class, 'show']);
-    Route::get('/storefront-status', [TenantInfoController::class, 'status']);
+    Route::get('/tenant-info', [InfoController::class, 'show']);
+    Route::get('/shop-info', [InfoController::class, 'show']);
+    Route::get('/storefront-status', [InfoController::class, 'status']);
     Route::get('/site-pages/{slug}', [SitePageController::class, 'show']);
     Route::get('/product-layout/{identifier}', [SitePageController::class, 'productLayout']);
     Route::get('/storefront-theme', [SitePageController::class, 'theme']);
     Route::get('/categories', [TenantCategoryController::class, 'index']);
-    Route::get('/products', [TenantProductController::class, 'index']);
-    Route::get('/products/{identifier}', [TenantProductController::class, 'show']);
-    Route::get('/products/{identifier}/reviews', [TenantReviewController::class, 'index']);
+    Route::get('/products', [ProductController::class, 'index']);
+    Route::get('/products/{identifier}', [ProductController::class, 'show']);
+    Route::get('/products/{identifier}/reviews', [ReviewController::class, 'index']);
 
     Route::prefix('cart')->group(function () {
-        Route::get('/', [TenantCartController::class, 'show']);
+        Route::get('/', [CartController::class, 'show']);
         Route::middleware('tenant.open')->group(function () {
-            Route::post('/items', [TenantCartController::class, 'addItem']);
-            Route::put('/items/{itemId}', [TenantCartController::class, 'updateItem']);
-            Route::delete('/items/{itemId}', [TenantCartController::class, 'removeItem']);
+            Route::post('/items', [CartController::class, 'addItem']);
+            Route::put('/items/{itemId}', [CartController::class, 'updateItem']);
+            Route::delete('/items/{itemId}', [CartController::class, 'removeItem']);
         });
     });
 
-    Route::post('/checkout/quote', [TenantCheckoutController::class, 'quote'])->middleware(['throttle:checkout-quote', 'tenant.open']);
-    Route::post('/checkout', [TenantCheckoutController::class, 'placeOrder'])->middleware(['throttle:checkout', 'tenant.open']);
-    Route::get('/orders/{orderNumber}', [TenantCheckoutController::class, 'showOrder']);
+    Route::post('/checkout/quote', [CheckoutController::class, 'quote'])->middleware(['throttle:checkout-quote', 'tenant.open']);
+    Route::post('/checkout', [CheckoutController::class, 'placeOrder'])->middleware(['throttle:checkout', 'tenant.open']);
+    Route::get('/orders/{orderNumber}', [CheckoutController::class, 'showOrder']);
     Route::get('/checkout/sepay-bank-hub', [BankHubCheckoutController::class, 'availability']);
     Route::get('/checkout/sepay-bank-hub/status', [BankHubCheckoutController::class, 'status']);
     Route::post('/checkout/sepay-bank-hub/simulate', [BankHubCheckoutController::class, 'simulate'])
@@ -86,6 +86,6 @@ Route::middleware([
 
             Route::put('/profile', [CustomerAccountController::class, 'updateProfile']);
 
-            Route::post('/products/{identifier}/reviews', [TenantReviewController::class, 'store']);
+            Route::post('/products/{identifier}/reviews', [ReviewController::class, 'store']);
         });
 });

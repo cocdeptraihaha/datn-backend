@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\Api\Tenant\CodSettlementController;
-use App\Http\Controllers\Api\Tenant\OrderRefundController;
+use App\Http\Controllers\Api\Merchant\CodSettlementController;
+use App\Http\Controllers\Api\Merchant\OrderRefundController;
 use App\Http\Middleware\EnforceSupportAccess;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use App\Models\BankHubPayment;

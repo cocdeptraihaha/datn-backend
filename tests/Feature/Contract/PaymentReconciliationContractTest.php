@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Http\Controllers\Api\Tenant\PaymentReconciliationController;
+use App\Http\Controllers\Api\Merchant\PaymentReconciliationController;
 use App\Models\Order;
 use App\Models\PaymentReconciliation;
 use App\Models\User;
