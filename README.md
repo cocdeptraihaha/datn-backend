@@ -29,7 +29,6 @@ Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện
 - PHP 8.3+
 - Composer 2
 - PostgreSQL 14+ (dev/production)
-- Node.js 20+ (chỉ cần khi build asset frontend)
 - Redis khuyến nghị cho cache/queue ở production; dev có thể dùng file cache/queue
 
 ## Cài đặt
@@ -60,13 +59,11 @@ CACHE_STORE=redis
 QUEUE_CONNECTION=redis
 ```
 
-Chạy migration và build asset:
+Chạy migration và server:
 
 ```bash
 php artisan migrate
 php artisan tenants:migrate
-npm install
-npm run build
 composer dev
 ```
 
