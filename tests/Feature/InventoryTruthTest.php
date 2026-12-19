@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\InventoryLevel;
 use App\Models\Location;
 use App\Models\ProductVariant;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use Tests\TenantApiTestCase;
 
 class InventoryTruthTest extends TenantApiTestCase

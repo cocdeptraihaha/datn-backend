@@ -35,7 +35,7 @@ use App\Services\Checkout\DiscountService;
 use App\Services\Checkout\QuoteService;
 use App\Services\Checkout\ShippingPolicy;
 use App\Services\Checkout\TaxProfile;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use App\Services\Tenant\DashboardCache;
 use App\Services\Tenant\StorefrontCache;
 use App\Support\Money;

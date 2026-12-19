@@ -10,7 +10,7 @@ use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Order;
 use App\Models\UserTenant;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use App\Services\Orders\CodCollectionService;
 use App\Services\Orders\OrderLifecycleService;
 use App\Services\Tenant\DashboardCache;

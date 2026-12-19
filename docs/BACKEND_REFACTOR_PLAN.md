@@ -167,6 +167,20 @@ Chạy CheckoutCartFlowTest, CheckoutQuoteContractTest, CheckoutQuoteStaleTest, 
 
 Di chuyển các service còn ở thư mục gốc vào Payment, Inventory hoặc Returns khi giúp định vị rõ hơn. Kiểm tra binding, command, scheduler, job và các tham chiếu dạng chuỗi. Không đổi tên job đã xếp hàng.
 
+**Quyết định 04a–04c**
+
+- **04a · Đã di chuyển**: `BankHubService`, `VNPayService` sang `Services/Payment`; `InventoryService` sang `Services/Inventory`; `ReturnService` sang `Services/Returns`. Sửa namespace và toàn bộ import ở controller, service, seeder, test, gồm `ReturnService` → `Inventory\InventoryService`. Không có binding container, command, scheduler, job đã xếp hàng hay tham chiếu FQCN dạng chuỗi trong app/tests/scripts phải đổi; không đổi tên job. Đã làm mới autoload trong môi trường kiểm thử.
+- **04b–04c · Giữ nguyên cả sáu nhóm**: không tách lớp chỉ vì số dòng; mỗi nhóm giữ một ranh giới nghiệp vụ và test hiện có.
+
+| Nhóm | Hàm điều phối | Quyết định | Nơi gọi | Test bảo vệ |
+|---|---|---|---|---|
+| `Platform/BillingService` | `createInvoice`, `payInvoiceSandbox`, `refundInvoice`, `applyGatewayEvent`, `reconcile`, `renewSubscription` | Giữ ở Platform. Hóa đơn SaaS, xác minh thanh toán, hoàn tiền và đối soát dùng chung `PlatformInvoice`/`SaasTransaction`; tách nhỏ sẽ tạo lớp chuyển tiếp và lẫn tiền gói SaaS với thanh toán đơn shop. | `MerchantSubscriptionInvoiceController`, `SaasWebhookController`, `SandboxBillingController`, `SuperAdminPlatformInvoiceController`, `SuperAdminSubscriptionController`, `TransactionController` | `SuperAdminBillingTest`, `MerchantInvoicePlanFlowTest` |
+| `Platform/BackupService` | `create`, `restoreDrill`, `restorePostgresDrill` | Giữ ở Platform. `BackupRun`, manifest và bước dump/verify/restore gắn với nhau; không có nơi gọi thứ hai. Test dùng storage/file tạm. | `SuperAdmin/BackupController` | `SuperAdminAnalyticsHealthBackupTest`, `PostgresBackupRestoreDrillIntegrationTest` |
+| `Platform/TemplateService` | `createTemplate`, `updateTemplate`, `publish`, `applyTemplateToTenant`, `seedDefaultForTenant`, `assertPageComponentsAllowed` | Giữ ở Platform. Một vòng đời mẫu Puck gồm soạn, xuất bản, kiểm quyền thành phần theo gói và áp dụng cho shop; đã tách khỏi `SitePage/SitePageService`. | `ComponentController`, `TemplateController`, `SeedTenantSitePages` job, `TenantLifecycleService`, `SitePageValidator` | `SuperAdminDomainsTemplatesResourcesTest` |
+| `Platform/SupportService` | `createTicketByTenant`, `assign`, `replyByPlatform`, `close`, `publishAnnouncement`, `publishDueAnnouncements` | Giữ ở Platform. Ticket và thông báo cùng thuộc cổng hỗ trợ nền tảng, dùng chung audit và kiểm tra tenant; nơi gọi và test đi qua một service. | `SupportTicketController`, `AnnouncementController`, `TenantSupportTicketController`, `TenantAnnouncementController`, `PublishDueAnnouncements` command | `SuperAdminSupportOwnershipTest` |
+| `Search/EmbeddingService` | `health`, `embedQuery`, `embedProduct` | Giữ ở Search. Gói HTTP, cache, khóa và circuit breaker cho một ranh giới embedding; test mock/fake cả service nên tách lớp con chỉ thêm điểm nối. | `ProductEmbeddingService`, `ProductSearchService` | `EmbeddingServiceTest`, `HybridSearchContractTest`, `ProductEmbeddingSyncTest`, `SearchTenantIsolationTest` |
+| `Subscription/SubscriptionService` | `current`, `hasAccess`, `startTrial`, `subscribe`, `attachTenant`, `advance` | Giữ ở Subscription. Đã cùng nhóm với `SubscriptionManager`; điều phối trial/gói người dùng và gắn shop, không có phần độc lập cần tách. | `AuthController`, `SubscriptionController`, `TenantLifecycleService`, `ProcessSubscriptions` command | `SubscriptionFlowTest`, `MultiShopSubscriptionFlowTest`, `AuthSubscriptionContractTest`, `SuperAdminSubscriptionContractTest` |
+
 ### [ ] R5 · Phân nhóm Controller và Request
 
 - Lập bảng route → action cũ → action mới dựa trên middleware và người gọi. Ví dụ TenantAdminProductController → Merchant/ProductController, TenantProductController → Storefront/ProductController. Xử lý từng nhóm Catalog, Orders, Checkout rồi các nhóm còn lại.

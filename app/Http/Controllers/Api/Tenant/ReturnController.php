@@ -7,7 +7,7 @@ use App\Http\Requests\Tenant\ProcessReturnRequest;
 use App\Http\Resources\OrderReturnResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\OrderReturn;
-use App\Services\ReturnService;
+use App\Services\Returns\ReturnService;
 use App\Services\Tenant\DashboardCache;
 use Exception;
 use Illuminate\Http\JsonResponse;

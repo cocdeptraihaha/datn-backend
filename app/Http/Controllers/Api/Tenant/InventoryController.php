@@ -10,7 +10,7 @@ use App\Http\Resources\LocationResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\InventoryLevel;
 use App\Models\Location;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use Illuminate\Http\JsonResponse;
 
 class InventoryController extends Controller

@@ -21,7 +21,7 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\Review;
 use App\Models\SitePage;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use App\Support\Money;
 use Database\Factories\TenantFactory;
 use Database\Seeders\DemoCatalogSeeder;

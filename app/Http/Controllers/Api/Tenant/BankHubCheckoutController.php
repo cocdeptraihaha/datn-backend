@@ -8,7 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\BankHubPayment;
 use App\Models\Order;
-use App\Services\BankHubService;
+use App\Services\Payment\BankHubService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;

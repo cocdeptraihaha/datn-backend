@@ -7,7 +7,7 @@ use App\Http\Resources\ProductResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Category;
 use App\Models\Product;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use App\Services\Search\ProductSearchService;
 use App\Services\Search\SearchQueryNormalizer;
 use App\Services\Tenant\StorefrontCache;

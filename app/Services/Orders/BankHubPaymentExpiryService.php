@@ -6,7 +6,7 @@ use App\Exceptions\CheckoutException;
 use App\Models\BankHubPayment;
 use App\Models\DiscountRedemption;
 use App\Models\Order;
-use App\Services\InventoryService;
+use App\Services\Inventory\InventoryService;
 use App\Services\Tenant\DashboardCache;
 use Illuminate\Support\Facades\DB;
 
