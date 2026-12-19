@@ -255,38 +255,50 @@ class PostgresVectorTest extends TestCase
     {
         $this->configureDatabaseQueue();
 
-        $vector = $this->unitVector(0);
+        $vectorA = $this->unitVector(0);
+        $vectorB = $this->unitVector(1);
         Http::preventStrayRequests();
         Http::fake([
-            'http://127.0.0.1:8100/embed/product' => fn () => Http::response([
-                'embedding' => $vector,
-                'dimensions' => 768,
-                'model' => 'embeddinggemma-300m-q4',
-            ]),
+            'http://127.0.0.1:8100/embed/product' => Http::sequence()
+                ->push([
+                    'embedding' => $vectorA,
+                    'dimensions' => 768,
+                    'model' => 'embeddinggemma-300m-q4',
+                ])
+                ->push([
+                    'embedding' => $vectorB,
+                    'dimensions' => 768,
+                    'model' => 'embeddinggemma-300m-q4',
+                ]),
         ]);
 
         $tenantA = $this->createTenant('searchq', 'searchq.localhost');
         $tenantB = $this->createTenant('searchr', 'searchr.localhost');
+        $sharedProductId = 930001;
 
         config(['semantic-search.indexing_enabled' => false]);
-        $tenantB->run(function (): void {
-            $this->seedProduct(940001, 'Sản phẩm B', 'san-pham-b');
+        $tenantB->run(function () use ($sharedProductId): void {
+            $this->seedProduct($sharedProductId, 'Sản phẩm B', 'san-pham-b', [
+                'brand' => 'ShopB',
+                'description' => 'Mô tả khác B',
+            ]);
         });
         config(['semantic-search.indexing_enabled' => true]);
 
-        $expectedHash = null;
-        $expectedDocument = null;
-
-        $tenantA->run(function () use (&$expectedHash, &$expectedDocument, $tenantA): void {
-            $this->seedProduct(930001, 'Chảo chống dính đá mây', 'chao-db-queue', [
+        $expectedHashA = null;
+        $expectedDocumentA = null;
+        $expectedHashB = null;
+        $expectedDocumentB = null;
+        $tenantA->run(function () use (&$expectedHashA, &$expectedDocumentA, $sharedProductId, $tenantA): void {
+            $this->seedProduct($sharedProductId, 'Chảo chống dính đá mây', 'chao-db-queue', [
                 'brand' => 'Sunhouse',
                 'description' => 'Dụng cụ chiên trứng, rán cá',
             ]);
 
-            $product = Product::query()->findOrFail(930001);
+            $product = Product::query()->findOrFail($sharedProductId);
             $builder = app(ProductSearchDocumentBuilder::class);
-            $expectedDocument = $builder->build($product);
-            $expectedHash = $builder->hash($product);
+            $expectedDocumentA = $builder->build($product);
+            $expectedHashA = $builder->hash($product);
 
             $jobs = DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->get();
             $this->assertCount(1, $jobs, 'Tenant dispatch must store the job in the central database.');
@@ -302,6 +314,30 @@ class PostgresVectorTest extends TestCase
             $this->assertSame(0, (int) $tenantJobs->total);
         });
 
+        $tenantB->run(function () use (&$expectedHashB, &$expectedDocumentB, $sharedProductId): void {
+            $product = Product::query()->findOrFail($sharedProductId);
+            $product->update(['description' => 'Dụng cụ nhà bếp B']);
+
+            $fresh = Product::query()->findOrFail($sharedProductId);
+            $builder = app(ProductSearchDocumentBuilder::class);
+            $expectedDocumentB = $builder->build($fresh);
+            $expectedHashB = $builder->hash($fresh);
+        });
+        $jobs = DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->orderBy('id')->get();
+        $this->assertCount(2, $jobs, 'Both tenant dispatches must store jobs in the central database.');
+        $payloadTenantIds = $jobs->map(
+            static fn ($job): ?string => json_decode((string) $job->payload, true)['tenant_id'] ?? null,
+        )->all();
+        $this->assertSame([$tenantA->id, $tenantB->id], $payloadTenantIds);
+        $this->assertNotSame($expectedDocumentA, $expectedDocumentB);
+        $this->assertNotSame($expectedHashA, $expectedHashB);
+
+        $tenantBJobs = DB::connection($this->connection)->selectOne(
+            "SELECT COUNT(*) AS total FROM information_schema.tables
+             WHERE table_schema = 'tenantsearchr' AND table_name = 'jobs'"
+        );
+        $this->assertSame(0, (int) $tenantBJobs->total);
+
         $this->assertFalse(tenancy()->initialized);
         $this->assertSame($this->connection, DB::getDefaultConnection());
 
@@ -309,36 +345,106 @@ class PostgresVectorTest extends TestCase
 
         $this->assertFalse(tenancy()->initialized);
         $this->assertSame($this->connection, DB::getDefaultConnection());
-        $this->assertSame(0, DB::connection($this->connection)->table('jobs')->count());
+        $this->assertSame(1, DB::connection($this->connection)->table('jobs')->count());
         $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+        $remainingJob = DB::connection($this->connection)->table('jobs')->where('queue', 'embeddings')->first();
+        $this->assertNotNull($remainingJob);
+        $this->assertSame($tenantB->id, json_decode((string) $remainingJob->payload, true)['tenant_id'] ?? null);
         Http::assertSentCount(1);
-        Http::assertSent(function (Request $request) use ($expectedDocument): bool {
-            $normalized = preg_replace('/[\s\x{00A0}]+/u', ' ', trim((string) $expectedDocument)) ?? '';
+        Http::assertSent(function (Request $request) use ($expectedDocumentA): bool {
+            $normalized = preg_replace('/[\s\x{00A0}]+/u', ' ', trim((string) $expectedDocumentA)) ?? '';
 
             return $request->url() === 'http://127.0.0.1:8100/embed/product'
                 && $request['title'] === 'Chảo chống dính đá mây'
                 && $request['text'] === trim($normalized);
         });
-
-        $tenantA->run(function () use ($vector, $expectedHash): void {
-            $row = ProductEmbedding::query()->where('product_id', 930001)->firstOrFail();
-            $this->assertSame($expectedHash, $row->content_hash);
+        $tenantA->run(function () use ($vectorA, $vectorB, $expectedHashA, $sharedProductId): void {
+            $row = ProductEmbedding::query()->where('product_id', $sharedProductId)->firstOrFail();
+            $this->assertSame($expectedHashA, $row->content_hash);
             $this->assertSame('embeddinggemma-300m-q4', $row->model_version);
             $this->assertNotNull($row->embedded_at);
 
-            $rows = app(SemanticProductSearch::class)->search($vector);
+            $rows = app(SemanticProductSearch::class)->search($vectorA);
             $this->assertNotEmpty($rows);
-            $this->assertSame(930001, (int) $rows[0]['product_id']);
+            $this->assertSame($sharedProductId, (int) $rows[0]['product_id']);
             $this->assertGreaterThan(0.999, (float) $rows[0]['similarity']);
 
-            Product::query()->whereKey(930001)->delete();
-            $this->assertSame(0, ProductEmbedding::query()->count());
+            $foreignRows = app(SemanticProductSearch::class)->search($vectorB);
+            $this->assertNotEmpty($foreignRows);
+            $this->assertSame($sharedProductId, (int) $foreignRows[0]['product_id']);
+            $this->assertLessThan(0.001, (float) $foreignRows[0]['similarity']);
         });
 
-        $tenantB->run(function () use ($vector): void {
+        $tenantB->run(function () use ($vectorA, $sharedProductId): void {
             $this->assertSame(0, ProductEmbedding::query()->count());
-            $this->assertSame(1, Product::query()->whereKey(940001)->count());
-            $this->assertSame([], app(SemanticProductSearch::class)->search($vector));
+            $product = Product::query()->findOrFail($sharedProductId);
+            $this->assertSame('Sản phẩm B', $product->name);
+            $this->assertSame('Dụng cụ nhà bếp B', $product->description);
+            $this->assertSame([], app(SemanticProductSearch::class)->search($vectorA));
+        });
+        $this->runCentralWorker();
+
+        $this->assertFalse(tenancy()->initialized);
+        $this->assertSame($this->connection, DB::getDefaultConnection());
+        $this->assertSame(0, DB::connection($this->connection)->table('jobs')->count());
+        $this->assertSame(0, DB::connection($this->connection)->table('failed_jobs')->count());
+        Http::assertSentCount(2);
+        Http::assertSent(function (Request $request) use ($expectedDocumentB): bool {
+            $normalized = preg_replace('/[\s\x{00A0}]+/u', ' ', trim((string) $expectedDocumentB)) ?? '';
+
+            return $request->url() === 'http://127.0.0.1:8100/embed/product'
+                && $request['title'] === 'Sản phẩm B'
+                && $request['text'] === trim($normalized);
+        });
+
+        $tenantA->run(function () use ($vectorA, $vectorB, $expectedHashA, $sharedProductId): void {
+            $row = ProductEmbedding::query()->where('product_id', $sharedProductId)->firstOrFail();
+            $this->assertSame($expectedHashA, $row->content_hash);
+
+            $rows = app(SemanticProductSearch::class)->search($vectorA);
+            $this->assertNotEmpty($rows);
+            $this->assertSame($sharedProductId, (int) $rows[0]['product_id']);
+            $this->assertGreaterThan(0.999, (float) $rows[0]['similarity']);
+
+            $otherRows = app(SemanticProductSearch::class)->search($vectorB);
+            $this->assertNotEmpty($otherRows);
+            $this->assertSame($sharedProductId, (int) $otherRows[0]['product_id']);
+            $this->assertLessThan(0.001, (float) $otherRows[0]['similarity']);
+        });
+        $tenantB->run(function () use ($vectorA, $vectorB, $expectedHashB, $sharedProductId): void {
+            $this->assertSame(1, ProductEmbedding::query()->count());
+            $row = ProductEmbedding::query()->where('product_id', $sharedProductId)->firstOrFail();
+            $this->assertSame($expectedHashB, $row->content_hash);
+            $this->assertSame('embeddinggemma-300m-q4', $row->model_version);
+            $this->assertNotNull($row->embedded_at);
+
+            $rows = app(SemanticProductSearch::class)->search($vectorB);
+            $this->assertNotEmpty($rows);
+            $this->assertSame($sharedProductId, (int) $rows[0]['product_id']);
+            $this->assertGreaterThan(0.999, (float) $rows[0]['similarity']);
+
+            $foreignRows = app(SemanticProductSearch::class)->search($vectorA);
+            $this->assertNotEmpty($foreignRows);
+            $this->assertSame($sharedProductId, (int) $foreignRows[0]['product_id']);
+            $this->assertLessThan(0.001, (float) $foreignRows[0]['similarity']);
+        });
+
+        $tenantA->run(function () use ($sharedProductId): void {
+            Product::query()->whereKey($sharedProductId)->delete();
+            $this->assertSame(0, ProductEmbedding::query()->count());
+            $this->assertSame(0, Product::query()->whereKey($sharedProductId)->count());
+        });
+
+        $tenantB->run(function () use ($vectorB, $expectedHashB, $sharedProductId): void {
+            $this->assertSame(1, Product::query()->whereKey($sharedProductId)->count());
+            $this->assertSame(1, ProductEmbedding::query()->count());
+            $row = ProductEmbedding::query()->where('product_id', $sharedProductId)->firstOrFail();
+            $this->assertSame($expectedHashB, $row->content_hash);
+
+            $rows = app(SemanticProductSearch::class)->search($vectorB);
+            $this->assertNotEmpty($rows);
+            $this->assertSame($sharedProductId, (int) $rows[0]['product_id']);
+            $this->assertGreaterThan(0.999, (float) $rows[0]['similarity']);
         });
     }
 
