@@ -144,3 +144,115 @@ jobs:
           }
           echo "disposable_test_db_teardown: dropped\n";
           PHP
+
+  superadmin-postgres-isolation:
+    name: Isolated Super Admin PostgreSQL isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      CACHE_STORE: array
+      QUEUE_CONNECTION: sync
+      SESSION_DRIVER: array
+      TENANTIFY_PG_ISOLATION: "1"
+      TENANTIFY_PG_ISOLATION_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, pdo_pgsql, pgsql, pdo_sqlite, sqlite3, zip, gd, intl, bcmath, curl
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Install matching PostgreSQL 16 server and pgvector
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-16 postgresql-16-pgvector
+          test -x /usr/lib/postgresql/16/bin/initdb
+          test -x /usr/lib/postgresql/16/bin/pg_ctl
+          test -f /usr/share/postgresql/16/extension/vector.control
+          test -f /usr/lib/postgresql/16/lib/vector.so
+
+      - name: Prepare app
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          php artisan key:generate --force
+
+      - name: Run isolated Super Admin PostgreSQL test without skips
+        env:
+          TMPDIR: ${{ runner.temp }}/pg-isolation
+          JUNIT_FILE: ${{ runner.temp }}/superadmin-pg-isolation.xml
+        run: |
+          set -euo pipefail
+          mkdir -p "$TMPDIR"
+          php vendor/bin/phpunit --no-coverage --fail-on-skipped --display-skipped \
+            --log-junit "$JUNIT_FILE" \
+            tests/Feature/SuperAdminPostgresIsolationTest.php
+
+      - name: Verify no skips and disposable cluster cleanup
+        if: always()
+        env:
+          TMPDIR: ${{ runner.temp }}/pg-isolation
+          JUNIT_FILE: ${{ runner.temp }}/superadmin-pg-isolation.xml
+        run: |
+          set -euo pipefail
+          php <<'PHP'
+          <?php
+          declare(strict_types=1);
+
+          $file = getenv('JUNIT_FILE') ?: '';
+          if ($file === '' || ! is_file($file)) {
+              fwrite(STDERR, "JUnit result was not written: {$file}\n");
+              exit(1);
+          }
+
+          $xml = simplexml_load_file($file);
+          if ($xml === false) {
+              fwrite(STDERR, "JUnit result is not valid XML.\n");
+              exit(1);
+          }
+
+          $suite = $xml->testsuite[0] ?? null;
+          if ($suite === null) {
+              fwrite(STDERR, "JUnit result has no test suite.\n");
+              exit(1);
+          }
+
+          $tests = (int) $suite['tests'];
+          $errors = (int) $suite['errors'];
+          $failures = (int) $suite['failures'];
+          $skipped = (int) $suite['skipped'];
+
+          if ($tests !== 1 || $errors !== 0 || $failures !== 0 || $skipped !== 0) {
+              fwrite(STDERR, "Unexpected isolation result: tests={$tests} errors={$errors} failures={$failures} skipped={$skipped}\n");
+              exit(1);
+          }
+
+          echo "isolation_result: 1 test, 0 errors, 0 failures, 0 skipped\n";
+          PHP
+
+          test -d "$TMPDIR"
+          if find "$TMPDIR" -mindepth 1 -maxdepth 1 -type d -name 'datn-pg-*' | grep -q .; then
+              echo "Disposable PostgreSQL cluster directory was not removed." >&2
+              exit 1
+          fi
+          echo "disposable_cluster_cleanup: clean"

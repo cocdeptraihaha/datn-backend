@@ -51,7 +51,7 @@ class SuperAdminPostgresIsolationTest extends TestCase
     protected function setUp(): void
     {
         if ($this->envValue('TENANTIFY_PG_ISOLATION') !== '1') {
-            $this->markTestSkipped('Opt-in PostgreSQL isolation test: set TENANTIFY_PG_ISOLATION=1 to run a disposable PostgreSQL 18 cluster.');
+            $this->markTestSkipped('Opt-in PostgreSQL isolation test: set TENANTIFY_PG_ISOLATION=1 to run a disposable PostgreSQL 16+ cluster.');
         }
 
         parent::setUp();
@@ -76,6 +76,7 @@ class SuperAdminPostgresIsolationTest extends TestCase
             $this->startDisposablePostgres();
             $this->configureIsolatedDatabase();
             $this->artisanOrFail('migrate:fresh', ['--database' => $this->centralConnection, '--force' => true], 'Central fresh migration');
+            $this->enablePgvectorInDisposableDatabase();
         } catch (Throwable $exception) {
             $errors = $this->cleanup();
             $message = $exception->getMessage();
@@ -419,8 +420,8 @@ class SuperAdminPostgresIsolationTest extends TestCase
 
         $pdo = $this->pdo('postgres');
         $version = (int) $pdo->query("select current_setting('server_version_num')")->fetchColumn();
-        if ($version < 180000 || $version >= 190000) {
-            throw new RuntimeException('Expected PostgreSQL 18 disposable cluster, got server_version_num '.$version);
+        if ($version < 160000) {
+            throw new RuntimeException('Expected PostgreSQL 16 or newer disposable cluster, got server_version_num '.$version);
         }
         if (! $this->samePath((string) $pdo->query("select current_setting('data_directory')")->fetchColumn(), (string) $this->dataDir)) {
             throw new RuntimeException('Connected PostgreSQL data_directory is not the disposable cluster.');
@@ -460,10 +461,44 @@ class SuperAdminPostgresIsolationTest extends TestCase
         DB::setDefaultConnection($this->centralConnection);
     }
 
+    private function enablePgvectorInDisposableDatabase(): void
+    {
+        $connection = DB::connection((string) $this->centralConnection);
+
+        try {
+            $connection->statement('CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public');
+        } catch (Throwable $exception) {
+            throw new RuntimeException(
+                'Could not enable pgvector in the disposable PostgreSQL database: '.$exception->getMessage(),
+                0,
+                $exception,
+            );
+        }
+
+        $extension = $connection->selectOne(
+            'SELECT e.extversion AS version, n.nspname AS schema
+             FROM pg_extension e
+             JOIN pg_namespace n ON n.oid = e.extnamespace
+             WHERE e.extname = ?',
+            ['vector'],
+        );
+        $type = $connection->selectOne("SELECT to_regtype('public.vector') AS type");
+
+        $this->assertNotNull($extension, 'pgvector extension must be installed in the disposable PostgreSQL database.');
+        $this->assertSame('public', $extension->schema);
+        $this->assertNotSame('', (string) $extension->version);
+        $this->assertNotNull($type === null ? null : $type->type, 'public.vector must be available in the disposable PostgreSQL database.');
+    }
+
     private function resolvePgBin(): string
     {
         $override = $this->envValue('TENANTIFY_PG_ISOLATION_BIN');
-        $candidates = array_filter([$override, PHP_OS_FAMILY === 'Windows' ? 'C:\\Program Files\\PostgreSQL\\18\\bin' : '/usr/lib/postgresql/18/bin']);
+        $candidates = array_filter([
+            $override,
+            PHP_OS_FAMILY === 'Windows' ? 'C:\\Program Files\\PostgreSQL\\18\\bin' : null,
+            '/usr/lib/postgresql/18/bin',
+            '/usr/lib/postgresql/16/bin',
+        ]);
         foreach ($candidates as $candidate) {
             $bin = rtrim($candidate, '\\/');
             foreach (['', '.exe'] as $suffix) {
@@ -472,7 +507,7 @@ class SuperAdminPostgresIsolationTest extends TestCase
                 }
             }
         }
-        throw new RuntimeException('PostgreSQL 18 initdb/pg_ctl not found. Set TENANTIFY_PG_ISOLATION_BIN.');
+        throw new RuntimeException('PostgreSQL initdb/pg_ctl not found. Set TENANTIFY_PG_ISOLATION_BIN.');
     }
 
     private function pgBinary(string $name): string
