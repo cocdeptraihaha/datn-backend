@@ -10,22 +10,22 @@ use App\Http\Requests\Tenant\UpdateProductVariantRequest;
 use App\Http\Resources\ProductResource;
 use App\Http\Resources\ProductVariantResource;
 use App\Http\Responses\ApiResponse;
-use App\Jobs\GenerateProductEmbedding;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\Tenant;
-use App\Services\Platform\QuotaService;
-use App\Services\Tenant\ProductVariantService;
+use App\Services\Catalog\ProductService;
+use App\Services\Catalog\ProductVariantService;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class TenantAdminProductController extends Controller
 {
-    public function __construct(private readonly ProductVariantService $variants) {}
+    public function __construct(
+        private readonly ProductService $products,
+        private readonly ProductVariantService $variants,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -66,46 +66,7 @@ class TenantAdminProductController extends Controller
 
     public function store(StoreProductRequest $request): JsonResponse
     {
-        $validated = $request->validated();
-
-        $slug = $validated['slug'] ?? Str::slug($validated['name']);
-        $baseSlug = $slug;
-        $counter = 1;
-        while (Product::where('slug', $slug)->exists()) {
-            $slug = "{$baseSlug}-{$counter}";
-            $counter++;
-        }
-
-        $create = function () use ($validated, $slug) {
-            return DB::transaction(function () use ($validated, $slug) {
-                $product = Product::create([
-                    'category_id' => $validated['category_id'] ?? null,
-                    'name' => $validated['name'],
-                    'slug' => $slug,
-                    'description' => $validated['description'] ?? null,
-                    'brand' => $validated['brand'] ?? null,
-                    'base_price' => $validated['base_price'] ?? 0,
-                    'specs' => $validated['specs'] ?? null,
-                    'is_active' => $validated['is_active'] ?? true,
-                ]);
-
-                if (! empty($validated['variants'])) {
-                    foreach ($validated['variants'] as $variantData) {
-                        $this->variants->createVariantForProduct($product, $variantData);
-                    }
-                }
-
-                return $product;
-            });
-        };
-
-        $tenantId = tenant('id');
-        $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;
-        $product = $tenant
-            ? app(QuotaService::class)->enforce($tenant, 'products', 1, $create)
-            : $create();
-
-        StorefrontCache::invalidate();
+        $product = $this->products->create($request->validated());
 
         return ApiResponse::entity(
             ProductResource::make($product->load(['category', 'variants.attributeValues.attribute', 'images.media'])),
@@ -130,33 +91,7 @@ class TenantAdminProductController extends Controller
     public function update(UpdateProductRequest $request, int $id): JsonResponse
     {
         $product = Product::findOrFail($id);
-
-        $validated = $request->validated();
-
-        if (isset($validated['name']) && empty($validated['slug'])) {
-            $validated['slug'] = Str::slug($validated['name']);
-        }
-
-        $variantsInput = $validated['variants'] ?? null;
-        unset($validated['variants']);
-
-        DB::transaction(function () use ($product, $validated, $variantsInput) {
-            $product->update($validated);
-
-            if (is_array($variantsInput)) {
-                $this->variants->syncVariantsFromPayload($product, $variantsInput);
-            } elseif (isset($validated['base_price'])) {
-                // Simple products keep their auto-created default variant in
-                // sync with the base price (the UI promises this behaviour).
-                $this->variants->syncDefaultVariantPrice($product, (float) $validated['base_price']);
-            }
-        });
-
-        StorefrontCache::invalidate();
-
-        if (is_array($variantsInput)) {
-            GenerateProductEmbedding::dispatchForTenant(tenant('id'), (int) $product->id);
-        }
+        $product = $this->products->update($product, $request->validated());
 
         return ApiResponse::entity(
             ProductResource::make($product->load(['category', 'variants.attributeValues.attribute', 'images.media', 'thumbnail.media'])),

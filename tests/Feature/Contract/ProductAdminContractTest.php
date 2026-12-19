@@ -4,6 +4,7 @@ namespace Tests\Feature\Contract;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\Tenant\StorefrontCache;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\Concerns\CreatesProductFixtures;
 use Tests\TenantApiTestCase;
@@ -148,6 +149,41 @@ class ProductAdminContractTest extends TenantApiTestCase
             'sku' => 'SKU-KEEP',
             'price' => 2000,
         ])->assertOk()->assertJsonPath('data.price', '2000.00');
+    }
+
+    public function test_store_suffixes_duplicate_slugs(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $this->postJson($this->adminUrl('admin/products'), ['name' => 'Áo'])
+            ->assertCreated()
+            ->assertJsonPath('data.slug', 'ao');
+
+        $this->postJson($this->adminUrl('admin/products'), ['name' => 'Áo'])
+            ->assertCreated()
+            ->assertJsonPath('data.slug', 'ao-1');
+    }
+
+    public function test_store_rolls_back_product_and_keeps_storefront_cache_when_variant_fails(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $existing = $this->makeProduct('Sản phẩm có sẵn');
+        $existing->variants()->create([
+            'sku' => 'DUP-SKU',
+            'price' => 1000,
+            'stock_quantity' => 0,
+            'is_active' => true,
+        ]);
+        $generation = StorefrontCache::version();
+
+        $this->postJson($this->adminUrl('admin/products'), [
+            'name' => 'Sản phẩm lỗi',
+            'variants' => [['sku' => 'DUP-SKU', 'price' => 1000]],
+        ])->assertStatus(500);
+
+        $this->assertDatabaseCount('products', 1);
+        $this->assertDatabaseMissing('products', ['name' => 'Sản phẩm lỗi']);
+        $this->assertSame($generation, StorefrontCache::version());
     }
 
     public function test_duplicate_sku_inside_the_payload_is_rejected_on_store(): void

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Tenant;
+namespace App\Services\Catalog;
 
 use App\Models\AttributeValue;
 use App\Models\Product;
