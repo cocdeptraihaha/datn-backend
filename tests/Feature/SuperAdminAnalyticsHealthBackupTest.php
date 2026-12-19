@@ -16,10 +16,12 @@ use App\Services\Platform\BackupService;
 use App\Services\Platform\SystemProbe;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -42,8 +44,21 @@ class SuperAdminAnalyticsHealthBackupTest extends TestCase
         return Event::fakeFor(fn () => TenantFactory::new()->create(array_merge(['id' => $id, 'status' => $status], $extra)));
     }
 
-    public function test_analytics_kpis_export_formula_safety_and_commerce_partial_source(): void
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function vietnamCalendarBoundaryProvider(): array
     {
+        return [
+            'UTC 16:59 is 23:59 in Vietnam on 2026-12-18' => ['2026-12-18 16:59:00'],
+            'UTC 17:01 is 00:01 in Vietnam on 2026-12-19' => ['2026-12-18 17:01:00'],
+        ];
+    }
+
+    #[DataProvider('vietnamCalendarBoundaryProvider')]
+    public function test_analytics_kpis_export_formula_safety_and_commerce_partial_source(string $utcTime): void
+    {
+        $this->travelTo(Carbon::parse($utcTime, 'UTC'));
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         $monthly = Plan::create(['name' => 'Monthly', 'slug' => 'monthly', 'price' => 240000, 'interval' => 'month']);
         $yearly = Plan::create(['name' => 'Yearly', 'slug' => 'yearly', 'price' => 120000, 'interval' => 'year']);
@@ -72,7 +87,9 @@ class SuperAdminAnalyticsHealthBackupTest extends TestCase
         SupportTicket::create(['tenant_id' => $b->id, 'subject' => 'Đã xong', 'status' => 'closed', 'created_at' => now()->subHour(), 'resolved_at' => now()]);
 
         Sanctum::actingAs($superadmin);
-        $response = $this->getJson('http://platform.localhost/api/superadmin/analytics?from='.now()->subDays(10)->toDateString().'&to='.now()->toDateString())
+        $from = now('Asia/Ho_Chi_Minh')->subDays(10)->toDateString();
+        $to = now('Asia/Ho_Chi_Minh')->toDateString();
+        $response = $this->getJson("http://platform.localhost/api/superadmin/analytics?from={$from}&to={$to}")
             ->assertOk();
 
         $response->assertJsonPath('data.kpis.tenants.total', 4);
