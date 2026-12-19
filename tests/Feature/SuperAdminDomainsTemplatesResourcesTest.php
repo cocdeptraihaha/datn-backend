@@ -107,6 +107,11 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ->assertJsonPath('data.ssl_error', 'cert expired');
         $this->assertDatabaseHas('domains', ['domain' => 'shop.example.com', 'tenant_id' => $a->id]);
 
+        foreach (['api.localhost', 'ipn-sandbox.localhost', 'platform.localhost'] as $reserved) {
+            $this->postJson("http://platform.localhost/api/superadmin/tenants/{$a->id}/domains", ['domain' => $reserved])
+                ->assertStatus(422)->assertJsonValidationErrors('domain');
+        }
+
         FeatureFlag::query()->where('key', 'custom_domains')->update(['default_enabled' => false]);
         $this->postJson("http://platform.localhost/api/superadmin/tenants/{$a->id}/domains", ['domain' => 'shop2.example.com'])
             ->assertForbidden();

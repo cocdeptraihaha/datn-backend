@@ -27,6 +27,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
     {
         parent::setUp();
         config([
+            'app.frontend_url' => 'http://localhost:3000',
             'tenancy.root_domain' => 'localhost',
             'tenancy.platform_domain' => 'platform.localhost',
         ]);
@@ -50,7 +51,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
 
         $response->assertJsonPath('data.id', 'poolmanual1');
         $response->assertJsonPath('data.status', 'active');
-        $response->assertJsonPath('meta.store_url', 'http://shop-a.localhost');
+        $response->assertJsonPath('meta.store_url', 'http://shop-a.localhost:3000');
 
         $this->assertDatabaseHas('user_tenants', ['user_id' => $owner->id, 'tenant_id' => 'poolmanual1', 'role' => 'owner']);
         $this->assertDatabaseHas('subscriptions', ['tenant_id' => 'poolmanual1', 'plan_id' => $plan->id, 'status' => 'active', 'user_id' => $owner->id]);
@@ -77,6 +78,36 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             'slug' => 'shop-https',
             'owner_user_id' => $owner->id,
         ])->assertCreated()->assertJsonPath('meta.store_url', 'https://shop-https.localhost');
+    }
+
+    public function test_manual_creation_store_url_uses_public_domain_when_frontend_url_is_default(): void
+    {
+        config([
+            'app.frontend_url' => 'http://localhost:3000',
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.platform_domain' => 'platform.tenantify.id.vn',
+            'tenancy.api_domain' => 'api.tenantify.id.vn',
+            'tenancy.central_domains' => [
+                'tenantify.id.vn',
+                'platform.tenantify.id.vn',
+                'api.tenantify.id.vn',
+                '127.0.0.1',
+            ],
+        ]);
+
+        $superadmin = User::factory()->create(['is_super_admin' => true]);
+        $owner = User::factory()->create();
+        Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'poolpublic02', 'status' => 'pool', 'store_name' => 'Pool']));
+        Sanctum::actingAs($superadmin);
+
+        $this->withHeader('X-Forwarded-Host', 'attacker.example')
+            ->postJson('http://platform.tenantify.id.vn/api/superadmin/tenants', [
+                'store_name' => 'Shop Public',
+                'slug' => 'shop-public',
+                'owner_user_id' => $owner->id,
+            ])->assertCreated()
+            ->assertJsonPath('data.id', 'poolpublic02')
+            ->assertJsonPath('meta.store_url', 'https://shop-public.tenantify.id.vn');
     }
 
     public function test_duplicate_slug_does_not_leave_a_partial_tenant(): void
@@ -108,7 +139,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $pool = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'reservedpool02', 'status' => 'pool']));
         Sanctum::actingAs($superadmin);
 
-        foreach (['platform', 'api', 'www'] as $slug) {
+        foreach (['platform', 'api', 'ipn-sandbox', 'www'] as $slug) {
             $this->postJson('http://platform.localhost/api/superadmin/tenants', [
                 'store_name' => 'Reserved',
                 'slug' => $slug,

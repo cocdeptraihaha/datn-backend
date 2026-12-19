@@ -75,7 +75,7 @@ class RebaseTenantDomains extends Command
 
             $target = $label.'.'.$to;
 
-            if (in_array($label, ['www', 'api', 'platform'], true) || TenantDomains::isReserved($target)) {
+            if (in_array($label, TenantDomains::RESERVED_LABELS, true) || TenantDomains::isReserved($target)) {
                 $conflicts[] = "conflict {$target}: reserved central hostname from {$domain}";
 
                 continue;

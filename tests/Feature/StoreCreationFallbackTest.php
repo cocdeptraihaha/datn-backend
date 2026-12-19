@@ -91,14 +91,17 @@ class StoreCreationFallbackTest extends TestCase
             'ends_at' => now()->addMonth(),
         ]);
 
+        config(['app.frontend_url' => 'http://localhost:3000']);
+
         $this->postJson('/api/auth/stores', [
             'store_id' => 'fallback-shop',
             'domain' => 'fallback-shop',
             'store_name' => 'Cửa hàng fallback',
         ])
             ->assertCreated()
+            ->assertJsonPath('data.id', 'fallback-shop')
             ->assertJsonPath('data.status', 'active')
-            ->assertJsonPath('meta.store_url', 'http://fallback-shop.localhost');
+            ->assertJsonPath('meta.store_url', 'http://fallback-shop.localhost:3000');
 
         $tenant = Tenant::query()->findOrFail('fallback-shop');
         $this->assertSame('active', $tenant->status);

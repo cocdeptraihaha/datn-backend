@@ -17,6 +17,7 @@ use App\Services\Platform\FeatureFlagService;
 use App\Services\Platform\QuotaService;
 use App\Services\Platform\TenantLifecycleService;
 use App\Services\Subscription\SubscriptionManager;
+use App\Support\TenantStoreUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -128,12 +129,11 @@ class SuperAdminTenantController extends Controller
         }
 
         $tenant = $this->lifecycle->create($validated, $request->user());
-        $scheme = parse_url((string) config('app.frontend_url', 'http://localhost:3000'), PHP_URL_SCHEME) ?: 'http';
 
         return ApiResponse::entity(
             TenantResource::make($tenant),
             'Tenant created successfully.',
-            ['store_url' => $scheme.'://'.($tenant->preferredDomain() ?? '')],
+            ['store_url' => TenantStoreUrl::forTenant($tenant)],
             201,
         );
     }

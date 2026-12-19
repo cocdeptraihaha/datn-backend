@@ -6,6 +6,8 @@ use Illuminate\Support\Collection;
 
 final class TenantDomains
 {
+    public const RESERVED_LABELS = ['www', 'api', 'platform', 'ipn-sandbox'];
+
     public static function normalize(?string $domain): string
     {
         return rtrim(strtolower(trim((string) $domain)), '.');
@@ -31,9 +33,9 @@ final class TenantDomains
         ];
 
         if ($root !== '') {
-            $candidates[] = 'www.'.$root;
-            $candidates[] = 'api.'.$root;
-            $candidates[] = 'platform.'.$root;
+            foreach (self::RESERVED_LABELS as $label) {
+                $candidates[] = $label.'.'.$root;
+            }
         }
 
         $reserved = [];

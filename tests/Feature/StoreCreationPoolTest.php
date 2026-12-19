@@ -14,6 +14,8 @@ class StoreCreationPoolTest extends TenantApiTestCase
 {
     public function test_store_is_claimed_from_the_pool(): void
     {
+        config(['app.frontend_url' => 'http://localhost:3000']);
+
         $user = User::factory()->create();
         Sanctum::actingAs($user);
         $this->giveActiveSubscription($user);
@@ -27,7 +29,7 @@ class StoreCreationPoolTest extends TenantApiTestCase
             ->assertCreated()
             ->assertJsonPath('data.id', $tenant->id)
             ->assertJsonPath('data.status', 'active')
-            ->assertJsonPath('meta.store_url', 'http://my-shop.localhost');
+            ->assertJsonPath('meta.store_url', 'http://my-shop.localhost:3000');
 
         $tenant->refresh();
 
@@ -43,6 +45,42 @@ class StoreCreationPoolTest extends TenantApiTestCase
             'role' => 'owner',
         ]);
         $this->assertSame(1, Tenant::query()->count());
+    }
+
+    public function test_store_url_uses_allocated_public_domain_when_frontend_url_is_default_localhost(): void
+    {
+        config([
+            'app.frontend_url' => 'http://localhost:3000',
+            'tenancy.root_domain' => 'tenantify.id.vn',
+            'tenancy.platform_domain' => 'platform.tenantify.id.vn',
+            'tenancy.api_domain' => 'api.tenantify.id.vn',
+            'tenancy.central_domains' => [
+                'tenantify.id.vn',
+                'platform.tenantify.id.vn',
+                'api.tenantify.id.vn',
+                '127.0.0.1',
+            ],
+        ]);
+
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $this->giveActiveSubscription($user);
+        $tenant = $this->poolTenant('publicpool001');
+
+        $this->withHeader('X-Forwarded-Host', 'attacker.example')
+            ->postJson('https://api.tenantify.id.vn/api/auth/stores', [
+                'store_id' => 'public-shop',
+                'domain' => 'public-shop',
+                'store_name' => 'Cửa hàng công khai',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.id', $tenant->id)
+            ->assertJsonPath('meta.store_url', 'https://public-shop.tenantify.id.vn');
+
+        $this->assertDatabaseHas('domains', [
+            'domain' => 'public-shop.tenantify.id.vn',
+            'tenant_id' => $tenant->id,
+        ]);
     }
 
     public function test_domain_conflict_keeps_the_pool_tenant_available(): void
@@ -104,11 +142,30 @@ class StoreCreationPoolTest extends TenantApiTestCase
         $this->giveActiveSubscription($user);
         $pool = $this->poolTenant('reservedpool001');
 
-        foreach (['platform', 'api', 'www'] as $slug) {
+        foreach (['platform', 'api', 'ipn-sandbox', 'www'] as $slug) {
             $this->postJson('https://api.tenantify.id.vn/api/auth/stores', [
                 'store_id' => $slug.'-shop',
                 'domain' => $slug,
                 'store_name' => 'Reserved',
+            ])->assertUnprocessable()->assertJsonValidationErrors('domain');
+        }
+
+        $invalidDomains = [
+            'ab',
+            str_repeat('a', 64),
+            'My-Shop',
+            'my_shop',
+            '-myshop',
+            'myshop-',
+            'my.shop',
+            'my shop',
+        ];
+
+        foreach ($invalidDomains as $index => $domain) {
+            $this->postJson('https://api.tenantify.id.vn/api/auth/stores', [
+                'store_id' => 'invalid-shop-'.$index,
+                'domain' => $domain,
+                'store_name' => 'Invalid',
             ])->assertUnprocessable()->assertJsonValidationErrors('domain');
         }
 

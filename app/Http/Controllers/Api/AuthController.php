@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Platform\AccountSecurityService;
 use App\Services\Subscription\SubscriptionService;
 use App\Services\Tenant\TenantPoolService;
+use App\Support\TenantStoreUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -155,12 +156,12 @@ class AuthController extends Controller
             ], 402);
         }
 
-        $fullDomain = $poolService->fullDomain($slug);
+        $tenant = $store->load('domains');
 
         return ApiResponse::entity(
-            TenantResource::make($store->load('domains')),
+            TenantResource::make($tenant),
             'Store created successfully.',
-            ['store_url' => 'http://'.$fullDomain],
+            ['store_url' => TenantStoreUrl::forTenant($tenant)],
             201,
         );
     }

@@ -137,6 +137,7 @@ class RebaseTenantDomainsCommandTest extends TestCase
 
         $this->tenant('clean-shop', 'clean-shop.localhost');
         $this->tenant('platform-shop', 'platform.localhost');
+        $this->tenant('ipn-shop', 'ipn-sandbox.localhost');
 
         foreach ([['--dry-run' => true], []] as $options) {
             $this->artisan('tenancy:rebase-domains', $options + [
@@ -149,7 +150,10 @@ class RebaseTenantDomainsCommandTest extends TestCase
             $this->assertDatabaseMissing('tenant_domains', ['domain' => 'clean-shop.tenantify.id.vn']);
             $this->assertDatabaseMissing('domains', ['domain' => 'platform.tenantify.id.vn']);
             $this->assertDatabaseMissing('tenant_domains', ['domain' => 'platform.tenantify.id.vn']);
+            $this->assertDatabaseMissing('domains', ['domain' => 'ipn-sandbox.tenantify.id.vn']);
+            $this->assertDatabaseMissing('tenant_domains', ['domain' => 'ipn-sandbox.tenantify.id.vn']);
             $this->assertDatabaseHas('domains', ['domain' => 'platform.localhost']);
+            $this->assertDatabaseHas('domains', ['domain' => 'ipn-sandbox.localhost']);
         }
     }
 

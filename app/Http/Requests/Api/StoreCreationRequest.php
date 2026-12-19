@@ -15,7 +15,7 @@ class StoreCreationRequest extends FormRequest
     {
         return [
             'store_id' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
-            'domain' => ['required', 'string', 'alpha_dash', 'min:3', 'max:100'],
+            'domain' => ['required', 'string', 'min:3', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/'],
             'store_name' => ['nullable', 'string', 'max:180'],
         ];
     }

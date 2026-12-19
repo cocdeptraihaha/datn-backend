@@ -71,7 +71,8 @@ có hiệu lực ngay với token/session hiện hữu. Tài khoản bị khóa 
 - `GET /tenants/export` → CSV (xem C3)
 - `POST /tenants` `{store_name, slug, owner_user_id|owner_email, plan_id?, status?: active}`
   → tạo shop qua luồng pool/fallback chung, gán 1 owner, gán subscription nếu có
-  `plan_id`, dùng mẫu mặc định.
+  `plan_id`, dùng mẫu mặc định. Trả `201` kèm `meta.store_url` dùng cùng helper với
+  `POST /api/auth/stores` (scheme/cổng từ `FRONTEND_URL` + domain thực tế của tenant).
 - `GET /tenants/{id}` (shape cũ + `meta.tenants?` không đổi; bổ sung trong `data`:
   domains, subscriptions, status_history, owner, usage, flags khi có)
 - `PUT /tenants/{id}/status` `{status: active|suspended, reason?, suspension_until?}` (giữ message cũ).
@@ -138,7 +139,15 @@ Merchant subscription / multi-shop:
 - `POST /api/auth/stores`: yêu cầu gói chưa gắn còn hiệu lực (`can_provision_new_store`);
   khi tạo shop, gói đó được gắn tường minh vào đúng shop mới. Shop B không bao giờ
   dùng/mượn/gia hạn gói của shop A; nếu không có gói chưa gắn trả 402
-  `code: subscription_required` và không tạo shop.
+  `code: subscription_required` và không tạo shop. Trả `201` với envelope
+  `{message: "Store created successfully.", data: TenantResource, meta: {store_url: url}}`;
+  `data.id` là tenant id thực (kể cả tenant lấy từ pool) và `meta.store_url` ghép
+  scheme/cổng từ `FRONTEND_URL` với domain thực tế của tenant, không lấy Host request:
+  local `http://<slug>.localhost:3000`, public `https://<slug>.tenantify.id.vn`
+  (kể cả khi `FRONTEND_URL` mặc định localhost nhưng root domain public).
+  `domain` là nhãn DNS chữ thường ASCII `[a-z0-9]` kèm gạch ngang ở giữa, dài 3–63,
+  không `_` hay gạch ở đầu/cuối; `store_id` giữ rule cũ (`alpha_dash`, 3–100). Domain
+  không hợp lệ trả 422 trước khi cấp tenant/claim pool.
 - Hết dùng thử có shop: chuyển `active` + tạo hoá đơn **pending** sandbox (chưa thu tiền).
   Gói trả phí hết kỳ: chuyển `expired`, **không tự gia hạn**, không tự tạo/đánh dấu hoá
   đơn đã trả. `php artisan subscriptions:process` xử lý theo thời gian.
