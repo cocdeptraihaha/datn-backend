@@ -409,6 +409,19 @@ class SuperAdminPostgresIsolationTest extends TestCase
             throw new RuntimeException('initdb failed (exit '.$result['code'].'): '.$this->processOutput($result));
         }
 
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $configFile = $this->dataDir.DIRECTORY_SEPARATOR.'postgresql.conf';
+            $setting = PHP_EOL."unix_socket_directories = ''".PHP_EOL;
+            $written = file_put_contents($configFile, $setting, FILE_APPEND | LOCK_EX);
+            if ($written !== strlen($setting)) {
+                throw new RuntimeException('Could not append unix_socket_directories to '.$configFile.'.');
+            }
+            $contents = file_get_contents($configFile);
+            if ($contents === false || ! str_contains($contents, $setting)) {
+                throw new RuntimeException('unix_socket_directories was not written to '.$configFile.'.');
+            }
+        }
+
         $result = $this->runProcess([
             $this->pgBinary('pg_ctl'), '-D', $this->dataDir, '-l', $this->logFile,
             '-o', '-p '.$this->port.' -h 127.0.0.1', '-w', '-t', '60', 'start',
