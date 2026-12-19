@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
-use App\Services\Tenant\SitePageService;
+use App\Services\SitePage\SitePageService;
 use Illuminate\Http\JsonResponse;
 
 class SitePageController extends Controller

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Tenant;
+namespace App\Services\SitePage;
 
 use Illuminate\Validation\ValidationException;
 

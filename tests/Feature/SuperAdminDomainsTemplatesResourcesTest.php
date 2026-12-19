@@ -19,7 +19,7 @@ use App\Services\Platform\Contracts\SslProbe;
 use App\Services\Platform\FeatureFlagService;
 use App\Services\Platform\QuotaService;
 use App\Services\Platform\TemplateService;
-use App\Services\Tenant\SitePageService;
+use App\Services\SitePage\SitePageService;
 use Database\Factories\TenantFactory;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;

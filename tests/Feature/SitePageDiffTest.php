@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\SitePage;
-use App\Services\Tenant\SitePageDiff;
+use App\Services\SitePage\SitePageDiff;
 use Tests\TenantApiTestCase;
 
 class SitePageDiffTest extends TenantApiTestCase

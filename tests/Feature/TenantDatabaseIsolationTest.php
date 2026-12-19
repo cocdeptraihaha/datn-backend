@@ -10,7 +10,7 @@ use App\Models\SitePage;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
-use App\Services\Tenant\SitePageService;
+use App\Services\SitePage\SitePageService;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;

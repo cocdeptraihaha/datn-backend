@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Media;
 use App\Models\SitePage;
-use App\Services\Tenant\SitePageService;
+use App\Services\SitePage\SitePageService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TenantApiTestCase;

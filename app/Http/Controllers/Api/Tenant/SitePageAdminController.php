@@ -11,8 +11,8 @@ use App\Http\Requests\Tenant\SaveSitePageDraftRequest;
 use App\Http\Responses\ApiResponse;
 use App\Models\SitePage;
 use App\Models\SitePageVersion;
-use App\Services\Tenant\SitePageDiff;
-use App\Services\Tenant\SitePageService;
+use App\Services\SitePage\SitePageDiff;
+use App\Services\SitePage\SitePageService;
 use Illuminate\Http\JsonResponse;
 
 class SitePageAdminController extends Controller

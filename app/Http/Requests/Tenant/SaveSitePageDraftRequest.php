@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Tenant;
 
-use App\Services\Tenant\SitePageService;
+use App\Services\SitePage\SitePageService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
