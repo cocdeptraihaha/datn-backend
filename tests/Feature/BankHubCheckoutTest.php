@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\BankHubIpnController;
 use App\Http\Controllers\Api\SuperAdmin\UnmatchedPaymentController;
 use App\Models\BankHubConnection;
 use App\Models\BankHubPayment;
@@ -621,6 +622,201 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->assertDatabaseHas('payment_notifications', ['transaction_id' => 'late-expired-tx', 'issue' => 'late']);
     }
 
+    public function test_sepay_201_response_with_transaction_id_persists_reference_without_marking_paid(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $token = str_repeat('1', 64);
+        $payment = $this->existingPayment($connection, $token, 'ORD-SEPAY-201');
+        $transactionId = Str::uuid()->toString();
+
+        Http::preventStrayRequests();
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'sandbox-token'], 201),
+            self::BASE_URL.'/transaction/create' => Http::response([
+                'code' => 201,
+                'message' => 'success',
+                'data' => [
+                    'transaction_id' => $transactionId,
+                    'reference_number' => 'REF-201-IGNORED',
+                ],
+            ], 201),
+        ]);
+
+        $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
+        $headers = ['X-Payment-Token' => $token];
+        $body = ['order_number' => $payment->order->order_number];
+
+        $this->postJson($url, $body, $headers)
+            ->assertStatus(202)
+            ->assertJsonPath('data.accepted', true)
+            ->assertJsonPath('data.duplicate', false)
+            ->assertJsonPath('data.simulation_state', 'accepted')
+            ->assertJsonPath('data.simulation_reference', $transactionId);
+
+        $payment->refresh();
+        $this->assertSame($transactionId, $payment->simulation_reference);
+        $this->assertSame('accepted', $payment->simulation_state);
+        $this->assertNull($payment->transaction_id);
+        $this->assertNull($payment->paid_at);
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'pending']);
+
+        $this->postJson($url, $body, $headers)
+            ->assertStatus(202)
+            ->assertJsonPath('data.duplicate', true)
+            ->assertJsonPath('data.simulation_reference', $transactionId);
+    }
+
+    public function test_sepay_201_without_code_requires_transaction_evidence_and_rejects_contradictory_errors(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $accepted = $this->existingPayment($connection, str_repeat('2', 64), 'ORD-NO-CODE');
+        $contradiction = $this->existingPayment($connection, str_repeat('3', 64), 'ORD-CONTRADICTION');
+        $http200 = $this->existingPayment($connection, str_repeat('4', 64), 'ORD-HTTP-200');
+        $malformed = $this->existingPayment($connection, str_repeat('5', 64), 'ORD-MALFORMED');
+        $acceptedTx = Str::uuid()->toString();
+        $contradictionTx = Str::uuid()->toString();
+        $contradictionCalls = 0;
+
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use (&$contradictionCalls, $accepted, $contradiction, $http200, $acceptedTx, $contradictionTx) {
+            if ($request->url() === self::BASE_URL.'/token') {
+                return Http::response(['access_token' => 'sandbox-token'], 201);
+            }
+
+            return match ($request['transaction_content']) {
+                $accepted->transfer_code => Http::response(['data' => ['transaction_id' => $acceptedTx]], 201),
+                $contradiction->transfer_code => ++$contradictionCalls === 1
+                    ? Http::response(['code' => 400, 'message' => 'invalid'], 201)
+                    : Http::response(['code' => 201, 'data' => ['transaction_id' => $contradictionTx]], 201),
+                $http200->transfer_code => Http::response(['data' => ['transaction_id' => Str::uuid()->toString()]], 200),
+                default => Http::response(['code' => 201, 'data' => ['transaction_id' => ['invalid']]], 201),
+            };
+        });
+
+        $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
+
+        $this->postJson($url, ['order_number' => $accepted->order->order_number], ['X-Payment-Token' => str_repeat('2', 64)])
+            ->assertStatus(202)
+            ->assertJsonPath('data.simulation_reference', $acceptedTx);
+        $this->assertNull($accepted->fresh()->transaction_id);
+        $this->assertDatabaseHas('orders', ['id' => $accepted->order_id, 'financial_status' => 'pending']);
+
+        $contradictionHeaders = ['X-Payment-Token' => str_repeat('3', 64)];
+        $contradictionBody = ['order_number' => $contradiction->order->order_number];
+        $this->postJson($url, $contradictionBody, $contradictionHeaders)->assertStatus(502);
+        $contradiction->refresh();
+        $this->assertSame('rejected', $contradiction->simulation_state);
+        $this->assertNull($contradiction->simulation_requested_at);
+        $this->assertNull($contradiction->simulation_reference);
+        $this->assertNull($contradiction->transaction_id);
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), $contradictionHeaders)
+            ->assertOk()
+            ->assertJsonPath('data.can_simulate', true);
+        $this->postJson($url, $contradictionBody, $contradictionHeaders)
+            ->assertStatus(202)
+            ->assertJsonPath('data.simulation_reference', $contradictionTx);
+
+        $this->postJson($url, ['order_number' => $http200->order->order_number], ['X-Payment-Token' => str_repeat('4', 64)])
+            ->assertStatus(502);
+        $this->assertSame('uncertain', $http200->fresh()->simulation_state);
+        $this->assertNull($http200->fresh()->transaction_id);
+
+        $this->postJson($url, ['order_number' => $malformed->order->order_number], ['X-Payment-Token' => str_repeat('5', 64)])
+            ->assertStatus(502);
+        $this->assertSame('uncertain', $malformed->fresh()->simulation_state);
+        $this->assertNull($malformed->fresh()->transaction_id);
+    }
+
+    public function test_ipn_confirmation_during_provider_call_is_not_reported_as_failure(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $token = str_repeat('6', 64);
+        $payment = $this->existingPayment($connection, $token, 'ORD-IPN-RACE');
+        $ipn = [
+            'transfer_type' => 'credit',
+            'bank_account_xid' => $connection->account_xid,
+            'account_number' => $connection->account_number,
+            'transaction_id' => 'ipn-race-tx',
+            'amount' => 240000,
+            'content' => 'Thanh toan '.$payment->transfer_code,
+        ];
+
+        Http::preventStrayRequests();
+        Http::fake(function (Request $request) use ($ipn) {
+            if ($request->url() === self::BASE_URL.'/token') {
+                return Http::response(['access_token' => 'sandbox-token'], 201);
+            }
+
+            $this->processIpn($ipn);
+
+            return Http::response(['message' => 'server error'], 500);
+        });
+
+        $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
+        $headers = ['X-Payment-Token' => $token];
+        $body = ['order_number' => $payment->order->order_number];
+
+        $this->postJson($url, $body, $headers)
+            ->assertStatus(202)
+            ->assertJsonPath('data.accepted', true)
+            ->assertJsonPath('data.duplicate', false)
+            ->assertJsonPath('data.simulation_reference', null);
+
+        $payment->refresh();
+        $this->assertSame('ipn-race-tx', $payment->transaction_id);
+        $this->assertSame('accepted', $payment->simulation_state);
+        $this->assertNull($payment->simulation_reference);
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'paid']);
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), $headers)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paid')
+            ->assertJsonPath('data.can_simulate', false);
+        $this->postJson($url, $body, $headers)->assertNotFound();
+    }
+
+    public function test_sepay_contradictory_4xx_with_transaction_id_is_uncertain_and_not_retried(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $token = str_repeat('7', 64);
+        $payment = $this->existingPayment($connection, $token, 'ORD-CONTRADICTION-TX');
+
+        Http::preventStrayRequests();
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'sandbox-token'], 201),
+            self::BASE_URL.'/transaction/create' => Http::response([
+                'code' => 422,
+                'data' => ['transaction_id' => Str::uuid()->toString()],
+            ], 201),
+        ]);
+
+        $url = $this->tenantUrl($domain, self::CHECKOUT_PATH.'/simulate');
+        $headers = ['X-Payment-Token' => $token];
+        $body = ['order_number' => $payment->order->order_number];
+
+        $this->postJson($url, $body, $headers)->assertStatus(502);
+        $payment->refresh();
+        $this->assertSame('uncertain', $payment->simulation_state);
+        $this->assertNull($payment->simulation_reference);
+        $this->assertNull($payment->transaction_id);
+        $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'pending']);
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH.'/status'), $headers)
+            ->assertOk()
+            ->assertJsonPath('data.simulation_state', 'uncertain')
+            ->assertJsonPath('data.can_simulate', false);
+
+        $this->travel(31)->seconds();
+        $this->postJson($url, $body, $headers)
+            ->assertStatus(202)
+            ->assertJsonPath('data.duplicate', true)
+            ->assertJsonPath('data.simulation_state', 'uncertain');
+        $this->assertCount(1, collect(Http::recorded())
+            ->filter(fn (array $pair): bool => $pair[0]->url() === self::BASE_URL.'/transaction/create'));
+    }
+
     private function bankConnection(string $tenantId): BankHubConnection
     {
         return BankHubConnection::create([
@@ -664,6 +860,17 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->postJson($this->adminUrl('webhooks/sepay-bank-hub'), $transaction, [
             'Authorization' => 'Apikey sandbox-ipn-key',
         ])->assertOk()->assertExactJson(['success' => true]);
+    }
+
+    private function processIpn(array $transaction): void
+    {
+        $request = HttpRequest::create('/api/webhooks/sepay-bank-hub', 'POST', $transaction);
+        $request->headers->set('Authorization', 'Apikey sandbox-ipn-key');
+        $request->headers->set('Accept', 'application/json');
+
+        $response = app(BankHubIpnController::class)($request);
+
+        $this->assertSame(200, $response->getStatusCode());
     }
 
     private function checkoutPayload(): array

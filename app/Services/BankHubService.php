@@ -195,17 +195,75 @@ class BankHubService
         }
 
         $body = $response->json();
-        if (! is_array($body) || ! array_key_exists('code', $body) || (int) $body['code'] !== 200) {
+        if (! is_array($body)) {
             return ['outcome' => 'uncertain', 'reference' => null];
         }
 
-        $reference = $body['data']['id'] ?? $body['data']['xid'] ?? $body['transaction_id']
-            ?? $body['id'] ?? $body['xid'] ?? null;
+        if (array_key_exists('code', $body)) {
+            $code = $body['code'];
+            if (! is_int($code) && ! (is_string($code) && preg_match('/\A[0-9]{3}\z/', $code) === 1)) {
+                return ['outcome' => 'uncertain', 'reference' => null];
+            }
+
+            $code = (int) $code;
+
+            if ($code >= 400 && $code <= 499) {
+                if ($response->status() === 201 && $this->simulationReference($body) !== null) {
+                    return ['outcome' => 'uncertain', 'reference' => null];
+                }
+
+                return ['outcome' => 'rejected', 'reference' => null];
+            }
+
+            if ($code === 200) {
+                return [
+                    'outcome' => 'accepted',
+                    'reference' => $this->simulationReference($body),
+                ];
+            }
+
+            if ($code !== 201) {
+                return ['outcome' => 'uncertain', 'reference' => null];
+            }
+        } elseif ($response->status() !== 201) {
+            return ['outcome' => 'uncertain', 'reference' => null];
+        }
+
+        $reference = $this->simulationReference($body);
+        if ($reference === null) {
+            return ['outcome' => 'uncertain', 'reference' => null];
+        }
 
         return [
             'outcome' => 'accepted',
-            'reference' => is_string($reference) || is_numeric($reference) ? (string) $reference : null,
+            'reference' => $reference,
         ];
+    }
+
+    private function simulationReference(array $body): ?string
+    {
+        $candidates = [];
+        if (is_array($body['data'] ?? null)) {
+            $candidates[] = $body['data']['transaction_id'] ?? null;
+            $candidates[] = $body['data']['id'] ?? null;
+            $candidates[] = $body['data']['xid'] ?? null;
+        }
+
+        $candidates[] = $body['transaction_id'] ?? null;
+        $candidates[] = $body['id'] ?? null;
+        $candidates[] = $body['xid'] ?? null;
+
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate) && preg_match('/\A\S{1,100}\z/', $candidate) === 1) {
+                return $candidate;
+            }
+
+            if (is_int($candidate) && $candidate >= 0 && strlen((string) $candidate) <= 100) {
+                return (string) $candidate;
+            }
+        }
+
+        return null;
     }
 
     private function request(string $method, string $path, array $parameters): array

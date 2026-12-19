@@ -111,48 +111,72 @@ class BankHubCheckoutController extends Controller
             ], 202)->header('Cache-Control', 'no-store');
         }
 
+        $exception = null;
+        $result = null;
+
         try {
             $result = $bankHub->simulate($claimed);
-        } catch (Throwable $exception) {
-            BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
-                'simulation_requested_at' => null,
-                'simulation_state' => 'rejected',
-                'simulation_reference' => null,
-            ]);
-
-            throw $exception;
+        } catch (Throwable $caught) {
+            $exception = $caught;
         }
 
-        if (($result['outcome'] ?? 'uncertain') === 'rejected') {
-            BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
-                'simulation_requested_at' => null,
-                'simulation_state' => 'rejected',
-                'simulation_reference' => null,
-            ]);
+        $outcome = $exception !== null ? 'rejected' : ($result['outcome'] ?? 'uncertain');
+        $reference = $exception !== null ? null : ($result['reference'] ?? null);
 
-            abort(502, 'SePay Bank Hub sandbox không xử lý được yêu cầu.');
-        }
+        $resolution = DB::transaction(function () use ($claimed, $outcome, $reference) {
+            $locked = BankHubPayment::query()->where('order_id', $claimed->order_id)
+                ->lockForUpdate()->first();
 
-        if (($result['outcome'] ?? 'uncertain') !== 'accepted') {
-            BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
+            if ($locked === null) {
+                return ['accepted' => false, 'state' => 'rejected', 'reference' => null];
+            }
+
+            if ($locked->transaction_id !== null || $outcome === 'accepted') {
+                $locked->update([
+                    'simulation_state' => 'accepted',
+                    'simulation_reference' => $reference,
+                ]);
+
+                return [
+                    'accepted' => true,
+                    'state' => $locked->simulationState(),
+                    'reference' => $locked->simulation_reference,
+                ];
+            }
+            if ($outcome === 'rejected') {
+                $locked->update([
+                    'simulation_requested_at' => null,
+                    'simulation_state' => 'rejected',
+                    'simulation_reference' => null,
+                ]);
+
+                return ['accepted' => false, 'state' => 'rejected', 'reference' => null];
+            }
+
+            $locked->update([
                 'simulation_state' => 'uncertain',
                 'simulation_reference' => null,
             ]);
 
-            abort(502, 'Chưa xác định được kết quả mô phỏng SePay. Vui lòng chờ IPN hoặc tra cứu trước khi thử lại.');
-        }
+            return ['accepted' => false, 'state' => 'uncertain', 'reference' => null];
+        });
 
-        BankHubPayment::query()->where('order_id', $claimed->order_id)->update([
-            'simulation_state' => 'accepted',
-            'simulation_reference' => $result['reference'] ?? null,
-        ]);
+        if (! $resolution['accepted']) {
+            if ($exception !== null) {
+                throw $exception;
+            }
+
+            abort(502, $resolution['state'] === 'rejected'
+                ? 'SePay Bank Hub sandbox không xử lý được yêu cầu.'
+                : 'Chưa xác định được kết quả mô phỏng SePay. Vui lòng chờ IPN hoặc tra cứu trước khi thử lại.');
+        }
 
         return ApiResponse::item([
             'order_number' => $order->order_number,
             'accepted' => true,
             'duplicate' => false,
-            'simulation_state' => 'accepted',
-            'simulation_reference' => $result['reference'] ?? null,
+            'simulation_state' => $resolution['state'],
+            'simulation_reference' => $resolution['reference'],
         ], 202)->header('Cache-Control', 'no-store');
     }
 
