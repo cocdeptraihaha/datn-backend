@@ -4,10 +4,26 @@ Backend Laravel cung cấp REST API cho nền tảng SaaS thương mại điện
 
 ![Kiến trúc MVC](docs/architecture.svg)
 
+## Bắt đầu đọc code
+
+Điểm vào ngắn gọn cho người mới (đường dẫn sau R1–R5):
+
+- [docs/READING_FLOWS.md](docs/READING_FLOWS.md) — sơ đồ kiến trúc, bản đồ 36 controller / 4 request / service và hướng dẫn chi tiết 7 luồng: tạo shop, phân quyền, sản phẩm, checkout, thanh toán, tồn kho, site builder.
+- [docs/GUIDE_DOC_CODE.md](docs/GUIDE_DOC_CODE.md) — lộ trình đọc request, tenancy, middleware, phân quyền và câu hỏi phản biện.
+- [docs/database_schema.md](docs/database_schema.md) — schema `public` vs `tenant{id}` từ migration; [docs/MODEL_SCHEMA_MAP.md](docs/MODEL_SCHEMA_MAP.md) — bản đồ Model → bảng → connection/ngữ cảnh tenant (bổ sung ở R6).
+- [docs/refactor-conventions.md](docs/refactor-conventions.md) — envelope `{data, meta}` và các payload phẳng.
+- [docs/BACKEND_REFACTOR_MAP.md](docs/BACKEND_REFACTOR_MAP.md) — bảng đối chiếu **lịch sử** tại `42c45cd`, dùng để tra tên cũ → mới, không dùng làm đường dẫn hiện tại.
+
+Ba câu hỏi R7 và câu trả lời đầy đủ (kèm test) ở [docs/READING_FLOWS.md §4](docs/READING_FLOWS.md):
+
+1. **Hạn mức sản phẩm được kiểm tra ở đâu?** Ở [`QuotaService::enforce`](app/Services/Platform/QuotaService.php), được gọi từ [`ProductService::create`](app/Services/Catalog/ProductService.php) khi `POST /api/admin/products` đi qua [`Merchant/ProductController::store`](app/Http/Controllers/Api/Merchant/ProductController.php); test trong [`SuperAdminDomainsTemplatesResourcesTest`](tests/Feature/SuperAdminDomainsTemplatesResourcesTest.php) và [`ProductAdminContractTest`](tests/Feature/Contract/ProductAdminContractTest.php).
+2. **Điều gì ngăn hai lần đặt hàng trừ tồn hai lần?** [`CheckoutSubmissionService`](app/Services/Checkout/CheckoutSubmissionService.php) chặn lặp theo `checkout_submissions.scope_hash`; [`OrderPlacementService::place`](app/Services/Checkout/OrderPlacementService.php) gom đơn + giỏ + submission trong một transaction; [`InventoryService::reserve`](app/Services/Inventory/InventoryService.php) khóa `inventory_levels` bằng `lockForUpdate` trước khi tăng `committed`. Test: [`CheckoutCartFlowTest`](tests/Feature/CheckoutCartFlowTest.php), [`InventoryTruthTest`](tests/Feature/InventoryTruthTest.php), [`CheckoutQuoteStaleTest`](tests/Feature/Contract/CheckoutQuoteStaleTest.php).
+3. **Vì sao bản nháp chưa hiển thị trên storefront?** [`SitePageService::saveDraft`](app/Services/SitePage/SitePageService.php) chỉ ghi `draft_data`/`draft_version`; chỉ `publish` mới ghi `published_data`/`published_title`/`published_version`; [`Storefront/SitePageController`](app/Http/Controllers/Api/Storefront/SitePageController.php) đọc qua `publishedPage()` nên trang chưa publish trả `404`. Test: [`SitePageApiTest`](tests/Feature/SitePageApiTest.php), [`PuckProductionValidationTest`](tests/Feature/PuckProductionValidationTest.php).
+
 ## Kiến trúc
 
-- **Central database (`public`)**: `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `App`, `AppInstallation`, `PlatformInvoice`, `Webhook`.
-- **Tenant database (schema `tenant<id>`)**: catalog, media, cart, checkout, order, inventory, customer, review, discount, fulfillment, invoice, return, site pages.
+- **Central database (`public`)**: `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `App`, `AppInstallation`, `PlatformInvoice`, `BankHubConnection`, `PaymentNotification`, `CustomerAccount`.
+- **Tenant database (schema `tenant<id>`)**: catalog, media, cart, checkout, order, inventory, customer, review, discount, fulfillment, invoice, return, site pages, webhooks.
 - **Tenancy**: `stancl/tenancy`, PostgreSQL schema-per-tenant. Tenant được resolve theo domain; admin API resolve theo membership của user.
 - **API**: Laravel Sanctum bearer token, middleware RBAC theo role/permission, idempotency cho checkout, rate limit.
 
@@ -134,6 +150,7 @@ php artisan demo-catalog:seed <tenant-id> goc-so
 - `FillTenantPool` là queue job unique, không chạy chồng lấn.
 - Pool rỗng: `POST /api/auth/stores` fallback tạo tenant đồng bộ.
 - Tenant ID pool giữ nguyên sau khi claim; slug user nhập chỉ dùng làm domain.
+- Chi tiết luồng code: [docs/READING_FLOWS.md §3.1](docs/READING_FLOWS.md).
 
 ## Xác thực và phân quyền
 
@@ -160,7 +177,7 @@ php artisan demo-catalog:seed <tenant-id> goc-so
 | `/api/admin/*` | root | Merchant admin: dashboard, catalog, order, inventory, customer, review, discount, fulfillment, invoice, return, site pages, staff |
 | `/api/superadmin/*` | platform | Tenant, plan, subscription, user, dashboard |
 | `/api/tenant-info`, `/api/products`, `/api/categories` | tenant | Storefront public |
-| `/api/site-pages/{slug}` | tenant | Trang Puck đã publish |
+| `/api/site-pages/{slug}`, `/api/product-layout/{identifier}`, `/api/storefront-theme` | tenant | Trang/bố cục/giao diện Puck đã publish |
 | `/api/cart/*`, `/api/checkout`, `/api/orders/*` | tenant | Giỏ hàng, checkout COD/SePay QR, tra cứu đơn; callback VNPay cho đơn cũ |
 | `/api/checkout/sepay-bank-hub`, `/api/checkout/sepay-bank-hub/status` | tenant | Điều kiện hiển thị SePay QR và trạng thái thanh toán theo token của đơn |
 | `/api/admin/payments/sepay-bank-hub/*` | root | Chủ shop liên kết tài khoản ngân hàng sandbox |
@@ -172,6 +189,8 @@ Route definitions:
 - `routes/api.php`: central auth, admin, superadmin, app install.
 - `routes/admin.php`: merchant admin routes (được load từ `routes/api.php`).
 - `routes/tenant.php`: storefront và customer routes.
+
+Controller/Request/Service sau R1–R5 được tổ chức theo người gọi (`Merchant`, `Storefront`, `SuperAdmin`, `Tenant`) và nghiệp vụ (`Catalog`, `SitePage`, `Payment`, `Inventory`, `Returns`, ...); xem [docs/READING_FLOWS.md §2](docs/READING_FLOWS.md).
 
 ### Định dạng response
 
@@ -205,11 +224,12 @@ Checkout mới nhận `cod` hoặc `banking` (SePay QR). Callback VNPay vẫn ph
 
 ## Puck site pages
 
-- Tenant migration/model `site_pages`: draft/published JSON, version, `published_title`, thời điểm publish.
-- Admin API: `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish`.
+- Tenant migration/model `site_pages` tách draft/published JSON, version, `published_title`, thời điểm publish; bảng `site_page_versions` lưu snapshot đã publish.
+- Admin API: `GET /api/admin/site-pages`, `GET /api/admin/site-pages/{slug}`, `PUT /api/admin/site-pages/{slug}/draft`, `POST /api/admin/site-pages/{slug}/publish` (quyền `site_pages.manage`).
 - Public API chỉ trả bản đã publish; media URL được resolve từ bảng `media` của tenant, không nhận URL tùy ý từ client.
 - Autosave dùng `expected_version`; version cũ trả `409` kèm `current_version`.
 - Seeder mặc định: home, about, contact, shipping-policy, return-policy, privacy-policy.
+- Code sau R2/R5: [Merchant/SitePageAdminController](app/Http/Controllers/Api/Merchant/SitePageAdminController.php), [Storefront/SitePageController](app/Http/Controllers/Api/Storefront/SitePageController.php), [SitePageService](app/Services/SitePage/SitePageService.php), [SitePageValidator](app/Services/SitePage/SitePageValidator.php); chi tiết luồng ở [docs/READING_FLOWS.md §3.7](docs/READING_FLOWS.md).
 
 ## Background jobs và scheduler
 
@@ -273,6 +293,7 @@ composer test
   ```
 - Không gọi payment gateway thật trong test; checkout test dùng COD.
 - Test tạo dữ liệu cô lập, không dùng database thật.
+- Chi tiết luồng và test đọc kèm: [docs/READING_FLOWS.md](docs/READING_FLOWS.md), [docs/GUIDE_DOC_CODE.md](docs/GUIDE_DOC_CODE.md).
 
 ## Cấu trúc thư mục
 
@@ -280,13 +301,22 @@ composer test
 app/
 ├── Console/Commands/           # tenant-pool:replenish, site-pages:verify-isolation
 ├── Http/
-│   ├── Controllers/Api/        # Auth, SuperAdmin, Tenant controllers
+│   ├── Controllers/Api/
+│   │   ├── SuperAdmin/         # quản trị nền tảng
+│   │   ├── Merchant/           # owner/staff admin (/api/admin)
+│   │   ├── Storefront/         # khách vãng lai + customer (tenant host)
+│   │   ├── Tenant/             # controller dùng chung còn giữ lại
+│   │   └── *.php               # Auth, callback IPN/VNPay, webhook...
 │   ├── Middleware/             # host scope, tenancy admin, RBAC, idempotency
-│   └── Requests/               # Form requests
+│   ├── Requests/               # Api, SuperAdmin, Merchant, Tenant
+│   ├── Resources/              # trường dữ liệu trả về
+│   └── Responses/              # ApiResponse
 ├── Jobs/                       # Seed, webhook, tenant pool
 ├── Models/                     # Central + tenant models
 ├── Providers/                  # App, Tenancy
-└── Services/                   # Inventory, Return, VNPay, SitePage, TenantPool
+└── Services/                   # Catalog, SitePage, Checkout, Payment, Inventory,
+                                # Returns, Orders, Invoices, Platform, Search,
+                                # Subscription, Tenant, Customer
 
 config/
 ├── tenancy.php                 # Host model + tenancy
@@ -297,6 +327,14 @@ database/
 ├── migrations/                 # Central migrations
 ├── migrations/tenant/          # Tenant schema migrations
 └── seeders/                    # Site pages, sample store
+
+docs/
+├── READING_FLOWS.md            # 7 luồng + 3 câu hỏi R7
+├── GUIDE_DOC_CODE.md           # lộ trình đọc code
+├── database_schema.md          # schema thực tế
+├── MODEL_SCHEMA_MAP.md         # Model -> bảng -> connection (R6)
+├── refactor-conventions.md     # response conventions
+└── BACKEND_REFACTOR_MAP.md     # đối chiếu lịch sử 42c45cd
 
 routes/
 ├── api.php                     # Central/admin/superadmin API
@@ -312,4 +350,3 @@ tests/
 
 - CI/CD: `.github/workflows/deploy.yml` — push `main` → `php artisan test` → SSH deploy (secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, tùy chọn `VPS_PORT`).
 - Hướng dẫn đầy đủ (nginx + php-fpm, TLS wildcard, systemd queue, scheduler, backup, migration/rollback): `docs/deploy-vps.md`.
-

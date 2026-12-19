@@ -1,13 +1,13 @@
 # Schema dữ liệu backend (Laravel + PostgreSQL, schema-per-tenant)
 
-Tài liệu tự chứa cho repo `backend/`. Nguồn chân lý là các migration của checkout hiện tại; nội dung đã đối chiếu ngày 2026-11-28.
+Tài liệu tự chứa cho repo `backend/`. Nguồn chân lý là các migration của checkout hiện tại; nội dung đã đối chiếu ngày 2026-11-28 và cập nhật đường dẫn sau R1–R5 ngày 2026-12-19.
 
 - Central (SaaS nền tảng) nằm ở schema `public`, migration tại `database/migrations/`.
-- Dữ liệu nghiệp vụ của từng cửa hàng nằm ở schema `tenant_<id>`, migration tại `database/migrations/tenant/`.
+- Dữ liệu nghiệp vụ của từng cửa hàng nằm ở schema `tenant{id}`, migration tại `database/migrations/tenant/`.
 - Tenant được tạo/xóa qua pipeline `stancl/tenancy`; schema tenant lấy từ file squash `database/migrations/tenant/2026_01_01_000001_create_tenant_schema.php` cùng các migration tenant bổ sung.
 - Mục cuối liệt kê các bảng **chỉ có trong thiết kế mở rộng, chưa có migration**. Không coi các bảng đó là đã triển khai.
 
-Phần nào cần đọc code kèm theo: `backend/GUIDE_DOC_CODE.md`. Trạng thái đã xác minh và hạng mục còn mở: `backend/ROADMAP.md`.
+Phần nào cần đọc code kèm theo: [GUIDE_DOC_CODE.md](GUIDE_DOC_CODE.md) và [READING_FLOWS.md](READING_FLOWS.md). Bản đồ đầy đủ Model → bảng → connection/ngữ cảnh tenant: [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md) (bổ sung ở R6). Trạng thái đã xác minh và hạng mục còn mở: [`../ROADMAP.md`](../ROADMAP.md).
 
 ---
 
@@ -51,7 +51,7 @@ Bảng `staff_invitations` (`2026_11_27_000001`):
 
 Index: (`tenant_id`,`email`), (`tenant_id`,`accepted_at`,`revoked_at`).
 
-Quyền nhân viên gắn với `user_tenants.permissions` và bảng nhóm trong `config/tenant_permissions.php` (`staff_groups`). Điểm vào: `TenantStaffController`, `TenantStaffInvitationController` (`routes/admin.php`), `StaffInvitationAcceptanceController` (`routes/api.php`).
+Quyền nhân viên gắn với `user_tenants.permissions` và bảng nhóm trong `config/tenant_permissions.php` (`staff_groups`). Điểm vào sau R5: [`Merchant\StaffController`](../app/Http/Controllers/Api/Merchant/StaffController.php), [`Merchant\StaffInvitationController`](../app/Http/Controllers/Api/Merchant/StaffInvitationController.php) (`routes/admin.php`, quyền `staff.manage`), [`Api\StaffInvitationAcceptanceController`](../app/Http/Controllers/Api/StaffInvitationAcceptanceController.php) (`routes/api.php`); request `StoreStaffInvitationRequest`, `UpdateStaffMemberRequest` (vẫn ở `Http/Requests/Tenant/`), `StaffInvitationAcceptRequest` (`Http/Requests/Api/`).
 
 ### 1.4 Gói cước và hóa đơn nền tảng
 
@@ -59,14 +59,14 @@ Quyền nhân viên gắn với `user_tenants.permissions` và bảng nhóm tron
 |---|---|---|
 | `plans` | `id`, `name`, `slug` (unique), `price` (decimal 14,2), `interval` (default `month`), `limits` (json), `features` (json), `is_active`, `timestamps` | `2026_09_18_000001`. |
 | `subscriptions` | `id`, `user_id` (nullable, FK → `users`, cascade), `tenant_id` (nullable, FK → `tenants`, cascade), `plan_id` (FK → `plans`, cascade), `status` (default `active`), `starts_at`, `ends_at`, `trial_ends_at`, `timestamps` | Gói thuộc tài khoản: `user_id` thêm và `tenant_id` chuyển nullable ở `2026_11_23_000005`; `tenant_id` gắn khi tạo cửa hàng đầu tiên. |
-| `platform_invoices` | `id`, `tenant_id` (FK → `tenants`, cascade), `plan_id` (nullable, FK), `invoice_number` (unique), `amount` (decimal 10,2), `status`, `payment_method`, `transaction_id`, `paid_at`, `billing_start`, `billing_end`, `notes`, `timestamps`, `deleted_at` | Hóa đơn SaaS (`2026_10_13_062103`). |
+| `platform_invoices` | `id`, `tenant_id` (FK → `tenants`, cascade), `plan_id` (nullable, FK), `invoice_number` (unique), `amount` (decimal 10,2), `status`, `payment_method`, `transaction_id`, `paid_at`, `billing_start`, `billing_end`, `notes`, `timestamps`, `deleted_at` | Hóa đơn SaaS (`2026_10_13_062103`); bổ sung các cột billing ở `2026_12_17_*` (xem [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md)). |
 | `invoices` | `id`, `order_id` (unsigned bigint, không FK), `invoice_number` (unique), `total_amount` (15,2), `vat_amount` (15,2, default 0), `status` (default `pending`), `timestamps` | Migration central `2026_10_12_174844` tạo bảng trong `public`. Bảng **cần cho tenant** được tạo lại bằng `database/migrations/tenant/2026_11_26_000002_create_invoices_table.php` (xem 2.9). |
 
 ### 1.5 Apps và webhook nền tảng
 
 | Bảng | Cột chính | Ghi chú |
 |---|---|---|
-| `apps` | `id`, `name`, `client_id` (unique), `client_secret`, `scopes`, `redirect_uri`, `is_active` (default true), `timestamps` | `is_active` thêm `2026_10_13_040117`. |
+| `apps` | `id`, `name`, `client_id` (unique), `client_secret`, `scopes`, `redirect_uri`, `is_active` (default true), `timestamps` | `is_active` thêm ở `2026_10_13_040117`. |
 | `app_installations` | `id`, `tenant_id` (FK → `tenants`, cascade), `app_id` (FK → `apps`, cascade), `access_token`, `timestamps` | App đã cài theo shop. |
 
 ### 1.6 Thanh toán Bank Hub (central)
@@ -85,7 +85,7 @@ Bảng `bank_hub_connections` (`2026_11_26_000001`) — mỗi shop một kết n
 | `accounts_checked_at` | timestamp, nullable |
 | `timestamps` | |
 
-Điểm vào: `BankHubConnectionController` (`routes/admin.php`, quyền `owner`), service `BankHubService`, cấu hình `config/services.php` (`sepay_bank_hub`) và env `SEPAY_BANK_HUB_SIMULATION_ENABLED` cho nút mô phỏng sandbox.
+Điểm vào sau R4–R5: [`Merchant\BankHubConnectionController`](../app/Http/Controllers/Api/Merchant/BankHubConnectionController.php) (`routes/admin.php`, quyền `owner`), service [`Services\Payment\BankHubService`](../app/Services/Payment/BankHubService.php), cấu hình `config/services.php` (`sepay_bank_hub`) và env `SEPAY_BANK_HUB_SIMULATION_ENABLED` cho nút mô phỏng sandbox. Hộp thư IPN trung tâm `payment_notifications` (central, `tenant_id` nullable) và các bảng billing mới hơn được liệt kê trong [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md).
 
 ### 1.7 Bảng framework
 
@@ -93,7 +93,7 @@ Bảng `bank_hub_connections` (`2026_11_26_000001`) — mỗi shop một kết n
 
 ---
 
-## 2. Tenant schema (`tenant_<id>`)
+## 2. Tenant schema (`tenant{id}`)
 
 Nguồn: `database/migrations/tenant/2026_01_01_000001_create_tenant_schema.php` (squash toàn bộ schema tenant) + các migration tenant bổ sung bên dưới. Không có `tenant_id` trong bảng tenant-local; không có FK sang central.
 
@@ -122,7 +122,7 @@ Lưu ý so với thiết kế cũ: `products.slug` **không** unique ở migrati
 | `orders` | `id`, `order_number` (32, unique), `customer_id` (nullable, FK nullOnDelete), `customer_name`, `customer_phone` (32), `customer_email` (nullable), `status` (default `open`), `financial_status` (default `pending`), `fulfillment_status` (default `unfulfilled`), `payment_method` (default `cod`), `subtotal`, `discount_total`, `shipping_total`, `grand_total`, `shipping_address` (json), `notes` (nullable), `timestamps` |
 | `order_items` | `id`, `order_id` (FK cascade), `variant_id` (nullable, FK nullOnDelete), `product_name`, `variant_title` (nullable), `sku` (64), `price`, `quantity`, `total`, `options_snapshot` (json, nullable), `timestamps` |
 
-`orders`/`order_items` lưu snapshot để không phụ thuộc catalog sau này. Checkout COD ghi đơn, trừ tồn và dọn giỏ trong một transaction (`TenantCheckoutController`).
+`orders`/`order_items` lưu snapshot để không phụ thuộc catalog sau này. Checkout ghi đơn, giữ chỗ tồn và dọn giỏ trong một transaction: [`Storefront\CheckoutController`](../app/Http/Controllers/Api/Storefront/CheckoutController.php) → [`Services\Checkout\OrderPlacementService`](../app/Services/Checkout/OrderPlacementService.php) + [`Services\Inventory\InventoryService`](../app/Services/Inventory/InventoryService.php); các bảng checkout bổ sung (`checkout_quotes`, `checkout_quote_lines`, `checkout_submissions`, `discount_redemptions`, ...) xem [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md).
 
 ### 2.3 Kho và địa điểm
 
@@ -134,6 +134,8 @@ Lưu ý so với thiết kế cũ: `products.slug` **không** unique ở migrati
 | `inventory_movements` | `id`, `location_id` (FK), `variant_id` (FK), `quantity_delta`, `balance_after`, `action_type` (40), `reference_type` (nullable), `reference_id` (nullable), `created_by` (nullable), `timestamps`; index (`variant_id`,`location_id`), (`reference_type`,`reference_id`) |
 | `stock_transfers` | `id`, `transfer_number` (50, unique), `from_location_id` (FK restrict), `to_location_id` (FK restrict), `status` (default `draft`), `notes` (nullable), `shipped_at`, `received_at`, `created_by`, `timestamps` |
 | `stock_transfer_items` | `id`, `stock_transfer_id` (FK cascade), `variant_id` (FK cascade), `quantity_sent`, `quantity_received` (default 0), `timestamps`; unique (`stock_transfer_id`,`variant_id`) |
+
+Điểm vào sau R4–R5: [`Merchant\InventoryController`](../app/Http/Controllers/Api/Merchant/InventoryController.php), [`Merchant\LocationController`](../app/Http/Controllers/Api/Merchant/LocationController.php), [`Merchant\FulfillmentController`](../app/Http/Controllers/Api/Merchant/FulfillmentController.php), [`Merchant\OrderController`](../app/Http/Controllers/Api/Merchant/OrderController.php), [`Merchant\ReturnController`](../app/Http/Controllers/Api/Merchant/ReturnController.php); service [`Services\Inventory\InventoryService`](../app/Services/Inventory/InventoryService.php), [`Services\Returns\ReturnService`](../app/Services/Returns/ReturnService.php), [`Services\Orders\OrderLifecycleService`](../app/Services/Orders/OrderLifecycleService.php).
 
 ### 2.4 Giao hàng và đổi trả
 
@@ -166,7 +168,7 @@ Bảng `site_pages` (editor Puck, tách draft/published):
 | `slug` | varchar 120, unique |
 | `title` | varchar 180 |
 | `published_title` | varchar 180, nullable (tránh lộ title nháp) |
-| `page_type` | varchar 24 (`home` / `content` / `policy`) |
+| `page_type` | varchar 24 (`home` / `content` / `policy` / `product` / `collection` theo `SitePageService::PAGE_TYPES`) |
 | `draft_data` | jsonb |
 | `published_data` | jsonb, nullable |
 | `draft_version` | unsigned int, default 1 |
@@ -174,7 +176,9 @@ Bảng `site_pages` (editor Puck, tách draft/published):
 | `published_at` | timestampTz, nullable |
 | `timestamps` | timestampTz |
 
-Điểm vào: model `App\Models\SitePage`, service `App\Services\Tenant\SitePageService` (allowlist block, giới hạn số block/kích thước/độ sâu, hydrate media theo `mediaId`), request `SaveSitePageDraftRequest`/`PublishSitePageRequest`, controller `SitePageAdminController` (admin) và `SitePageController` (public). Route trong `routes/admin.php` (`/api/admin/site-pages/*`, quyền `site_pages.manage`) và `routes/tenant.php` (`/api/site-pages/{slug}`). Seeder `TenantSitePageSeeder` tạo 6 trang mặc định (`home`, `about`, `contact`, `shipping-policy`, `return-policy`, `privacy-policy`). Quyền `site_pages.manage` nằm trong allowlist `staff` và nhóm `staff_groups.design` của `config/tenant_permissions.php`. Cache public theo `tenant_<id>_site_page_<slug>_v<version>`, không cache draft.
+Bảng `site_page_versions` (`2026_12_17_000001`): `id`, `site_page_id` (FK → `site_pages`, cascade), `version`, `title` (nullable), `data` (jsonb), `published_at` (nullable), `timestamps`; unique (`site_page_id`,`version`). Migration backfill snapshot từ trang đã publish trước đó.
+
+Điểm vào sau R2/R5: model `App\Models\SitePage`, `App\Models\SitePageVersion`; service [`Services\SitePage\SitePageService`](../app/Services/SitePage/SitePageService.php) (allowlist block, giới hạn số block/kích thước/độ sâu, hydrate media theo `mediaId`, publish tách khỏi draft), [`Services\SitePage\SitePageValidator`](../app/Services/SitePage/SitePageValidator.php), [`SitePageTheme`](../app/Services/SitePage/SitePageTheme.php), [`SitePageDiff`](../app/Services/SitePage/SitePageDiff.php), [`SitePageMedia`](../app/Services/SitePage/SitePageMedia.php); request `SaveSitePageDraftRequest`/`PublishSitePageRequest`/`CreateSitePageRequest`/`RestoreSitePageVersionRequest` (vẫn ở `Http/Requests/Tenant/`); controller [`Merchant\SitePageAdminController`](../app/Http/Controllers/Api/Merchant/SitePageAdminController.php) (admin) và [`Storefront\SitePageController`](../app/Http/Controllers/Api/Storefront/SitePageController.php) (public). Route trong `routes/admin.php` (`/api/admin/site-pages/*`, quyền `site_pages.manage`) và `routes/tenant.php` (`/api/site-pages/{slug}`, `/api/product-layout/{identifier}`, `/api/storefront-theme`). Seeder `TenantSitePageSeeder` tạo 6 trang mặc định (`home`, `about`, `contact`, `shipping-policy`, `return-policy`, `privacy-policy`). Quyền `site_pages.manage` nằm trong allowlist `staff` và nhóm `staff_groups.design` của `config/tenant_permissions.php`. Cache public theo `tenant_<id>_site_page_<slug>_v<version>_payload2`, không cache draft.
 
 ### 2.8 Bank Hub theo tenant
 
@@ -194,7 +198,7 @@ Bảng `bank_hub_payments` (`2026_11_26_000001`) — snapshot nhận tiền cùn
 | `paid_at` | timestamp, nullable |
 | `timestamps` | |
 
-Điểm vào: `BankHubCheckoutController` (availability/status, `routes/tenant.php`), `BankHubIpnController` (`POST /api/webhooks/sepay-bank-hub`, `routes/api.php`), service `BankHubService`. IPN chỉ chuyển `paid` khi khớp tài khoản, mã chuyển khoản và số tiền; gửi lặp chỉ ghi một giao dịch.
+Điểm vào sau R3–R5: [`Storefront\BankHubCheckoutController`](../app/Http/Controllers/Api/Storefront/BankHubCheckoutController.php) (availability/status/simulate, `routes/tenant.php`), [`Api\BankHubIpnController`](../app/Http/Controllers/Api/BankHubIpnController.php) (`POST /api/webhooks/sepay-bank-hub`, `routes/api.php`), service [`Services\Payment\BankHubService`](../app/Services/Payment/BankHubService.php) và [`Services\Payment\BankHubIpnSettlementService`](../app/Services/Payment/BankHubIpnSettlementService.php). IPN chỉ chuyển `paid` khi khớp tài khoản, mã chuyển khoản và số tiền; gửi lặp chỉ ghi một giao dịch nhờ `payment_notifications.createOrFirst`. Callback VNPay legacy giữ ở `GET/POST /api/checkout/vnpay-callback` với [`Api\VNPayCallbackController`](../app/Http/Controllers/Api/VNPayCallbackController.php), [`Services\Payment\VNPayService`](../app/Services/Payment/VNPayService.php) và [`Services\Payment\VNPaySettlementService`](../app/Services/Payment/VNPaySettlementService.php). Các bảng `payment_events`, `payment_reconciliations`, `payment_reconciliation_audits`, `payment_notices`, `order_refunds`, `cod_settlements`, `cod_settlement_items` (tenant) xem [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md).
 
 ### 2.9 Hóa đơn theo tenant
 
@@ -210,6 +214,10 @@ Model `App\Models\Invoice` là model tenant nên bảng phải tồn tại trong
 |---|---|
 | `webhooks` | `id`, `topic`, `target_url`, `timestamps` |
 | `webhook_deliveries` | `id`, `idempotency_key` (uuid, unique), `webhook_id` (FK cascade), `status`, `response_code` (nullable), `payload` (json, nullable), `response_body` (nullable), `timestamps` |
+
+### 2.11 Bảng bổ sung sau bản đối chiếu 2026-11-28
+
+Các bảng tenant/central thêm từ migration sau ngày đối chiếu gốc (ví dụ tenant `product_spec_templates`, `product_embeddings`, `checkout_quotes`, `checkout_quote_lines`, `checkout_submissions`, `discount_redemptions`, `inventory`/`order` bổ sung, `payment_events`, `payment_reconciliations`, `payment_reconciliation_audits`, `payment_notices`, `order_refunds`, `cod_settlements`, `cod_settlement_items`, `order_notification_reads`, `order_notification_settings`, `invoice_number_sequences`; central `payment_notifications`, `saas_transactions`, `saas_gateway_events`, `saas_payment_reconciliations`, `coupons`, `coupon_redemptions`, `platform_settings`, `announcements`, `support_tickets`, `feature_flags`, `backup_runs`, `audit_logs`, ...) được liệt kê đầy đủ cùng migration và connection tại [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md).
 
 ---
 
