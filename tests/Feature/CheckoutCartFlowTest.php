@@ -96,6 +96,7 @@ class CheckoutCartFlowTest extends TenantApiTestCase
 
     public function test_duplicate_checkout_with_same_idempotency_key_creates_one_order_and_deducts_stock_once(): void
     {
+        Mail::fake();
         Cache::flush();
         [, , $domain] = $this->actingAsTenantRole('owner');
         $variant = $this->makeCheckoutVariant(stock: 7);
@@ -112,6 +113,7 @@ class CheckoutCartFlowTest extends TenantApiTestCase
         $this->assertSame(1, Order::count());
         $this->assertSame(1, OrderItem::count());
         $this->assertDatabaseMissing('carts', ['id' => $cart->id]);
+        Mail::assertQueued(OrderConfirmationMail::class, 1);
     }
 
     public function test_distinct_guest_sessions_with_same_idempotency_key_receive_their_own_orders(): void
