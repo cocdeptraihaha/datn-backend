@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Contract;
 
+use App\Models\Attribute;
+use App\Models\AttributeValue;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\VariantAttributeValue;
 use App\Services\Tenant\StorefrontCache;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\Concerns\CreatesProductFixtures;
@@ -228,5 +232,236 @@ class ProductAdminContractTest extends TenantApiTestCase
         $variant = $product->variants()->first();
         $this->assertSame('250000.00', $variant->price);
         $this->assertSame(7, $variant->stock_quantity);
+    }
+
+    public function test_product_update_omitting_attribute_value_ids_preserves_options_and_links(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'color']);
+        $size = Attribute::create(['name' => 'Kích cỡ', 'code' => 'size', 'type' => 'select']);
+        $red = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đỏ']);
+        $black = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đen']);
+        $medium = AttributeValue::create(['attribute_id' => $size->id, 'value' => 'M']);
+
+        $product = $this->makeProduct('Áo ba biến thể', 150000);
+
+        $linked = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'LINKED-RED-M',
+            'price' => 150000,
+            'stock_quantity' => 3,
+            'options_summary' => ['color' => 'Đỏ', 'size' => 'M'],
+            'is_active' => true,
+        ]);
+        VariantAttributeValue::create(['variant_id' => $linked->id, 'attribute_id' => $color->id, 'attribute_value_id' => $red->id]);
+        VariantAttributeValue::create(['variant_id' => $linked->id, 'attribute_id' => $size->id, 'attribute_value_id' => $medium->id]);
+
+        $legacyBlack = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'LEGACY-BLACK-L',
+            'price' => 160000,
+            'stock_quantity' => 4,
+            'options_summary' => ['color' => 'Đen', 'size' => 'L'],
+            'is_active' => true,
+        ]);
+
+        $legacyWhite = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'LEGACY-WHITE-S',
+            'price' => 170000,
+            'stock_quantity' => 5,
+            'options_summary' => ['color' => 'Trắng', 'size' => 'S'],
+            'is_active' => true,
+        ]);
+
+        $this->putJson($this->adminUrl('admin/products/'.$product->id), [
+            'name' => 'Áo ba biến thể',
+            'slug' => $product->slug,
+            'base_price' => 180000,
+            'variants' => [
+                ['id' => $linked->id, 'sku' => 'LINKED-RED-M', 'price' => 190000, 'stock_quantity' => 6, 'is_active' => true],
+                ['id' => $legacyBlack->id, 'sku' => 'LEGACY-BLACK-L', 'price' => 200000, 'stock_quantity' => 7, 'is_active' => true],
+                ['id' => $legacyWhite->id, 'sku' => 'LEGACY-WHITE-S', 'price' => 210000, 'stock_quantity' => 8, 'is_active' => true],
+            ],
+        ])->assertOk();
+
+        $this->assertSame(['color' => 'Đỏ', 'size' => 'M'], $linked->fresh()->options_summary);
+        $this->assertSame(['color' => 'Đen', 'size' => 'L'], $legacyBlack->fresh()->options_summary);
+        $this->assertSame(['color' => 'Trắng', 'size' => 'S'], $legacyWhite->fresh()->options_summary);
+        $this->assertDatabaseCount('variant_attribute_values', 2);
+        $this->assertDatabaseHas('product_variants', ['id' => $legacyBlack->id, 'stock_quantity' => 7]);
+
+        $admin = collect($this->getJson($this->adminUrl('admin/products/'.$product->id))->assertOk()->json('data.variants'))
+            ->keyBy('sku');
+
+        $this->assertCount(3, $admin);
+        $this->assertSame(['color' => 'Đỏ', 'size' => 'M'], $admin['LINKED-RED-M']['options_summary']);
+        $this->assertSame([$color->id, $size->id], collect($admin['LINKED-RED-M']['attribute_values'])
+            ->pluck('attribute_id')->sort()->values()->all());
+        $this->assertSame(['color' => 'Đen', 'size' => 'L'], $admin['LEGACY-BLACK-L']['options_summary']);
+        $this->assertSame([], $admin['LEGACY-BLACK-L']['attribute_values']);
+
+        $storefront = collect($this->getJson($this->tenantUrl($domain, 'products/'.$product->slug))->assertOk()->json('data.variants'))
+            ->keyBy('sku');
+
+        $this->assertCount(3, $storefront);
+        $this->assertSame(['color' => 'Đỏ', 'size' => 'M'], $storefront['LINKED-RED-M']['options_summary']);
+        $this->assertCount(2, $storefront['LINKED-RED-M']['attribute_values']);
+        $this->assertSame(['color' => 'Đen', 'size' => 'L'], $storefront['LEGACY-BLACK-L']['options_summary']);
+        $this->assertSame(['color' => 'Trắng', 'size' => 'S'], $storefront['LEGACY-WHITE-S']['options_summary']);
+        $this->assertSame([], $storefront['LEGACY-WHITE-S']['attribute_values']);
+    }
+
+    public function test_product_update_with_empty_attribute_value_ids_clears_attributes_explicitly(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'color']);
+        $size = Attribute::create(['name' => 'Kích cỡ', 'code' => 'size', 'type' => 'select']);
+        $red = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đỏ']);
+        $medium = AttributeValue::create(['attribute_id' => $size->id, 'value' => 'M']);
+
+        $product = $this->makeProduct('Áo xóa thuộc tính', 150000);
+
+        $cleared = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'CLEAR-ME',
+            'price' => 150000,
+            'stock_quantity' => 3,
+            'options_summary' => ['color' => 'Đỏ', 'size' => 'M'],
+            'is_active' => true,
+        ]);
+        VariantAttributeValue::create(['variant_id' => $cleared->id, 'attribute_id' => $color->id, 'attribute_value_id' => $red->id]);
+        VariantAttributeValue::create(['variant_id' => $cleared->id, 'attribute_id' => $size->id, 'attribute_value_id' => $medium->id]);
+
+        $kept = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'KEEP-ME',
+            'price' => 160000,
+            'stock_quantity' => 4,
+            'options_summary' => ['color' => 'Đen', 'size' => 'L'],
+            'is_active' => true,
+        ]);
+
+        $this->putJson($this->adminUrl('admin/products/'.$product->id), [
+            'name' => 'Áo xóa thuộc tính',
+            'slug' => $product->slug,
+            'base_price' => 150000,
+            'variants' => [
+                ['id' => $cleared->id, 'sku' => 'CLEAR-ME', 'price' => 150000, 'stock_quantity' => 3, 'is_active' => true, 'attribute_value_ids' => []],
+                ['id' => $kept->id, 'sku' => 'KEEP-ME', 'price' => 160000, 'stock_quantity' => 4, 'is_active' => true],
+            ],
+        ])->assertOk();
+
+        $this->assertSame([], $cleared->fresh()->options_summary);
+        $this->assertSame(['color' => 'Đen', 'size' => 'L'], $kept->fresh()->options_summary);
+        $this->assertDatabaseMissing('variant_attribute_values', ['variant_id' => $cleared->id]);
+
+        $storefront = collect($this->getJson($this->tenantUrl($domain, 'products/'.$product->slug))->assertOk()->json('data.variants'))
+            ->keyBy('sku');
+
+        $this->assertSame([], $storefront['CLEAR-ME']['options_summary']);
+        $this->assertSame([], $storefront['CLEAR-ME']['attribute_values']);
+        $this->assertSame(['color' => 'Đen', 'size' => 'L'], $storefront['KEEP-ME']['options_summary']);
+    }
+
+    public function test_product_creation_with_attribute_value_ids_builds_options_summary_and_links(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'color']);
+        $size = Attribute::create(['name' => 'Kích cỡ', 'code' => 'size', 'type' => 'select']);
+        $red = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đỏ']);
+        $black = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đen']);
+        $medium = AttributeValue::create(['attribute_id' => $size->id, 'value' => 'M']);
+        $large = AttributeValue::create(['attribute_id' => $size->id, 'value' => 'L']);
+
+        $response = $this->postJson($this->adminUrl('admin/products'), [
+            'name' => 'Áo tạo mới',
+            'base_price' => 150000,
+            'variants' => [
+                ['sku' => 'NEW-RED-M', 'price' => 150000, 'stock_quantity' => 3, 'attribute_value_ids' => [$red->id, $medium->id]],
+                ['sku' => 'NEW-BLACK-L', 'price' => 160000, 'stock_quantity' => 4, 'attribute_value_ids' => [$black->id, $large->id]],
+            ],
+        ])->assertCreated();
+
+        $variants = collect($response->json('data.variants'))->keyBy('sku');
+
+        $this->assertSame(['color' => 'Đỏ', 'size' => 'M'], $variants['NEW-RED-M']['options_summary']);
+        $this->assertSame(['color' => 'Đen', 'size' => 'L'], $variants['NEW-BLACK-L']['options_summary']);
+        $this->assertSame([$red->id, $medium->id], collect($variants['NEW-RED-M']['attribute_values'])->pluck('id')->sort()->values()->all());
+        $this->assertSame([$black->id, $large->id], collect($variants['NEW-BLACK-L']['attribute_values'])->pluck('id')->sort()->values()->all());
+
+        $this->assertDatabaseCount('variant_attribute_values', 4);
+        $this->assertDatabaseHas('product_variants', ['sku' => 'NEW-RED-M', 'options_summary' => json_encode(['color' => 'Đỏ', 'size' => 'M'])]);
+    }
+
+    public function test_standalone_variant_update_preserves_omitted_and_clears_empty_attributes(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'color']);
+        $size = Attribute::create(['name' => 'Kích cỡ', 'code' => 'size', 'type' => 'select']);
+        $red = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đỏ']);
+        $medium = AttributeValue::create(['attribute_id' => $size->id, 'value' => 'M']);
+        $product = $this->makeProduct('Áo cập nhật lẻ', 150000);
+
+        $created = $this->postJson($this->adminUrl('admin/products/'.$product->id.'/variants'), [
+            'sku' => 'SINGLE-RED-M',
+            'price' => 150000,
+            'stock_quantity' => 3,
+            'attribute_value_ids' => [$red->id, $medium->id],
+        ])->assertCreated();
+
+        $variantId = $created->json('data.id');
+        $this->assertSame(['color' => 'Đỏ', 'size' => 'M'], $created->json('data.options_summary'));
+        $this->assertCount(2, $created->json('data.attribute_values'));
+
+        $this->putJson($this->adminUrl('admin/products/'.$product->id.'/variants/'.$variantId), [
+            'sku' => 'SINGLE-RED-M',
+            'price' => 155000,
+        ])->assertOk()
+            ->assertJsonPath('data.options_summary.color', 'Đỏ')
+            ->assertJsonPath('data.options_summary.size', 'M')
+            ->assertJsonCount(2, 'data.attribute_values');
+
+        $this->assertDatabaseCount('variant_attribute_values', 2);
+
+        $this->putJson($this->adminUrl('admin/products/'.$product->id.'/variants/'.$variantId), [
+            'sku' => 'SINGLE-RED-M',
+            'price' => 155000,
+            'attribute_value_ids' => [],
+        ])->assertOk()
+            ->assertJsonPath('data.options_summary', [])
+            ->assertJsonPath('data.attribute_values', []);
+
+        $this->assertDatabaseMissing('variant_attribute_values', ['variant_id' => $variantId]);
+    }
+
+    public function test_variant_update_cannot_target_a_variant_from_another_product(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $productA = $this->makeProduct('Sản phẩm A');
+        $productB = $this->makeProduct('Sản phẩm B');
+        $variantB = $productB->variants()->create([
+            'sku' => 'OTHER-PRODUCT-SKU',
+            'price' => 100000,
+            'stock_quantity' => 4,
+            'options_summary' => ['color' => 'Đỏ', 'size' => 'M'],
+            'is_active' => true,
+        ]);
+
+        $this->putJson($this->adminUrl('admin/products/'.$productA->id.'/variants/'.$variantB->id), [
+            'sku' => 'HIJACKED-SKU',
+            'price' => 1,
+            'attribute_value_ids' => [],
+        ])->assertNotFound();
+
+        $variantB->refresh();
+        $this->assertSame('OTHER-PRODUCT-SKU', $variantB->sku);
+        $this->assertSame('100000.00', $variantB->price);
+        $this->assertSame(['color' => 'Đỏ', 'size' => 'M'], $variantB->options_summary);
+        $this->assertSame($productB->id, $variantB->product_id);
     }
 }

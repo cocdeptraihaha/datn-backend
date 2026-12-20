@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attribute;
+use App\Models\AttributeValue;
 use App\Models\Category;
 use App\Models\Media;
+use App\Models\ProductVariant;
 use Tests\TenantApiTestCase;
 
 class CatalogApiTest extends TenantApiTestCase
@@ -131,6 +134,92 @@ class CatalogApiTest extends TenantApiTestCase
         $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
             ->assertOk()
             ->assertJsonPath('data.variants.0.price', '200000.00');
+    }
+
+    public function test_product_update_preserves_variant_attributes_when_omitted_and_clears_on_explicit_empty_list(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'select']);
+        $red = AttributeValue::create([
+            'attribute_id' => $color->id,
+            'value' => 'Đỏ',
+            'label' => 'Đỏ',
+        ]);
+
+        $product = $this->postJson($this->adminUrl('admin/products'), [
+            'name' => 'Áo màu',
+            'base_price' => 100000,
+            'variants' => [
+                ['sku' => 'AO-DO', 'price' => 100000, 'stock_quantity' => 5, 'attribute_value_ids' => [$red->id]],
+                ['sku' => 'AO-XANH', 'price' => 120000, 'stock_quantity' => 2, 'attribute_value_ids' => []],
+            ],
+        ])->assertCreated()->json('data');
+
+        $variantId = $product['variants'][0]['id'];
+        $secondVariantId = $product['variants'][1]['id'];
+
+        $this->assertDatabaseHas('variant_attribute_values', [
+            'variant_id' => $variantId,
+            'attribute_value_id' => $red->id,
+        ]);
+        $this->assertSame(['color' => 'Đỏ'], ProductVariant::findOrFail($variantId)->options_summary);
+
+        $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
+            'name' => 'Áo màu',
+            'base_price' => 100000,
+            'variants' => [
+                ['id' => $variantId, 'sku' => 'AO-DO', 'price' => 100000, 'stock_quantity' => 5],
+                ['id' => $secondVariantId, 'sku' => 'AO-XANH', 'price' => 120000, 'stock_quantity' => 2],
+            ],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('variant_attribute_values', [
+            'variant_id' => $variantId,
+            'attribute_value_id' => $red->id,
+        ]);
+        $this->assertSame(['color' => 'Đỏ'], ProductVariant::findOrFail($variantId)->options_summary);
+
+        $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
+            ->assertOk()
+            ->assertJsonPath('data.variants.0.options_summary', ['color' => 'Đỏ'])
+            ->assertJsonPath('data.variants.0.attribute_values.0.id', $red->id);
+
+        $this->putJson($this->adminUrl('admin/products/'.$product['id']), [
+            'name' => 'Áo màu',
+            'base_price' => 100000,
+            'variants' => [
+                ['id' => $variantId, 'sku' => 'AO-DO', 'price' => 100000, 'stock_quantity' => 5, 'attribute_value_ids' => []],
+                ['id' => $secondVariantId, 'sku' => 'AO-XANH', 'price' => 120000, 'stock_quantity' => 2],
+            ],
+        ])->assertOk();
+
+        $this->assertDatabaseMissing('variant_attribute_values', ['variant_id' => $variantId]);
+        $this->assertSame([], ProductVariant::findOrFail($variantId)->options_summary);
+    }
+
+    public function test_storefront_product_detail_returns_all_active_skus_without_attributes(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        $product = $this->postJson($this->adminUrl('admin/products'), [
+            'name' => 'Sản phẩm ba SKU',
+            'base_price' => 100000,
+            'variants' => [
+                ['sku' => 'SKU-A', 'price' => 100000, 'stock_quantity' => 3],
+                ['sku' => 'SKU-B', 'price' => 120000, 'stock_quantity' => 4],
+                ['sku' => 'SKU-C', 'price' => 140000, 'stock_quantity' => 5],
+            ],
+        ])->assertCreated()->json('data');
+
+        $this->getJson($this->tenantUrl($domain, 'products/'.$product['id']))
+            ->assertOk()
+            ->assertJsonCount(3, 'data.variants')
+            ->assertJsonPath('data.variants.0.sku', 'SKU-A')
+            ->assertJsonPath('data.variants.1.sku', 'SKU-B')
+            ->assertJsonPath('data.variants.2.sku', 'SKU-C')
+            ->assertJsonPath('data.variants.0.options_summary', null)
+            ->assertJsonPath('data.variants.0.attribute_values', []);
     }
 
     public function test_staff_can_read_catalog_but_cannot_delete_categories(): void

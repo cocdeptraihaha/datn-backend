@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\Attribute;
+use App\Models\AttributeValue;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\SitePage;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
+use App\Models\VariantAttributeValue;
 use App\Services\SitePage\SitePageService;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
@@ -162,6 +166,125 @@ class TenantDatabaseIsolationTest extends TestCase
         $this->assertSame('open', Order::findOrFail($orderId)->status);
         $this->assertSame('Tenant B private product', Product::findOrFail($productId)->name);
         tenancy()->end();
+    }
+
+    public function test_variant_attribute_updates_stay_within_the_current_tenant(): void
+    {
+        $tenantA = $this->createTenant('store-isolation-variant-a');
+        $tenantB = $this->createTenant('store-isolation-variant-b');
+        $owner = User::factory()->create();
+        foreach ([$tenantA, $tenantB] as $tenant) {
+            UserTenant::create([
+                'user_id' => $owner->id,
+                'tenant_id' => $tenant->id,
+                'role' => 'owner',
+            ]);
+        }
+        Sanctum::actingAs($owner);
+
+        $tenantAIds = $tenantA->run(function (): array {
+            $product = Product::create([
+                'name' => 'Tenant A variant product',
+                'slug' => 'tenant-a-variant-product',
+                'base_price' => 100,
+                'is_active' => true,
+            ]);
+            $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'color']);
+            $red = AttributeValue::create(['attribute_id' => $color->id, 'value' => 'Đỏ']);
+            $variant = ProductVariant::create([
+                'product_id' => $product->id,
+                'sku' => 'TENANT-A-VARIANT',
+                'price' => 100,
+                'stock_quantity' => 5,
+                'options_summary' => ['color' => 'Đỏ'],
+                'is_active' => true,
+            ]);
+            VariantAttributeValue::create([
+                'variant_id' => $variant->id,
+                'attribute_id' => $color->id,
+                'attribute_value_id' => $red->id,
+            ]);
+
+            return ['product' => $product->id, 'variant' => $variant->id];
+        });
+
+        $tenantB->run(function (): void {
+            $product = Product::create([
+                'name' => 'Tenant B variant product',
+                'slug' => 'tenant-b-variant-product',
+                'base_price' => 200,
+                'is_active' => true,
+            ]);
+            $color = Attribute::create(['name' => 'Màu sắc', 'code' => 'color', 'type' => 'color']);
+            $blue = new AttributeValue(['attribute_id' => $color->id, 'value' => 'Xanh']);
+            $blue->id = 900001;
+            $blue->save();
+            $variant = new ProductVariant([
+                'product_id' => $product->id,
+                'sku' => 'TENANT-B-VARIANT',
+                'price' => 200,
+                'stock_quantity' => 6,
+                'options_summary' => ['color' => 'Xanh'],
+                'is_active' => true,
+            ]);
+            $variant->id = 900002;
+            $variant->save();
+            VariantAttributeValue::create([
+                'variant_id' => $variant->id,
+                'attribute_id' => $color->id,
+                'attribute_value_id' => $blue->id,
+            ]);
+        });
+
+        $this->withHeader('X-Tenant-Id', $tenantA->id);
+
+        $this->putJson('/api/admin/products/'.$tenantAIds['product'].'/variants/900002', [
+            'sku' => 'HIJACKED-VARIANT',
+            'price' => 1,
+            'attribute_value_ids' => [],
+        ])->assertNotFound();
+
+        $this->putJson('/api/admin/products/'.$tenantAIds['product'], [
+            'name' => 'Tenant A variant product',
+            'slug' => 'tenant-a-variant-product',
+            'variants' => [
+                [
+                    'id' => $tenantAIds['variant'],
+                    'sku' => 'TENANT-A-VARIANT',
+                    'price' => 100,
+                    'stock_quantity' => 5,
+                    'attribute_value_ids' => [900001],
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['variants.0.attribute_value_ids.0']);
+
+        $this->putJson('/api/admin/products/'.$tenantAIds['product'], [
+            'name' => 'Tenant A variant product',
+            'slug' => 'tenant-a-variant-product',
+            'variants' => [
+                [
+                    'id' => $tenantAIds['variant'],
+                    'sku' => 'TENANT-A-VARIANT',
+                    'price' => 100,
+                    'stock_quantity' => 5,
+                    'attribute_value_ids' => [],
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.variants.0.options_summary', [])
+            ->assertJsonPath('data.variants.0.attribute_values', []);
+
+        if (tenancy()->initialized) {
+            tenancy()->end();
+        }
+
+        $this->assertSame([], $tenantA->run(fn () => ProductVariant::findOrFail($tenantAIds['variant'])->options_summary));
+        $this->assertSame(0, $tenantA->run(fn () => VariantAttributeValue::where('variant_id', $tenantAIds['variant'])->count()));
+        $this->assertSame(['color' => 'Xanh'], $tenantB->run(fn () => ProductVariant::findOrFail(900002)->options_summary));
+        $this->assertSame('TENANT-B-VARIANT', $tenantB->run(fn () => ProductVariant::findOrFail(900002)->sku));
+        $this->assertSame(1, $tenantB->run(fn () => VariantAttributeValue::where('variant_id', 900002)->count()));
+        $this->assertSame('200.00', $tenantB->run(fn () => ProductVariant::findOrFail(900002)->price));
     }
 
     protected function setUp(): void

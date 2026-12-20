@@ -56,6 +56,9 @@ class ProductVariantService
                 ['sku.unique' => 'Mã SKU "'.$sku.'" đã tồn tại trong cửa hàng.']
             )->validate();
 
+            $hasAttributeValueIds = array_key_exists('attribute_value_ids', $variantData)
+                && is_array($variantData['attribute_value_ids']);
+
             if ($variant) {
                 $variant->update([
                     'sku' => $sku,
@@ -65,11 +68,13 @@ class ProductVariantService
                     'barcode' => $variantData['barcode'] ?? null,
                     'is_active' => $variantData['is_active'] ?? $variant->is_active,
                 ]);
+
+                if ($hasAttributeValueIds) {
+                    $this->syncVariantAttributes($variant, $variantData['attribute_value_ids']);
+                }
             } else {
                 $variant = $this->createVariantForProduct($product, $variantData);
             }
-
-            $this->syncVariantAttributes($variant, $variantData['attribute_value_ids'] ?? []);
 
             $keptIds[] = $variant->id;
         }
