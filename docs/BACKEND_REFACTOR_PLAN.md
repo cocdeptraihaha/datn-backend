@@ -1,8 +1,8 @@
 # Kế hoạch cải thiện khả năng đọc backend DATN
 
-**Bản 2 ngày 19/12/2026 · PO đã duyệt · R0 đã chạy tại `42c45cd` ngày 19/12/2026**
+**Bản 4 ngày 20/12/2026 · PO đã duyệt · R0–R8 đã hoàn thành (R8 nghiệm thu ngày 20/12/2026 tại `dd5a398`)**
 
-[Bảng đối chiếu 364 file](BACKEND_REFACTOR_MAP.md) · [Bằng chứng R0](BACKEND_REFACTOR_BASELINE.md) · [Thiết kế đích](#thiết-kế-đích) · [Thứ tự commit](#thứ-tự-commit) · [Kiểm thử](#kiểm-thử-theo-hành-vi)
+[Bảng đối chiếu 364 file](BACKEND_REFACTOR_MAP.md) · [Bằng chứng R0](BACKEND_REFACTOR_BASELINE.md) · [Kết quả R0–R8](BACKEND_REFACTOR_RESULTS.md) · [Thiết kế đích](#thiết-kế-đích) · [Thứ tự commit](#thứ-tự-commit) · [Kiểm thử](#kiểm-thử-theo-hành-vi)
 
 Đề xuất thử trên một luồng tạo sản phẩm trước. Chỉ mở rộng khi người đọc tìm được nơi kiểm tra hạn mức, nơi ghi biến thể và nơi trả HTTP 201 mà không cần đọc callback thanh toán hoặc cấu hình toàn nền tảng. Ưu tiên giảm số nơi cần sửa cùng lúc. Nếu lớp mới chỉ chuyển tiếp tham số, giữ cách cũ.
 
@@ -130,9 +130,9 @@ Kết quả 00a–00b: xem [BACKEND_REFACTOR_BASELINE.md](BACKEND_REFACTOR_BASEL
 - Chạy `composer test`, `composer lint`, ghi số pass, fail, skip và lý do. Kiểm tra PostgreSQL tạm có chạy thật các test cô lập schema. Không lấy số liệu cũ từ REFACTOR_TODO.md làm mốc.
 - Nếu test hiện tại thiếu bảo vệ cho thay đổi sắp làm, thêm ca tái hiện rủi ro trước khi tách code. Chặn phần phụ thuộc khi chưa có cách kiểm chứng.
 
-### [ ] R1 · Làm mẫu bằng chức năng tạo sản phẩm
+### [x] R1 · Làm mẫu bằng chức năng tạo sản phẩm · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
-Đọc [store()](../app/Http/Controllers/Api/Tenant/TenantAdminProductController.php#L67) và [ProductAdminContractTest](../tests/Feature/Contract/ProductAdminContractTest.php). Giữ tên controller ở đợt này để diff chỉ thể hiện việc tách nghiệp vụ.
+Đọc [store()](../app/Http/Controllers/Api/Merchant/ProductController.php) và [ProductAdminContractTest](../tests/Feature/Contract/ProductAdminContractTest.php). Giữ tên controller ở đợt này để diff chỉ thể hiện việc tách nghiệp vụ (sau R5 controller ở `Merchant/ProductController`).
 
 | Vị trí | Sau khi tách |
 |---|---|
@@ -144,24 +144,24 @@ Ràng buộc quan trọng trong [QuotaService::enforce](../app/Services/Platform
 
 Nghiệm thu bằng ca tạo thành công, chạm hạn mức, lỗi biến thể giữa transaction và truy cập sai shop. So sánh response, bản ghi còn lại sau lỗi và cache. Giữ khác biệt về job tìm kiếm. Hiện update gọi GenerateProductEmbedding::dispatchForTenant có điều kiện, store không gọi trực tiếp. Đọc lại diff để kiểm tra người mới có thể tìm một nơi duy nhất điều phối thao tác tạo. Nếu đạt, áp dụng cho update và thao tác biến thể có cùng vấn đề.
 
-### [ ] R2 · Tách SitePage theo trách nhiệm
+### [x] R2 · Tách SitePage theo trách nhiệm · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
-1. Từ [SitePageService](../app/Services/Tenant/SitePageService.php), tách kiểm tra theme, độ tương phản, liên kết và loại media. Giữ nguyên đường dẫn trường lỗi và thứ tự kiểm tra.
+1. Từ SitePageService (nay tách thành [SitePageService](../app/Services/SitePage/SitePageService.php) và [SitePageValidator](../app/Services/SitePage/SitePageValidator.php)), tách kiểm tra theme, độ tương phản, liên kết và loại media. Giữ nguyên đường dẫn trường lỗi và thứ tự kiểm tra.
 2. Tách xử lý media và làm sạch payload khi có ranh giới rõ. Giữ SitePageDiff chuyên so sánh phiên bản.
 3. Chỉ tách snapshot khi có thể giữ rõ thứ tự trong publish. Khóa trang → so phiên bản nếu có → làm sạch → kiểm tra payload và tương phản → lưu trang → ghi snapshot → xóa cache phiên bản trước nếu có. Giữ chữ ký public hiện tại. Không bắt buộc tạo lớp riêng cho mỗi bước.
 
 Kiểm tra SitePageApiTest, SitePageAccessTest, SitePageDiffTest, PuckProductionValidationTest. Xác minh bản nháp không lộ ra trang công khai, phiên bản cũ bị từ chối với 409, khôi phục đúng dữ liệu, media khác shop bị chặn và cache sau publish đúng.
 
-### [ ] R3 · Làm rõ checkout, thanh toán và tồn kho
+### [x] R3 · Làm rõ checkout, thanh toán và tồn kho · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
 - Giữ QuoteService, OrderPlacementService và CheckoutSubmissionService nếu đã phân nhiệm rõ. Vẽ lại các nhánh đặt hàng hiện có, gồm cả nhánh không có submission, trước khi sửa.
-- Tách xử lý VNPay khỏi [TenantCheckoutController](../app/Http/Controllers/Api/Tenant/TenantCheckoutController.php#L313). Giữ cả GET và POST. Tách riêng phần đối soát trong BankHubIpnController, giữ nhận diện shop và hành vi PaymentNotification::createOrFirst khi nhận lại IPN. Không hợp nhất hai giao thức.
+- Tách xử lý VNPay khỏi TenantCheckoutController (nay là [CheckoutController](../app/Http/Controllers/Api/Storefront/CheckoutController.php); callback ở [VNPayCallbackController](../app/Http/Controllers/Api/VNPayCallbackController.php)). Giữ cả GET và POST. Tách riêng phần đối soát trong BankHubIpnController, giữ nhận diện shop và hành vi PaymentNotification::createOrFirst khi nhận lại IPN. Không hợp nhất hai giao thức.
 - Giữ nhánh dự phòng khi tính hash ném CheckoutException. Không đồng nhất nhánh này với việc thiếu Idempotency-Key. Replay thành công hiện trả 201 với notify=false. Dùng LegacyVnpayCallbackTest, PaymentPostgresTest và PaymentReconciliationContractTest làm điểm bắt đầu.
 - Rà InventoryService và ReturnService theo nơi gọi. Không thay đổi phép tính tiền, trạng thái thanh toán hoặc thứ tự ghi tồn kho.
 
 Chạy CheckoutCartFlowTest, CheckoutQuoteContractTest, CheckoutQuoteStaleTest, CheckoutDiscountQuoteTest, InventoryTruthTest, BankHubCheckoutTest và test callback tìm ở R0. Kiểm tra đặt lặp, báo giá hết hiệu lực, sai số tiền, callback lặp và rollback. Dùng fake hoặc sandbox cô lập. Dùng PostgreSQL tạm cho ca tranh chấp khóa.
 
-### [ ] R4 · Rà các dịch vụ còn lại
+### [x] R4 · Rà các dịch vụ còn lại · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
 Ưu tiên BillingService, BackupService, TemplateService, SupportService, EmbeddingService và SubscriptionService. Mỗi nhóm ghi rõ hàm điều phối, phần nên tách và lý do giữ phần còn lại. Với billing, kiểm tra tính tiền và trạng thái gói bằng SuperAdminBillingTest. Với backup, dùng storage giả và dữ liệu tạm. Với search, kiểm tra SearchTenantIsolationTest và không gọi dịch vụ embedding thật.
 
@@ -169,7 +169,7 @@ Di chuyển các service còn ở thư mục gốc vào Payment, Inventory hoặ
 
 **Quyết định 04a–04c**
 
-- **04a · Đã di chuyển**: `BankHubService`, `VNPayService` sang `Services/Payment`; `InventoryService` sang `Services/Inventory`; `ReturnService` sang `Services/Returns`. Sửa namespace và toàn bộ import ở controller, service, seeder, test, gồm `ReturnService` → `Inventory\InventoryService`. Không có binding container, command, scheduler, job đã xếp hàng hay tham chiếu FQCN dạng chuỗi trong app/tests/scripts phải đổi; không đổi tên job. Đã làm mới autoload trong môi trường kiểm thử.
+- **04a · Đã di chuyển**: `BankHubService`, `VNPayService` sang `Services/Payment`; `InventoryService` sang `Services/Inventory`; `ReturnService` sang `Services/Returns`. Sửa namespace và toàn bộ import ở controller, service, seeder, test, gồm `InventoryService` → `Inventory\InventoryService` và `ReturnService` → `Returns\ReturnService`. Không có binding container, command, scheduler, job đã xếp hàng hay tham chiếu FQCN dạng chuỗi trong app/tests/scripts phải đổi; không đổi tên job. Đã làm mới autoload trong môi trường kiểm thử.
 - **04b–04c · Giữ nguyên cả sáu nhóm**: không tách lớp chỉ vì số dòng; mỗi nhóm giữ một ranh giới nghiệp vụ và test hiện có.
 
 | Nhóm | Hàm điều phối | Quyết định | Nơi gọi | Test bảo vệ |
@@ -181,13 +181,13 @@ Di chuyển các service còn ở thư mục gốc vào Payment, Inventory hoặ
 | `Search/EmbeddingService` | `health`, `embedQuery`, `embedProduct` | Giữ ở Search. Gói HTTP, cache, khóa và circuit breaker cho một ranh giới embedding; test mock/fake cả service nên tách lớp con chỉ thêm điểm nối. | `ProductEmbeddingService`, `ProductSearchService` | `EmbeddingServiceTest`, `HybridSearchContractTest`, `ProductEmbeddingSyncTest`, `SearchTenantIsolationTest` |
 | `Subscription/SubscriptionService` | `current`, `hasAccess`, `startTrial`, `subscribe`, `attachTenant`, `advance` | Giữ ở Subscription. Đã cùng nhóm với `SubscriptionManager`; điều phối trial/gói người dùng và gắn shop, không có phần độc lập cần tách. | `AuthController`, `SubscriptionController`, `TenantLifecycleService`, `ProcessSubscriptions` command | `SubscriptionFlowTest`, `MultiShopSubscriptionFlowTest`, `AuthSubscriptionContractTest`, `SuperAdminSubscriptionContractTest` |
 
-### [ ] R5 · Phân nhóm Controller và Request
+### [x] R5 · Phân nhóm Controller và Request · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
 - Lập bảng route → action cũ → action mới dựa trên middleware và người gọi. Ví dụ TenantAdminProductController → Merchant/ProductController, TenantProductController → Storefront/ProductController. Xử lý từng nhóm Catalog, Orders, Checkout rồi các nhóm còn lại.
 - Giữ SuperAdmin, Auth và đường dẫn ngoài API đã rõ. Dùng alias import khi hai controller trùng tên trong cùng file. Không di chuyển Request dùng chung theo một phía.
 - So sánh route trước và sau, chỉ chấp nhận action đổi theo bảng. Kiểm tra route cache trong môi trường tạm, quyền owner/staff/customer/guest, host sai và truy cập chéo tenant bằng TenantAccessFlowTest và các test contract tương ứng.
 
-### [ ] R6 · Làm rõ ranh giới dữ liệu
+### [x] R6 · Làm rõ ranh giới dữ liệu · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
 Lập bảng phân loại Models dựa trên migration, connection, cấu hình auth/tenancy và middleware. Đánh dấu trường hợp phụ thuộc ngữ cảnh. Kiểm tra hai shop có ID trùng nhau và worker lần lượt xử lý shop A rồi shop B. Tách bằng chứng theo môi trường.
 
@@ -201,13 +201,15 @@ Không dùng tunnel hoặc DB dùng chung. Xác nhận host, cổng và tên DB 
 
 **Quyết định riêng nếu muốn đổi namespace Models.** Kiểm tra tên class đã lưu trong token, quan hệ đa hình, queue, cache, policy, observer, factory và cấu hình. Chỉ đề xuất đổi sau khi chứng minh dữ liệu cũ còn đọc được và có cách quay lui. Không tự đổi namespace hay sửa dữ liệu đã lưu trong kế hoạch mặc định.
 
-### [ ] R7 · Hướng dẫn đọc code
+### [x] R7 · Hướng dẫn đọc code · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
 
 Bổ sung mục bắt đầu trong [README](../README.md), liên kết tới sơ đồ kiến trúc, bảng model và các luồng tạo shop, phân quyền, sản phẩm, checkout, thanh toán, tồn kho, dựng trang. Mỗi luồng ghi route → middleware → request → controller → service → dữ liệu → test, có liên kết đến file và tên hàm sau refactor. Tái sử dụng tài liệu sẵn có. Soát liên kết sau khi di chuyển.
 
 Kiểm tra độc lập bằng ba câu hỏi. Hạn mức sản phẩm được kiểm tra ở đâu? Điều gì ngăn hai lần đặt hàng trừ tồn hai lần? Vì sao bản nháp chưa hiển thị trên storefront? Mỗi câu phải lần được từ README đến code và test cụ thể.
 
-### [ ] R8 · Nghiệm thu toàn bộ
+### [x] R8 · Nghiệm thu toàn bộ · [Kết quả](BACKEND_REFACTOR_RESULTS.md)
+
+Kết quả nghiệm thu R8 ngày 20/12/2026 tại `dd5a398` đã ghi trong [BACKEND_REFACTOR_RESULTS.md](BACKEND_REFACTOR_RESULTS.md) (§4–§6). Quay lui R8 chỉ chạm tài liệu (`BACKEND_REFACTOR_RESULTS.md` và mục R8/liên kết kết quả trong kế hoạch này), không chạm code, test, route, migration hay frontend.
 
 - Chạy lại composer test, composer lint, git diff --check và đối chiếu danh sách route với R0. Báo tách biệt test bỏ qua, lỗi cũ và lỗi mới. Chưa nghiệm thu khi test hoặc lint chưa đạt.
 - Xác minh trên PostgreSQL tạm các ranh giới tenant và tính đồng thời. Kiểm tra frontend hiện có với backend local cô lập cho đăng nhập, chọn shop, tạo sản phẩm, giỏ hàng, COD, QR và publish. Đọc frontend/AGENTS.md trước khi chạy, bảo toàn E2E đang sửa và ghi rõ luồng nào dùng mock.
