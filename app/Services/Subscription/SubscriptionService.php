@@ -124,36 +124,6 @@ class SubscriptionService
         return $subscription->fresh('plan');
     }
 
-    public function subscribe(User $user, ?int $planId = null): Subscription
-    {
-        $subscription = $this->latestUnassigned($user);
-
-        if ($subscription !== null) {
-            $this->advance($subscription);
-
-            if ($this->usable($subscription)) {
-                throw ValidationException::withMessages([
-                    'subscription' => ['Tài khoản đang có gói cước hoạt động.'],
-                ]);
-            }
-        }
-
-        $plan = $this->resolvePlan($planId);
-        $startsAt = now();
-        $endsAt = $startsAt->copy()->addMonthNoOverflow();
-
-        $subscription ??= new Subscription(['user_id' => $user->id, 'tenant_id' => null]);
-
-        $subscription->fill([
-            'plan_id' => $plan->id,
-            'status' => self::ACTIVE,
-            'starts_at' => $startsAt,
-            'ends_at' => $endsAt,
-        ])->save();
-
-        return $subscription->fresh('plan');
-    }
-
     public function attachTenant(User $user, Tenant $tenant): ?Subscription
     {
         return DB::connection($this->centralConnection())->transaction(function () use ($user, $tenant) {
@@ -197,22 +167,7 @@ class SubscriptionService
         if ($subscription->status === self::TRIALING
             && $subscription->trial_ends_at !== null
             && $subscription->trial_ends_at->lessThanOrEqualTo($now)) {
-            if (! $subscription->tenant_id) {
-                $subscription->forceFill(['status' => self::EXPIRED])->save();
-
-                return $subscription;
-            }
-
-            $startsAt = $subscription->trial_ends_at->copy();
-            $endsAt = $startsAt->copy()->addMonthNoOverflow();
-
-            $subscription->forceFill([
-                'status' => self::ACTIVE,
-                'starts_at' => $startsAt,
-                'ends_at' => $endsAt,
-            ])->save();
-
-            $this->recordInvoice($subscription, $startsAt, $endsAt, 'Chuyển từ dùng thử sang gói trả phí');
+            $subscription->forceFill(['status' => self::EXPIRED])->save();
 
             return $subscription;
         }

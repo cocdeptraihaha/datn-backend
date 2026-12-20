@@ -10,7 +10,7 @@ class ProcessSubscriptions extends Command
 {
     protected $signature = 'subscriptions:process';
 
-    protected $description = 'Chuyển gói dùng thử sang trả phí (hoá đơn pending) và đánh dấu gói hết kỳ là hết hiệu lực';
+    protected $description = 'Đánh dấu gói dùng thử hoặc gói trả phí đã hết kỳ là hết hiệu lực';
 
     public function handle(SubscriptionService $subscriptions): int
     {

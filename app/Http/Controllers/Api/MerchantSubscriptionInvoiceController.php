@@ -10,9 +10,12 @@ use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\UserTenant;
 use App\Services\Platform\BillingService;
+use App\Services\Platform\PlatformInvoicePdfService;
+use App\Services\Platform\SaasBankHubService;
 use App\Services\Subscription\SubscriptionManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -22,6 +25,8 @@ class MerchantSubscriptionInvoiceController extends Controller
     public function __construct(
         private readonly BillingService $billing,
         private readonly SubscriptionManager $subscriptions,
+        private readonly SaasBankHubService $saasBankHub,
+        private readonly PlatformInvoicePdfService $invoicePdf,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -184,8 +189,62 @@ class MerchantSubscriptionInvoiceController extends Controller
         }
 
         $row['reconciliation'] = $this->billing->reconcile($invoice);
+        $row['can_simulate'] = $this->saasBankHub->canSimulate($invoice, $request->user());
+        $row['can_download_pdf'] = $invoice->status === 'paid';
 
         return ApiResponse::item($row);
+    }
+
+    public function simulate(Request $request, PlatformInvoice $invoice): JsonResponse
+    {
+        $this->authorizeOwner($request, $invoice);
+        abort_unless($this->saasBankHub->simulationAvailable(), 404);
+
+        $result = $this->saasBankHub->simulate($invoice, $request->user());
+
+        if ($result['outcome'] === 'not_payable') {
+            $fresh = $result['invoice'];
+            $message = match (true) {
+                $fresh->status !== 'pending' => 'Chỉ hoá đơn đang chờ thanh toán mới có thể mô phỏng.',
+                $fresh->expires_at === null || $fresh->expires_at->lessThanOrEqualTo(now()) => 'Hoá đơn đã hết hạn thanh toán.',
+                default => 'Hoá đơn không đủ điều kiện thanh toán sandbox.',
+            };
+
+            throw ValidationException::withMessages(['invoice' => [$message]]);
+        }
+
+        if ($result['outcome'] === 'failed') {
+            abort(502, ($result['state'] ?? null) === 'rejected'
+                ? 'SePay Bank Hub sandbox không xử lý được yêu cầu.'
+                : 'Chưa xác định được kết quả mô phỏng SePay. Vui lòng chờ IPN hoặc tra cứu trước khi thử lại.');
+        }
+
+        $fresh = $result['invoice']->load(['tenant:id,data', 'plan:id,name']);
+        $row = $this->invoiceRow($fresh);
+        $row['can_simulate'] = $this->saasBankHub->canSimulate($fresh, $request->user());
+        $row['can_download_pdf'] = $fresh->status === 'paid';
+        $row['accepted'] = true;
+        $row['duplicate'] = (bool) ($result['duplicate'] ?? false);
+        $row['simulation_state'] = $result['simulation_state'] ?? null;
+        $row['simulation_reference'] = $result['simulation_reference'] ?? null;
+
+        return ApiResponse::item($row, 202, ['Cache-Control' => 'no-store']);
+    }
+
+    public function pdf(Request $request, PlatformInvoice $invoice): Response|JsonResponse
+    {
+        $this->authorizeRead($request, $invoice);
+
+        if ($invoice->status !== 'paid') {
+            return response()->json([
+                'message' => 'Hoá đơn chưa thanh toán, chưa có file PDF.',
+                'code' => 'invoice_not_paid',
+            ], 409);
+        }
+
+        $invoice->load(['tenant:id,data', 'plan:id,name']);
+
+        return $this->invoicePdf->render($invoice)->download($this->invoicePdf->filename($invoice));
     }
 
     public function instructions(Request $request, PlatformInvoice $invoice): JsonResponse
@@ -235,6 +294,17 @@ class MerchantSubscriptionInvoiceController extends Controller
             ->exists();
 
         abort_unless($allowed, 403, 'Forbidden: hoá đơn không thuộc cửa hàng của bạn.');
+    }
+
+    private function authorizeOwner(Request $request, PlatformInvoice $invoice): void
+    {
+        $allowed = UserTenant::query()
+            ->where('user_id', $request->user()->id)
+            ->where('tenant_id', $invoice->tenant_id)
+            ->where('role', 'owner')
+            ->exists();
+
+        abort_unless($allowed, 403, 'Forbidden: chỉ chủ cửa hàng mới được mô phỏng thanh toán.');
     }
 
     private function userIsOwner($user, string $tenantId): bool

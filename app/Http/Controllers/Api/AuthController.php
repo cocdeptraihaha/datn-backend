@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ForgotPasswordRequest;
 use App\Http\Requests\Api\LoginRequest;
 use App\Http\Requests\Api\RegisterRequest;
+use App\Http\Requests\Api\RequestRegisterOtpRequest;
 use App\Http\Requests\Api\ResetPasswordRequest;
 use App\Http\Requests\Api\StoreCreationRequest;
 use App\Http\Resources\TenantResource;
@@ -13,6 +14,7 @@ use App\Http\Resources\UserResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
+use App\Services\Auth\MerchantRegistrationOtpService;
 use App\Services\Platform\AccountSecurityService;
 use App\Services\Subscription\SubscriptionService;
 use App\Services\Tenant\TenantPoolService;
@@ -26,15 +28,69 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    public function register(RegisterRequest $request): JsonResponse
-    {
+    public function requestRegisterOtp(
+        RequestRegisterOtpRequest $request,
+        MerchantRegistrationOtpService $otp,
+    ): JsonResponse {
+        $outcome = $otp->send($request->validated('email'), (string) $request->ip());
+
+        if ($outcome['status'] === 'sent') {
+            return response()->json(['message' => 'Mã xác minh đã được gửi tới email.']);
+        }
+
+        if ($outcome['status'] === 'cooldown') {
+            return response()->json([
+                'message' => 'Vui lòng chờ '.$outcome['retry_after'].' giây trước khi gửi lại mã.',
+                'code' => 'register_otp_cooldown',
+                'retry_after' => $outcome['retry_after'],
+            ], 429);
+        }
+
+        if ($outcome['status'] === 'ip_limited') {
+            return response()->json([
+                'message' => 'Bạn đã gửi quá nhiều mã. Vui lòng thử lại sau.',
+                'code' => 'too_many_requests',
+                'retry_after' => $outcome['retry_after'] ?? 600,
+            ], 429);
+        }
+
+        return response()->json([
+            'message' => 'Không thể gửi mã xác minh. Vui lòng thử lại.',
+        ], 503);
+    }
+
+    public function register(
+        RegisterRequest $request,
+        MerchantRegistrationOtpService $otp,
+    ): JsonResponse {
         $validated = $request->validated();
+
+        $result = $otp->verify($validated['email'], (string) $request->ip(), $validated['otp']);
+
+        if ($result === 'ip_limited') {
+            return response()->json([
+                'message' => 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.',
+                'code' => 'too_many_attempts',
+            ], 429);
+        }
+
+        if ($result !== 'ok') {
+            throw ValidationException::withMessages([
+                'otp' => [
+                    $result === 'invalid_code'
+                        ? 'Mã xác minh không chính xác.'
+                        : 'Mã xác minh không hợp lệ hoặc đã hết hạn.',
+                ],
+            ]);
+        }
 
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
         ]);
+
+        $user->forceFill(['email_verified_at' => now()])->save();
 
         $token = $user->createToken('auth_token')->plainTextToken;
 

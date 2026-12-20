@@ -54,6 +54,7 @@ Route::prefix('auth')->group(function () {
     });
 
     Route::middleware('host.scope:admin')->group(function () {
+        Route::post('/register/otp', [AuthController::class, 'requestRegisterOtp']);
         Route::post('/register', [AuthController::class, 'register']);
     });
 
@@ -83,6 +84,9 @@ Route::middleware(['auth:sanctum', 'token.actor:merchant', 'host.scope:admin'])
         Route::get('/invoices', [MerchantSubscriptionInvoiceController::class, 'index']);
         Route::post('/invoices', [MerchantSubscriptionInvoiceController::class, 'store']);
         Route::get('/invoices/{invoice}', [MerchantSubscriptionInvoiceController::class, 'show']);
+        Route::post('/invoices/{invoice}/simulate', [MerchantSubscriptionInvoiceController::class, 'simulate'])
+            ->middleware('throttle:20,1');
+        Route::get('/invoices/{invoice}/pdf', [MerchantSubscriptionInvoiceController::class, 'pdf']);
         Route::get('/invoices/{invoice}/payment-instructions', [MerchantSubscriptionInvoiceController::class, 'instructions']);
     });
 

@@ -24,6 +24,13 @@ class SubscriptionManager
     {
         $now = now();
 
+        Subscription::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'trialing')
+            ->whereNotNull('trial_ends_at')
+            ->where('trial_ends_at', '<=', $now)
+            ->update(['status' => 'expired']);
+
         return Subscription::query()
             ->with('plan')
             ->where('tenant_id', $tenant->id)

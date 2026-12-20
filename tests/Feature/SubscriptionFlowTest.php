@@ -68,22 +68,25 @@ class SubscriptionFlowTest extends TestCase
             ->assertUnprocessable();
     }
 
-    public function test_account_can_subscribe_directly(): void
+    public function test_direct_subscribe_is_rejected_without_creating_a_subscription(): void
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
 
-        $this->postJson('http://localhost/api/subscription/subscribe')
-            ->assertCreated()
-            ->assertJsonPath('meta.status', 'active')
-            ->assertJsonPath('meta.can_create_store', true)
-            ->assertJsonPath('meta.plan.slug', 'starter');
+        $this->postJson('http://localhost/api/subscription/subscribe', ['plan_id' => $this->plan->id])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'subscription_requires_store')
+            ->assertJsonPath(
+                'message',
+                'Không thể mua gói trả phí trước khi tạo cửa hàng. Hãy bắt đầu dùng thử miễn phí để tạo cửa hàng, sau đó mua hoặc gia hạn gói qua hoá đơn đăng ký trong trang quản trị.',
+            );
 
-        $subscription = Subscription::query()->where('user_id', $user->id)->firstOrFail();
-
-        $this->assertSame('active', $subscription->status);
-        $this->assertNotNull($subscription->ends_at);
-        $this->assertTrue($subscription->ends_at->isFuture());
+        $this->assertSame(0, Subscription::query()->where('user_id', $user->id)->count());
+        $this->assertSame(0, PlatformInvoice::query()->count());
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'none')
+            ->assertJsonPath('data.can_create_store', false);
     }
 
     public function test_store_creation_requires_a_subscription(): void
@@ -121,11 +124,11 @@ class SubscriptionFlowTest extends TestCase
         $this->assertSame('trialing', $subscription->status);
     }
 
-    public function test_trial_converts_to_paid_after_expiry_when_a_store_exists(): void
+    public function test_expired_assigned_trial_expires_on_reads_without_invoice_or_self_activation(): void
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
-        $this->poolTenant('poolconvert1');
+        $tenant = $this->poolTenant('poolconvert1');
 
         $this->postJson('http://localhost/api/subscription/trial')->assertCreated();
         $this->postJson('http://localhost/api/auth/stores', [
@@ -133,17 +136,31 @@ class SubscriptionFlowTest extends TestCase
             'domain' => 'convert-shop',
         ])->assertCreated();
 
+        $subscription = Subscription::query()->where('user_id', $user->id)->firstOrFail();
+        $this->assertSame($tenant->id, $subscription->tenant_id);
+        $trialEndsAt = $subscription->trial_ends_at->toIso8601String();
+        $endsAt = $subscription->ends_at->toIso8601String();
+
         $this->travel(8)->days();
 
-        $this->getJson('http://localhost/api/subscription')
-            ->assertOk()
-            ->assertJsonPath('data.status', 'active')
-            ->assertJsonPath('data.can_create_store', true);
+        for ($read = 0; $read < 2; $read++) {
+            $this->getJson('http://localhost/api/subscription')
+                ->assertOk()
+                ->assertJsonPath('data.status', 'expired')
+                ->assertJsonPath('data.is_trial', false)
+                ->assertJsonPath('data.can_create_store', false)
+                ->assertJsonPath('data.can_provision_new_store', false)
+                ->assertJsonPath('data.trial_available', false);
+        }
 
-        $this->assertSame(1, PlatformInvoice::query()->count());
+        $subscription->refresh();
+        $this->assertSame('expired', $subscription->status);
+        $this->assertSame($trialEndsAt, $subscription->trial_ends_at->toIso8601String());
+        $this->assertSame($endsAt, $subscription->ends_at->toIso8601String());
+        $this->assertSame(0, PlatformInvoice::query()->count());
     }
 
-    public function test_scheduled_command_converts_expired_trials(): void
+    public function test_scheduled_command_expires_assigned_trials_without_invoice(): void
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
@@ -160,10 +177,10 @@ class SubscriptionFlowTest extends TestCase
         $this->artisan('subscriptions:process')->assertSuccessful();
 
         $this->assertSame(
-            'active',
+            'expired',
             Subscription::query()->where('user_id', $user->id)->value('status'),
         );
-        $this->assertSame(1, PlatformInvoice::query()->count());
+        $this->assertSame(0, PlatformInvoice::query()->count());
     }
 
     public function test_expired_trial_without_a_store_blocks_creation(): void
@@ -178,12 +195,21 @@ class SubscriptionFlowTest extends TestCase
         $this->getJson('http://localhost/api/subscription')
             ->assertOk()
             ->assertJsonPath('data.status', 'expired')
-            ->assertJsonPath('data.can_create_store', false);
+            ->assertJsonPath('data.can_create_store', false)
+            ->assertJsonPath('data.trial_available', false);
+
+        $this->postJson('http://localhost/api/subscription/trial')
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.subscription.0', 'Tài khoản đã sử dụng gói dùng thử trước đó.');
+
+        $this->assertSame(1, Subscription::query()->where('user_id', $user->id)->count());
+        $this->assertSame('expired', Subscription::query()->where('user_id', $user->id)->value('status'));
 
         $this->postJson('http://localhost/api/auth/stores', [
             'store_id' => 'late-shop',
             'domain' => 'late-shop',
         ])->assertStatus(402);
+        $this->assertSame(0, Tenant::query()->where('id', 'late-shop')->count());
     }
 
     private function poolTenant(string $id): Tenant

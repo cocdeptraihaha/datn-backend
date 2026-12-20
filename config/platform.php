@@ -57,6 +57,7 @@ return [
 
     'billing' => [
         'invoice_expiry_days' => (int) env('PLATFORM_INVOICE_EXPIRY_DAYS', 7),
+        'bank_account_xid' => env('PLATFORM_SAAS_BANK_ACCOUNT_XID'),
         'vietqr' => [
             'base_url' => env('PLATFORM_VIETQR_BASE_URL', 'https://img.vietqr.io/image'),
             'template' => env('PLATFORM_VIETQR_TEMPLATE', 'compact2'),

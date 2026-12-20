@@ -148,3 +148,40 @@ Chỉ dùng sau khi lệnh hết hạn mới của đợt thanh toán đã đư�
 - Không chạy migration, không tạo/khôi phục dữ liệu, không gọi SePay sandbox trực tiếp, không gửi IPN hợp lệ.
 - Không đụng service khác (php-fpm, PostgreSQL, PgBouncer, queue worker, tunnel của dịch vụ khác).
 - Workflow và script từ chối mọi tham số/đường dẫn ngoài giao thức đã định; log chỉ là cờ boolean hoặc token trạng thái an toàn.
+
+## 6. Hóa đơn dịch vụ SaaS sandbox (SePay Bank Hub)
+
+Phần này chỉ dùng tài khoản và giao dịch **SePay Bank Hub sandbox** cho hóa đơn dịch vụ của nền tảng, tách hoàn toàn khỏi thanh toán đơn hàng của cửa hàng. Không thu tiền thật.
+
+### Biến môi trường
+
+Cấu hình trong `.env` (mẫu ở `.env.example`):
+
+| Biến | Ý nghĩa |
+|---|---|
+| `SEPAY_SAAS_ENVIRONMENT` | Bắt buộc `sandbox`. Giá trị khác sẽ fail closed, hóa đơn không được ghi nhận thanh toán. |
+| `SEPAY_SAAS_WEBHOOK_SECRET` | Bí mật ký webhook SaaS hiện có `POST /api/webhooks/sepay-saas` (giữ nguyên hợp đồng cũ). |
+| `SEPAY_SAAS_SIMULATION_ENABLED` | Cờ bật nút/API mô phỏng hóa đơn SaaS. Mặc định `false`. |
+| `PLATFORM_SAAS_BANK_ACCOUNT_XID` | XID tài khoản ngân hàng nền tảng đã liên kết SePay Bank Hub sandbox. Có thể dùng chung tài khoản sandbox với cửa hàng miễn là tham chiếu trong giao dịch tách biệt tuyệt đối. |
+| `PLATFORM_SAAS_BANK_BIN`, `PLATFORM_SAAS_BANK_NAME`, `PLATFORM_SAAS_BANK_ACCOUNT`, `PLATFORM_SAAS_BANK_HOLDER` | Thông tin VietQR sandbox cho hướng dẫn thanh toán và xác minh số tài khoản nền tảng. |
+| `SEPAY_CLIENT_ID`, `SEPAY_CLIENT_SECRET`, `SEPAY_BANK_HUB_IPN_KEY` | Thông tin xác thực dùng chung transport Bank Hub sandbox và xác thực IPN `Authorization: Apikey ...`. |
+
+`PLATFORM_SAAS_BANK_ACCOUNT_XID` phải là UUID hợp lệ. Tài khoản sandbox có thể đồng thời nhận đơn hàng của cửa hàng, nhưng phân luồng dựa trên **tham chiếu tách biệt** chứ không chỉ XID:
+
+- Giao dịch chỉ có một mã đơn hợp lệ `BH{connection_id}X{16hex}` đi vào luồng đối soát đơn hàng hiện có, kể cả khi `bank_account_xid` và số tài khoản trùng tài khoản nền tảng.
+- Giao dịch chỉ được coi là hóa đơn dịch vụ khi đồng thời: `bank_account_xid` khớp `PLATFORM_SAAS_BANK_ACCOUNT_XID`, `account_number` khớp chính xác `PLATFORM_SAAS_BANK_ACCOUNT`, và nội dung có duy nhất một mã hóa đơn (`invoice_number`) rõ ràng.
+- Payload có cả tham chiếu đơn hàng và hóa đơn (mixed) không thanh toán cả hai. Không có cơ chế fallback chỉ dựa vào số tiền.
+- `account_number` hoặc XID không khớp, tham chiếu hóa đơn mơ hồ/không tồn tại thì hóa đơn giữ `pending`, không ghi giao dịch.
+
+### Hợp đồng merchant
+
+- `GET /api/subscription/invoices/{invoice}` (chủ cửa hàng hoặc admin cùng shop): giữ nguyên các trường cũ và bổ sung ở cấp đầu dòng `can_simulate` (boolean) và `can_download_pdf` (boolean). `can_simulate` chỉ `true` khi bật cờ sandbox, đúng chủ cửa hàng, hóa đơn đang `pending`, chưa hết hạn, đủ điều kiện thanh toán sandbox, cấu hình QR nền tảng đủ (`bank_bin`, `account_number`, `account_holder`) và chưa có lần mô phỏng đang chờ/đã nhận/không chắc chắn.
+- `POST /api/subscription/invoices/{invoice}/simulate` (chỉ chủ cửa hàng, không body, có throttle): gọi `POST /transaction/create` của SePay Bank Hub sandbox với `bank_account_xid = PLATFORM_SAAS_BANK_ACCOUNT_XID`, `transfer_type = credit`, `amount` và `transaction_content = invoice_number` do server suy ra. Trả HTTP `202` với hóa đơn vẫn `pending`; gọi lặp khi đã gửi/đang xử lý trả `202` kèm `duplicate = true`, không gọi SePay lần hai. Nút mô phỏng **không bao giờ** đánh dấu hóa đơn đã thanh toán.
+- `GET /api/subscription/invoices/{invoice}/pdf`: chỉ chủ cửa hàng hoặc admin cùng shop, chỉ hóa đơn `paid`, trả file PDF A4 tiếng Việt (DejaVu Sans) tiêu đề “Hóa đơn dịch vụ”, có nhãn Sandbox riêng, tên cửa hàng, gói, kỳ thanh toán, tạm tính, giảm giá, tổng cộng, mã tham chiếu, ngày thanh toán và ghi chú không phải hóa đơn GTGT. Hóa đơn chưa thanh toán trả `409` `code=invoice_not_paid`.
+
+### Xác nhận thanh toán qua IPN
+
+- Dùng lại endpoint đã xác thực `POST /api/webhooks/sepay-bank-hub` (`Authorization: Apikey <SEPAY_BANK_HUB_IPN_KEY>`). Payload được kiểm `transfer_type`, `transaction_id`, `bank_account_xid`, `account_number`, `amount`, `currency` tùy chọn, `content`/`payment_code`.
+- Luồng SaaS chỉ xử lý khi XID nền tảng khớp, số tài khoản nền tảng khớp chính xác và tham chiếu hóa đơn rõ ràng; yêu cầu giao dịch `credit`, số tiền **VND nguyên chính xác** (không làm tròn phần thập phân), đúng `invoice_number` và đúng `currency` (mặc định `VND`), rồi gọi `BillingService::applyGatewayEvent` với provider `sepay_bank_hub_saas`.
+- Xử lý khóa/idempotent theo `(provider, event_id)` với `event_id = transaction_id`: IPN lặp của cùng provider không tạo giao dịch thứ hai; giao dịch khác cho hóa đơn đã `paid` trả `duplicate_payment`; sai tiền/nội dung/tiền tệ/số tiền không nguyên ghi `saas_payment_reconciliations` và giữ hóa đơn `pending`; giao dịch `debit` bị bỏ qua, không ghi tiền. Hóa đơn chỉ chuyển `paid` sau khi IPN hợp lệ được xử lý; gia hạn/đổi gói theo đúng `BillingService` hiện có.
+- Webhook SaaS cũ `POST /api/webhooks/sepay-saas` và luồng Bank Hub sandbox của đơn hàng được giữ nguyên. Không có cuộc gọi nhà cung cấp thật khi kiểm thử: dùng HTTP fake và SQLite cô lập.

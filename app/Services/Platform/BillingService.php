@@ -234,6 +234,18 @@ class BillingService
         ];
     }
 
+    public function invoiceEligibleForSandboxPayment(PlatformInvoice $invoice): bool
+    {
+        $result = $this->verifyIncomingPayment($invoice, [
+            'reference' => (string) $invoice->invoice_number,
+            'amount' => (string) $invoice->amount,
+            'currency' => strtoupper((string) ($invoice->currency ?: 'VND')),
+            'environment' => 'sandbox',
+        ]);
+
+        return $result['ok'];
+    }
+
     /**
      * @return array{invoice: PlatformInvoice, transaction: ?SaasTransaction}
      */
@@ -629,10 +641,26 @@ class BillingService
      */
     private function verifyIncomingPayment(PlatformInvoice $invoice, array $payload): array
     {
-        $expectedCents = $this->toCents((string) $invoice->amount);
-        $receivedCents = isset($payload['amount']) && is_numeric($payload['amount'])
-            ? $this->toCents((string) $payload['amount'])
-            : null;
+        $invoiceCurrency = strtoupper((string) ($invoice->currency ?: 'VND'));
+        $isWholeVnd = $invoiceCurrency === 'VND';
+        $expectedWhole = $isWholeVnd ? $this->toWholeVnd((string) $invoice->amount) : null;
+        $expectedCents = $isWholeVnd
+            ? ($expectedWhole === null ? 0 : $expectedWhole * 100)
+            : $this->toCents((string) $invoice->amount);
+        $hasAmount = array_key_exists('amount', $payload)
+            && $payload['amount'] !== null
+            && $payload['amount'] !== '';
+
+        if (! $hasAmount) {
+            $receivedCents = null;
+        } elseif ($isWholeVnd) {
+            $receivedWhole = $this->toWholeVnd($payload['amount']);
+            $receivedCents = $receivedWhole === null ? null : $receivedWhole * 100;
+        } else {
+            $receivedCents = is_numeric($payload['amount'])
+                ? $this->toCents((string) $payload['amount'])
+                : null;
+        }
 
         if ((string) config('services.sepay_saas.environment', 'sandbox') !== 'sandbox') {
             return ['ok' => false, 'issue' => 'environment_unconfigured', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
@@ -664,16 +692,46 @@ class BillingService
             return ['ok' => false, 'issue' => 'reference_mismatch', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
         }
 
-        if ($receivedCents === null) {
-            return ['ok' => false, 'issue' => 'amount_missing', 'received_cents' => null, 'expected_cents' => $expectedCents];
+        $currency = is_string($payload['currency'] ?? null) ? strtoupper(trim($payload['currency'])) : null;
+
+        if ($currency !== null && $currency !== '' && $currency !== strtoupper((string) ($invoice->currency ?: 'VND'))) {
+            return ['ok' => false, 'issue' => 'currency_mismatch', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
         }
 
-        if ($receivedCents < $expectedCents) {
-            return ['ok' => false, 'issue' => 'underpaid', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
-        }
+        if ($isWholeVnd) {
+            if ($expectedWhole === null) {
+                return ['ok' => false, 'issue' => 'invalid_amount', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
+            }
 
-        if ($receivedCents > $expectedCents) {
-            return ['ok' => false, 'issue' => 'overpaid', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
+            if (! $hasAmount) {
+                return ['ok' => false, 'issue' => 'amount_missing', 'received_cents' => null, 'expected_cents' => $expectedCents];
+            }
+
+            $receivedWhole = $this->toWholeVnd($payload['amount']);
+
+            if ($receivedWhole === null) {
+                return ['ok' => false, 'issue' => 'invalid_amount', 'received_cents' => null, 'expected_cents' => $expectedCents];
+            }
+
+            if ($receivedWhole < $expectedWhole) {
+                return ['ok' => false, 'issue' => 'underpaid', 'received_cents' => $receivedWhole * 100, 'expected_cents' => $expectedCents];
+            }
+
+            if ($receivedWhole > $expectedWhole) {
+                return ['ok' => false, 'issue' => 'overpaid', 'received_cents' => $receivedWhole * 100, 'expected_cents' => $expectedCents];
+            }
+        } else {
+            if ($receivedCents === null) {
+                return ['ok' => false, 'issue' => 'amount_missing', 'received_cents' => null, 'expected_cents' => $expectedCents];
+            }
+
+            if ($receivedCents < $expectedCents) {
+                return ['ok' => false, 'issue' => 'underpaid', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
+            }
+
+            if ($receivedCents > $expectedCents) {
+                return ['ok' => false, 'issue' => 'overpaid', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
+            }
         }
 
         $tenant = Tenant::query()->find($invoice->tenant_id);
@@ -847,8 +905,10 @@ class BillingService
             'underpaid' => 'Số tiền nhận thiếu so với hoá đơn; chưa ghi nhận thanh toán.',
             'overpaid' => 'Số tiền nhận vượt quá hoá đơn; chưa ghi nhận thanh toán.',
             'amount_missing' => 'Thiếu số tiền thanh toán.',
+            'invalid_amount' => 'Số tiền thanh toán VND không hợp lệ.',
             'reference_missing' => 'Thiếu nội dung tham chiếu thanh toán.',
             'reference_mismatch' => 'Nội dung tham chiếu không khớp hoá đơn.',
+            'currency_mismatch' => 'Loại tiền tệ không khớp hoá đơn.',
             'expired' => 'Hoá đơn đã hết hạn thanh toán.',
             'expiry_missing' => 'Hoá đơn thiếu thời hạn thanh toán.',
             'environment_invalid' => 'Giao dịch không ở môi trường sandbox hợp lệ.',
@@ -889,6 +949,35 @@ class BillingService
         $float = round((float) $normalized, 2);
 
         return (int) round($float * 100);
+    }
+
+    private function toWholeVnd(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value >= 0 && $value <= 999_999_999_999 ? $value : null;
+        }
+
+        if (is_float($value)) {
+            if (! is_finite($value) || $value < 0 || $value > 999_999_999_999 || floor($value) !== $value) {
+                return null;
+            }
+
+            return (int) $value;
+        }
+
+        if (is_string($value)) {
+            $trimmed = trim($value);
+
+            if (preg_match('/\A\d{1,12}(?:\.0+)?\z/', $trimmed) !== 1) {
+                return null;
+            }
+
+            $whole = (int) explode('.', $trimmed, 2)[0];
+
+            return $whole <= 999_999_999_999 ? $whole : null;
+        }
+
+        return null;
     }
 
     private function toCentsOrNull(?float $amount): ?int

@@ -32,6 +32,59 @@ class BankHubService
             && $this->enabled();
     }
 
+    public function saasAccountXid(): ?string
+    {
+        $xid = trim((string) (config('platform.billing.bank_account_xid')
+            ?: config('platform.billing.vietqr.bank_account_xid')
+            ?: config('services.sepay_saas.bank_account_xid')
+            ?: ''));
+
+        return Str::isUuid($xid) ? strtolower($xid) : null;
+    }
+
+    public function saasAccountNumber(): ?string
+    {
+        $number = trim((string) config('platform.billing.vietqr.account_number', ''));
+
+        return $number !== '' ? $number : null;
+    }
+
+    public function saasQrConfigured(): bool
+    {
+        $qr = (array) config('platform.billing.vietqr', []);
+
+        foreach (['bank_bin', 'account_number', 'account_holder'] as $field) {
+            if (trim((string) ($qr[$field] ?? '')) === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function saasSandboxEnvironment(): bool
+    {
+        return (string) config('services.sepay_saas.environment', 'sandbox') === 'sandbox';
+    }
+
+    public function saasSimulationEnabled(): bool
+    {
+        return config('services.sepay_saas.simulation_enabled') === true
+            && self::BASE_URL === 'https://bankhub-api-sandbox.sepay.vn/v1'
+            && $this->saasSandboxEnvironment()
+            && $this->saasAccountXid() !== null
+            && $this->saasQrConfigured()
+            && filled(config('services.sepay_bank_hub.client_id'))
+            && filled(config('services.sepay_bank_hub.client_secret'));
+    }
+
+    public function saasIpnEnabled(): bool
+    {
+        return $this->saasSandboxEnvironment()
+            && $this->saasAccountXid() !== null
+            && filled(config('services.sepay_bank_hub.ipn_key'));
+    }
+
     public function connection(): ?BankHubConnection
     {
         return BankHubConnection::query()->where('tenant_id', tenant('id'))->first();
@@ -158,11 +211,25 @@ class BankHubService
      */
     public function simulate(BankHubPayment $payment): array
     {
+        return $this->simulateCreditTransaction(
+            (string) $payment->account_xid,
+            (int) $payment->amount_vnd,
+            (string) $payment->transfer_code,
+        );
+    }
+
+    public function simulateSaasTransaction(string $bankAccountXid, int $amount, string $content): array
+    {
+        return $this->simulateCreditTransaction($bankAccountXid, $amount, $content);
+    }
+
+    private function simulateCreditTransaction(string $bankAccountXid, int $amount, string $transactionContent): array
+    {
         $payload = [
-            'bank_account_xid' => $payment->account_xid,
+            'bank_account_xid' => $bankAccountXid,
             'transfer_type' => 'credit',
-            'amount' => $payment->amount_vnd,
-            'transaction_content' => $payment->transfer_code,
+            'amount' => $amount,
+            'transaction_content' => $transactionContent,
         ];
 
         try {

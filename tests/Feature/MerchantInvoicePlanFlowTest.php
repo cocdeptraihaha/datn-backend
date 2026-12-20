@@ -393,4 +393,104 @@ class MerchantInvoicePlanFlowTest extends TestCase
         $this->assertSame('tenant_invalid', $this->payViaWebhook($poolInvoice));
         $this->assertSame('pending', $poolInvoice->fresh()->status);
     }
+
+    public function test_trial_same_plan_renewal_before_expiry_activates_once_and_survives_trial_end(): void
+    {
+        $tenant = $this->makeTenant('trial-renew-tenant');
+        $owner = $this->addOwner($tenant);
+        $plan = $this->plan('trial-renew', 100000);
+        $trialEndsAt = now()->addDays(7)->startOfSecond();
+        $trial = Subscription::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $owner->id,
+            'plan_id' => $plan->id,
+            'status' => 'trialing',
+            'starts_at' => now(),
+            'ends_at' => $trialEndsAt->copy(),
+            'trial_ends_at' => $trialEndsAt->copy(),
+        ]);
+
+        Sanctum::actingAs($owner);
+        $invoice = $this->postJson('http://localhost/api/subscription/invoices', [
+            'tenant_id' => $tenant->id,
+            'plan_id' => $plan->id,
+            'idempotency_key' => 'trial-renew-1',
+        ])->assertCreated()
+            ->assertJsonPath('data.kind', 'renewal')
+            ->assertJsonPath('data.subscription_id', $trial->id)
+            ->assertJsonPath('data.source_subscription_id', $trial->id)
+            ->assertJsonPath('data.billing_start', $trialEndsAt->toDateString())
+            ->assertJsonPath('data.billing_end', $trialEndsAt->copy()->addMonthNoOverflow()->toDateString());
+
+        $invoiceModel = PlatformInvoice::query()->findOrFail($invoice->json('data.id'));
+        $expectedEnd = $trialEndsAt->copy()->addMonthNoOverflow();
+
+        $this->assertSame('processed', $this->payViaWebhook($invoiceModel));
+
+        $trial->refresh();
+        $this->assertSame('active', $trial->status);
+        $this->assertTrue($trial->ends_at->equalTo($expectedEnd));
+
+        $this->assertSame('duplicate_payment', $this->payViaWebhook($invoiceModel));
+        $this->assertSame('duplicate_payment', $this->payViaWebhook($invoiceModel, null, null, 'evt-trial-renew-second'));
+        $this->assertTrue($trial->fresh()->ends_at->equalTo($expectedEnd));
+        $this->assertSame(1, SaasTransaction::query()->where('type', 'payment')->count());
+
+        $this->travel(8)->days();
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active');
+        $this->artisan('subscriptions:process')->assertSuccessful();
+
+        $trial->refresh();
+        $this->assertSame('active', $trial->status);
+        $this->assertTrue($trial->ends_at->equalTo($expectedEnd));
+        $this->assertSame(1, Subscription::query()->where('tenant_id', $tenant->id)->count());
+    }
+
+    public function test_expired_assigned_trial_stays_expired_until_paid_invoice_activates_plan(): void
+    {
+        $tenant = $this->makeTenant('trial-expired-tenant');
+        $owner = $this->addOwner($tenant);
+        $plan = $this->plan('trial-expired', 100000);
+        $trialEndsAt = now()->addDays(7)->startOfSecond();
+        $trial = Subscription::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $owner->id,
+            'plan_id' => $plan->id,
+            'status' => 'trialing',
+            'starts_at' => now(),
+            'ends_at' => $trialEndsAt->copy(),
+            'trial_ends_at' => $trialEndsAt->copy(),
+        ]);
+
+        Sanctum::actingAs($owner);
+        $this->travel(8)->days();
+
+        $invoice = $this->postJson('http://localhost/api/subscription/invoices', [
+            'tenant_id' => $tenant->id,
+            'plan_id' => $plan->id,
+            'idempotency_key' => 'expired-trial-buy-1',
+        ])->assertCreated()
+            ->assertJsonPath('data.kind', 'plan_change')
+            ->assertJsonPath('data.subscription_id', null)
+            ->assertJsonPath('data.source_subscription_id', $trial->id);
+
+        $this->assertSame('expired', $trial->fresh()->status);
+        $this->assertSame(0, PlatformInvoice::query()->where('status', 'paid')->count());
+        $this->assertSame(0, SaasTransaction::query()->count());
+
+        $invoiceModel = PlatformInvoice::query()->findOrFail($invoice->json('data.id'));
+        $this->assertSame('processed', $this->payViaWebhook($invoiceModel));
+
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.can_create_store', true);
+        $this->assertSame('expired', $trial->fresh()->status);
+        $active = Subscription::query()->where('tenant_id', $tenant->id)->where('status', 'active')->sole();
+        $this->assertSame($plan->id, $active->plan_id);
+        $this->assertSame($owner->id, $active->user_id);
+        $this->assertSame($invoiceModel->fresh()->subscription_id, $active->id);
+    }
 }

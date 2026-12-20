@@ -45,6 +45,18 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         ]);
     }
 
+    private function unassignedActiveSubscription(User $owner, Plan $plan): Subscription
+    {
+        return Subscription::create([
+            'user_id' => $owner->id,
+            'tenant_id' => null,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'starts_at' => now(),
+            'ends_at' => now()->addMonthNoOverflow(),
+        ]);
+    }
+
     public function test_two_shops_same_owner_use_explicit_unassigned_plan_and_isolated_merchant_platform_views(): void
     {
         $plan = $this->plan('starter', 'Starter', 100000);
@@ -83,10 +95,14 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->assertDatabaseMissing('domains', ['domain' => 'multi-b.localhost']);
 
         $this->postJson('http://localhost/api/subscription/subscribe', ['plan_id' => $plan->id])
-            ->assertCreated()
-            ->assertJsonPath('meta.can_provision_new_store', true);
-        $newUnassigned = Subscription::query()->where('tenant_id', null)->where('user_id', $owner->id)->sole();
-        $this->assertSame('active', $newUnassigned->status);
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'subscription_requires_store');
+        $this->assertSame(0, Subscription::query()->where('tenant_id', null)->where('user_id', $owner->id)->count());
+
+        $newUnassigned = $this->unassignedActiveSubscription($owner, $plan);
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()
+            ->assertJsonPath('data.can_provision_new_store', true);
         $this->assertSame('trialing', $subA->fresh()->status);
 
         $this->postJson('http://localhost/api/auth/stores', [
@@ -152,7 +168,7 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->assertNotNull($invoiceB->expires_at);
     }
 
-    public function test_trial_conversion_and_expiry_do_not_cross_shops_and_never_mark_invoices_paid(): void
+    public function test_trial_expiry_does_not_self_activate_or_cross_shops_and_never_marks_invoices_paid(): void
     {
         $plan = $this->plan('starter', 'Starter', 100000);
         $owner = User::factory()->create();
@@ -166,8 +182,10 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
             'domain' => 'expire-a',
         ])->assertCreated();
         $subA = Subscription::query()->where('tenant_id', $poolA->id)->sole();
+        $aTrialEndsBefore = $subA->trial_ends_at->toIso8601String();
+        $aEndsBefore = $subA->ends_at->toIso8601String();
 
-        $this->postJson('http://localhost/api/subscription/subscribe', ['plan_id' => $plan->id])->assertCreated();
+        $this->unassignedActiveSubscription($owner, $plan);
         $this->postJson('http://localhost/api/auth/stores', [
             'store_id' => 'expire-b',
             'domain' => 'expire-b',
@@ -180,26 +198,17 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->artisan('subscriptions:process')->assertSuccessful();
 
         $subA->refresh();
-        $this->assertSame('active', $subA->status);
+        $this->assertSame('expired', $subA->status);
+        $this->assertSame($aTrialEndsBefore, $subA->trial_ends_at->toIso8601String());
+        $this->assertSame($aEndsBefore, $subA->ends_at->toIso8601String());
+        $this->assertSame(0, PlatformInvoice::query()->where('tenant_id', $poolA->id)->count());
+
         $this->assertSame($bEndsBefore, $subB->fresh()->ends_at->toIso8601String());
         $this->assertSame('active', $subB->fresh()->status);
         $this->assertSame($bInvoiceBefore, PlatformInvoice::query()->where('tenant_id', $poolB->id)->count());
 
-        $invoiceA = PlatformInvoice::query()->where('tenant_id', $poolA->id)->sole();
-        $this->assertSame('pending', $invoiceA->status);
-        $this->assertNull($invoiceA->paid_at);
-        $this->assertNull($invoiceA->payment_method);
-        $this->assertNull($invoiceA->transaction_id);
-        $this->assertSame('sandbox', $invoiceA->environment);
-        $this->assertNotNull($invoiceA->expires_at);
         $this->assertSame(0, SaasTransaction::query()->count());
         $this->assertSame(0, PlatformInvoice::query()->where('status', 'paid')->count());
-
-        $subA->forceFill(['ends_at' => now()->subMinute()])->save();
-        $this->artisan('subscriptions:process')->assertSuccessful();
-        $this->assertSame('expired', $subA->fresh()->status);
-        $this->assertSame('active', $subB->fresh()->status);
-        $this->assertSame(1, PlatformInvoice::query()->where('tenant_id', $poolA->id)->count());
 
         Sanctum::actingAs($owner);
         $this->withHeader('X-Tenant-Id', $poolA->id)->getJson('http://localhost/api/admin/subscription')

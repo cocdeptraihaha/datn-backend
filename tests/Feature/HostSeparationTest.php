@@ -7,12 +7,14 @@ use App\Models\UserTenant;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\MerchantRegistrationOtp;
 use Tests\TestCase;
 
 class HostSeparationTest extends TestCase
 {
-    use RefreshDatabase;
+    use MerchantRegistrationOtp, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -91,6 +93,7 @@ class HostSeparationTest extends TestCase
 
     public function test_merchant_auth_is_rejected_on_tenant_and_platform_registration_hosts(): void
     {
+        Mail::fake();
         [$tenant, $user, $domain] = $this->tenantWithMember('owner');
 
         $this->postJson('http://'.$domain.'/api/auth/login', [
@@ -104,10 +107,17 @@ class HostSeparationTest extends TestCase
             'password' => 'secure-pass-123',
         ])->assertNotFound();
 
+        $this->postJson('http://platform.localhost/api/auth/register/otp', [
+            'email' => 'platform-user@example.test',
+        ])->assertNotFound();
+
+        $otp = $this->requestMerchantRegistrationOtp('root-user@example.test');
+
         $this->postJson('http://localhost/api/auth/register', [
             'name' => 'Root User',
             'email' => 'root-user@example.test',
             'password' => 'secure-pass-123',
+            'otp' => $otp,
         ])->assertCreated();
     }
 

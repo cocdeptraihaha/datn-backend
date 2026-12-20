@@ -53,19 +53,12 @@ class SubscriptionController extends Controller
         );
     }
 
-    public function subscribe(SubscriptionPlanRequest $request): JsonResponse
+    public function subscribe(): JsonResponse
     {
-        $subscription = $this->subscriptions->subscribe(
-            $request->user(),
-            $request->validated('plan_id'),
-        );
-
-        return ApiResponse::entity(
-            SubscriptionResource::make($subscription),
-            'Đăng ký gói cước thành công.',
-            $this->state($request->user(), $subscription),
-            201,
-        );
+        return response()->json([
+            'message' => 'Không thể mua gói trả phí trước khi tạo cửa hàng. Hãy bắt đầu dùng thử miễn phí để tạo cửa hàng, sau đó mua hoặc gia hạn gói qua hoá đơn đăng ký trong trang quản trị.',
+            'code' => 'subscription_requires_store',
+        ], 422);
     }
 
     private function state(User $user, ?Subscription $subscription): array

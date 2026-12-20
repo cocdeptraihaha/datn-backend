@@ -134,8 +134,13 @@ Merchant subscription / multi-shop:
 - `GET /api/subscription` giữ các key cũ và thêm `can_provision_new_store` (có gói
   **chưa gắn** còn hiệu lực để cấp shop mới hay không).
 - `POST /api/subscription/trial`: chỉ tạo một gói chưa gắn (tenant_id null), dùng thử 1 lần/tài khoản.
-- `POST /api/subscription/subscribe`: tạo gói chưa gắn mới cho shop kế tiếp nếu không có
-  gói chưa gắn nào đang hiệu lực (vẫn được phép khi các shop cũ có gói riêng đang chạy).
+  Hết dùng thử (dù đã gắn shop hay chưa): gói chuyển `expired`, không cấp lại dùng thử, không tự kích hoạt
+  gói trả phí hay tạo hoá đơn; UI hướng dẫn chủ shop đã có shop mua/gia hạn qua hoá đơn trong quản trị
+  hoặc liên hệ hỗ trợ nền tảng khi chưa có shop.
+- `POST /api/subscription/subscribe`: giữ route có xác thực nhưng luôn trả `422` `code: subscription_requires_store`,
+  không kích hoạt gói trả phí trực tiếp và không tạo gói chưa gắn. Merchant mới tạo shop bằng dùng thử;
+  gói trả phí chỉ mua/gia hạn qua hoá đơn `/api/subscription/invoices` sau khi shop đã tồn tại. Gói active
+  hiện có giữ nguyên; shop kế tiếp vẫn cần một gói chưa gắn còn hiệu lực (`can_provision_new_store`).
 - `POST /api/auth/stores`: yêu cầu gói chưa gắn còn hiệu lực (`can_provision_new_store`);
   khi tạo shop, gói đó được gắn tường minh vào đúng shop mới. Shop B không bao giờ
   dùng/mượn/gia hạn gói của shop A; nếu không có gói chưa gắn trả 402
@@ -148,7 +153,9 @@ Merchant subscription / multi-shop:
   `domain` là nhãn DNS chữ thường ASCII `[a-z0-9]` kèm gạch ngang ở giữa, dài 3–63,
   không `_` hay gạch ở đầu/cuối; `store_id` giữ rule cũ (`alpha_dash`, 3–100). Domain
   không hợp lệ trả 422 trước khi cấp tenant/claim pool.
-- Hết dùng thử có shop: chuyển `active` + tạo hoá đơn **pending** sandbox (chưa thu tiền).
+- Hết dùng thử (dù đã gắn shop hay chưa): chuyển `expired`, **không tự chuyển sang trả phí**,
+  không tự tạo hoá đơn hay cấp chu kỳ miễn phí. Chủ shop mua hoặc gia hạn gói trả phí qua hoá đơn
+  trong quản trị; thanh toán sandbox hợp lệ mới kích hoạt/gia hạn (kể cả cùng gói trước khi hết dùng thử).
   Gói trả phí hết kỳ: chuyển `expired`, **không tự gia hạn**, không tự tạo/đánh dấu hoá
   đơn đã trả. `php artisan subscriptions:process` xử lý theo thời gian.
 - `GET /api/admin/subscription` → `{subscription, status}` của đúng shop trong

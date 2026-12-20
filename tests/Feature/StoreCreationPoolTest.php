@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Mail\MerchantRegistrationOtpMail;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Tenant\TenantPoolService;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Stancl\Tenancy\Database\Models\Domain;
 use Tests\TenantApiTestCase;
@@ -121,6 +123,24 @@ class StoreCreationPoolTest extends TenantApiTestCase
             'store_id' => 'anonymous',
             'domain' => 'anonymous',
         ])->assertUnauthorized();
+    }
+
+    public function test_creating_an_additional_store_does_not_send_a_registration_otp(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $this->giveActiveSubscription($user);
+        $this->poolTenant('otpstore001');
+
+        $this->postJson('/api/auth/stores', [
+            'store_id' => 'second-shop',
+            'domain' => 'second-shop',
+            'store_name' => 'Cửa hàng thứ hai',
+        ])->assertCreated();
+
+        Mail::assertNotSent(MerchantRegistrationOtpMail::class);
     }
 
     public function test_provisioning_rejects_reserved_central_domains(): void

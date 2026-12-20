@@ -35,6 +35,8 @@ return [
         // Sandbox-only SaaS billing. Never enable real collection without an approved plan.
         'environment' => env('SEPAY_SAAS_ENVIRONMENT', 'sandbox'),
         'webhook_secret' => env('SEPAY_SAAS_WEBHOOK_SECRET'),
+        'simulation_enabled' => env('SEPAY_SAAS_SIMULATION_ENABLED', false),
+        'bank_account_xid' => env('PLATFORM_SAAS_BANK_ACCOUNT_XID'),
         'gateway' => 'sepay_sandbox',
     ],
 

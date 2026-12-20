@@ -5,13 +5,15 @@ namespace Tests\Feature\Contract;
 use App\Models\Plan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\AssertsJsonShape;
+use Tests\Concerns\MerchantRegistrationOtp;
 use Tests\TestCase;
 
 class AuthSubscriptionContractTest extends TestCase
 {
-    use AssertsJsonShape, RefreshDatabase;
+    use AssertsJsonShape, MerchantRegistrationOtp, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -31,16 +33,21 @@ class AuthSubscriptionContractTest extends TestCase
 
     public function test_register_returns_the_user_in_data_and_the_token_in_meta(): void
     {
+        Mail::fake();
+        $otp = $this->requestMerchantRegistrationOtp('owner@example.test');
+
         $response = $this->postJson($this->url('auth/register'), [
             'name' => 'Chủ shop',
             'email' => 'owner@example.test',
             'password' => 'secret-pass-123',
+            'otp' => $otp,
         ])->assertCreated();
 
         $this->assertEnvelope($response, ['token']);
         $response->assertJsonPath('data.email', 'owner@example.test');
         $this->assertArrayNotHasKey('password', $response->json('data'));
         $this->assertNotEmpty($response->json('meta.token'));
+        $this->assertNotNull(User::where('email', 'owner@example.test')->firstOrFail()->email_verified_at);
     }
 
     public function test_login_returns_the_user_with_tenants_in_data(): void
