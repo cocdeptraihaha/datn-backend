@@ -10,6 +10,7 @@ use App\Mail\CustomerLoginOtpMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\CustomerEmailOtp;
+use App\Services\Auth\AccessTokenService;
 use App\Services\Customer\CustomerSessionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -116,12 +117,12 @@ class CustomerAuthController extends Controller
         return response()->json($this->sessionPayload($account, $customer));
     }
 
-    public function me(Request $request): JsonResponse
+    public function me(Request $request, AccessTokenService $tokens): JsonResponse
     {
-        return ApiResponse::item([
+        return ApiResponse::entity([
             'account' => CustomerAccountResource::make($request->attributes->get('customer_account')),
             'customer' => CustomerResource::make($request->user()),
-        ]);
+        ], null, $tokens->expiresAtMeta($request->attributes->get('customer_token')));
     }
 
     public function logout(Request $request): JsonResponse
@@ -141,10 +142,13 @@ class CustomerAuthController extends Controller
 
     private function sessionPayload(CustomerAccount $account, Customer $customer): array
     {
+        $session = $this->sessions->issueSession($account);
+
         return [
             'account' => CustomerAccountResource::make($account),
             'customer' => CustomerResource::make($customer),
-            'token' => $this->sessions->issueToken($account),
+            'token' => $session['token'],
+            'expires_at' => $session['expires_at']->toIso8601String(),
         ];
     }
 }

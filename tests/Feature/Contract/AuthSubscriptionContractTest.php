@@ -43,10 +43,11 @@ class AuthSubscriptionContractTest extends TestCase
             'otp' => $otp,
         ])->assertCreated();
 
-        $this->assertEnvelope($response, ['token']);
+        $this->assertEnvelope($response, ['token', 'expires_at']);
         $response->assertJsonPath('data.email', 'owner@example.test');
         $this->assertArrayNotHasKey('password', $response->json('data'));
         $this->assertNotEmpty($response->json('meta.token'));
+        $this->assertNotEmpty($response->json('meta.expires_at'));
         $this->assertNotNull(User::where('email', 'owner@example.test')->firstOrFail()->email_verified_at);
     }
 
@@ -59,9 +60,10 @@ class AuthSubscriptionContractTest extends TestCase
             'password' => 'password',
         ])->assertOk();
 
-        $this->assertEnvelope($response, ['token']);
+        $this->assertEnvelope($response, ['token', 'expires_at']);
         $response->assertJsonPath('data.email', 'login@example.test');
         $this->assertIsArray($response->json('data.tenants'));
+        $this->assertNotEmpty($response->json('meta.expires_at'));
     }
 
     public function test_login_keeps_the_422_on_the_email_key(): void
@@ -77,12 +79,13 @@ class AuthSubscriptionContractTest extends TestCase
     public function test_me_returns_the_user_in_data(): void
     {
         $user = User::factory()->create();
-        Sanctum::actingAs($user);
+        $token = $user->createToken('auth_token')->plainTextToken;
 
-        $response = $this->getJson($this->url('auth/me'))->assertOk();
+        $response = $this->withToken($token)->getJson($this->url('auth/me'))->assertOk();
 
-        $this->assertEnvelope($response);
+        $this->assertEnvelope($response, ['expires_at']);
         $response->assertJsonPath('data.id', $user->id);
+        $this->assertNotEmpty($response->json('meta.expires_at'));
     }
 
     public function test_plans_is_a_plain_data_list(): void

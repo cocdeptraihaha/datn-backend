@@ -89,7 +89,7 @@ class StaffInvitationFlowTest extends TenantApiTestCase
         $this->accept($token, 'accept@example.test')
             ->assertOk()
             ->assertJsonPath('data.role', 'staff')
-            ->assertJsonStructure(['data', 'meta' => ['token']]);
+            ->assertJsonStructure(['data', 'meta' => ['token', 'expires_at']]);
 
         $user = User::where('email', 'accept@example.test')->firstOrFail();
         $this->assertNotNull($user->email_verified_at);

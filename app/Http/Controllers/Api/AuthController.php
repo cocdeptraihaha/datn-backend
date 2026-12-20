@@ -14,6 +14,7 @@ use App\Http\Resources\UserResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
+use App\Services\Auth\AccessTokenService;
 use App\Services\Auth\MerchantRegistrationOtpService;
 use App\Services\Platform\AccountSecurityService;
 use App\Services\Subscription\SubscriptionService;
@@ -62,6 +63,7 @@ class AuthController extends Controller
     public function register(
         RegisterRequest $request,
         MerchantRegistrationOtpService $otp,
+        AccessTokenService $tokens,
     ): JsonResponse {
         $validated = $request->validated();
 
@@ -92,12 +94,15 @@ class AuthController extends Controller
 
         $user->forceFill(['email_verified_at' => now()])->save();
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $issued = $tokens->issue($user, 'auth_token');
 
-        return ApiResponse::entity(UserResource::make($user), null, ['token' => $token], 201);
+        return ApiResponse::entity(UserResource::make($user), null, [
+            'token' => $issued['token'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ], 201);
     }
 
-    public function login(LoginRequest $request): JsonResponse
+    public function login(LoginRequest $request, AccessTokenService $tokens): JsonResponse
     {
         $validated = $request->validated();
 
@@ -124,12 +129,15 @@ class AuthController extends Controller
         }
 
         $security->recordLoginSuccess($user, $ip, $userAgent);
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $issued = $tokens->issue($user, 'auth_token');
 
         return ApiResponse::entity(
             UserResource::make($user->load('tenants.domains')),
             null,
-            ['token' => $token],
+            [
+                'token' => $issued['token'],
+                'expires_at' => $issued['expires_at']->toIso8601String(),
+            ],
         );
     }
 
@@ -174,9 +182,15 @@ class AuthController extends Controller
         ]);
     }
 
-    public function me(Request $request): JsonResponse
+    public function me(Request $request, AccessTokenService $tokens): JsonResponse
     {
-        return ApiResponse::item(UserResource::make($request->user()->load('tenants.domains')));
+        $user = $request->user();
+
+        return ApiResponse::entity(
+            UserResource::make($user->load('tenants.domains')),
+            null,
+            $tokens->expiresAtMeta($user->currentAccessToken()),
+        );
     }
 
     public function createStore(

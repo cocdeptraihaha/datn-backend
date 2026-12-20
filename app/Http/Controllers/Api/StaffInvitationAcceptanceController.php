@@ -9,6 +9,7 @@ use App\Models\StaffInvitation;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
+use App\Services\Auth\AccessTokenService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -16,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class StaffInvitationAcceptanceController extends Controller
 {
-    public function __invoke(StaffInvitationAcceptRequest $request): JsonResponse
+    public function __invoke(StaffInvitationAcceptRequest $request, AccessTokenService $tokens): JsonResponse
     {
         $validated = $request->validated();
         $central = (string) config('tenancy.database.central_connection', config('database.default'));
@@ -109,7 +110,7 @@ class StaffInvitationAcceptanceController extends Controller
         });
 
         $tenant = Tenant::query()->find($tenantId);
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $issued = $tokens->issue($user, 'auth_token');
 
         return ApiResponse::entity([
             'user' => [
@@ -121,6 +122,9 @@ class StaffInvitationAcceptanceController extends Controller
             'store_name' => $tenant?->store_name ?? $tenantId,
             'domain' => $tenant?->preferredDomain(),
             'role' => 'staff',
-        ], 'Tham gia cửa hàng thành công.', ['token' => $token]);
+        ], 'Tham gia cửa hàng thành công.', [
+            'token' => $issued['token'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ]);
     }
 }

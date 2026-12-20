@@ -26,6 +26,7 @@ class CustomerAccountContractTest extends TenantApiTestCase
         [$domain, $session] = $this->loginWithOtp();
 
         $this->assertArrayHasKey('token', $session);
+        $this->assertArrayHasKey('expires_at', $session);
         $this->assertArrayHasKey('account', $session);
         $this->assertArrayHasKey('customer', $session);
         $this->assertArrayNotHasKey('data', $session);
@@ -40,7 +41,8 @@ class CustomerAccountContractTest extends TenantApiTestCase
             ->getJson($this->tenantUrl($domain, 'customer/me'))
             ->assertOk();
 
-        $this->assertEnvelope($me);
+        $this->assertEnvelope($me, ['expires_at']);
+        $this->assertSame($session['expires_at'], $me->json('meta.expires_at'));
         $this->assertSame(
             ['account', 'customer'],
             array_keys($me->json('data')),
