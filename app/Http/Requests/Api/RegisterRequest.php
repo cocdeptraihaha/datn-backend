@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class RegisterRequest extends FormRequest
 {
+    use NormalizesRegistrationEmail;
+
     public function authorize(): bool
     {
         return true;
@@ -15,7 +17,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
+            'email' => $this->registrationEmailRules(),
             'password' => 'required|string|min:8',
             'password_confirmation' => 'sometimes|same:password',
             'otp' => 'required|string|digits:6',

@@ -15,6 +15,7 @@ use App\Http\Responses\ApiResponse;
 use App\Mail\ResetPasswordMail;
 use App\Models\User;
 use App\Services\Auth\AccessTokenService;
+use App\Services\Auth\CentralUserEmailResolver;
 use App\Services\Auth\MerchantRegistrationOtpService;
 use App\Services\Platform\AccountSecurityService;
 use App\Services\Subscription\SubscriptionService;
@@ -102,17 +103,21 @@ class AuthController extends Controller
         ], 201);
     }
 
-    public function login(LoginRequest $request, AccessTokenService $tokens): JsonResponse
-    {
+    public function login(
+        LoginRequest $request,
+        AccessTokenService $tokens,
+        CentralUserEmailResolver $emails,
+    ): JsonResponse {
         $validated = $request->validated();
+        $email = trim((string) $validated['email']);
 
-        $user = User::where('email', $validated['email'])->first();
+        $user = $emails->resolve($email);
         $security = app(AccountSecurityService::class);
         $ip = $request->ip();
         $userAgent = $request->userAgent();
 
         if ($user && $user->isLocked()) {
-            $security->recordAttempt($validated['email'], 'locked', $user, 'account_locked', $ip, $userAgent);
+            $security->recordAttempt($email, 'locked', $user, 'account_locked', $ip, $userAgent);
 
             return response()->json([
                 'message' => 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.',
@@ -121,7 +126,7 @@ class AuthController extends Controller
         }
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
-            $security->recordLoginFailure($user, $validated['email'], 'invalid_credentials', $ip, $userAgent);
+            $security->recordLoginFailure($user, $email, 'invalid_credentials', $ip, $userAgent);
 
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
@@ -153,25 +158,43 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out successfully.']);
     }
 
-    public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
-    {
-        Password::sendResetLink($request->validated(), function (User $user, string $token) {
-            Mail::to($user->email)->queue(new ResetPasswordMail($token, $user->email));
-        });
+    public function forgotPassword(
+        ForgotPasswordRequest $request,
+        CentralUserEmailResolver $emails,
+    ): JsonResponse {
+        $user = $emails->resolve((string) $request->validated('email'));
+
+        if ($user) {
+            Password::sendResetLink(['email' => $user->email], function (User $user, string $token) {
+                Mail::to($user->email)->queue(new ResetPasswordMail($token, $user->email));
+            });
+        }
 
         return response()->json([
             'message' => 'Nếu email tồn tại, liên kết đặt lại mật khẩu đã được gửi.',
         ]);
     }
 
-    public function resetPassword(ResetPasswordRequest $request): JsonResponse
-    {
+    public function resetPassword(
+        ResetPasswordRequest $request,
+        CentralUserEmailResolver $emails,
+    ): JsonResponse {
         $validated = $request->validated();
+        $user = $emails->resolve((string) $validated['email']);
 
-        $status = Password::reset($validated, function (User $user, string $password) {
-            $user->forceFill(['password' => Hash::make($password)])->save();
-            $user->tokens()->delete();
-        });
+        if (! $user) {
+            throw ValidationException::withMessages([
+                'email' => ['Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'],
+            ]);
+        }
+
+        $status = Password::reset(
+            array_merge($validated, ['email' => $user->email]),
+            function (User $user, string $password) {
+                $user->forceFill(['password' => Hash::make($password)])->save();
+                $user->tokens()->delete();
+            },
+        );
 
         if ($status === Password::PASSWORD_RESET) {
             return response()->json(['message' => 'Đặt lại mật khẩu thành công.']);

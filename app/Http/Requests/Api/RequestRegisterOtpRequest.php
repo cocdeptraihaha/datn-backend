@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class RequestRegisterOtpRequest extends FormRequest
 {
+    use NormalizesRegistrationEmail;
+
     public function authorize(): bool
     {
         return true;
@@ -14,7 +16,7 @@ class RequestRegisterOtpRequest extends FormRequest
     public function rules(): array
     {
         $rules = [
-            'email' => 'required|string|email|max:255|unique:users',
+            'email' => $this->registrationEmailRules(),
         ];
 
         if ($this->exists('name') || $this->exists('password') || $this->exists('password_confirmation')) {

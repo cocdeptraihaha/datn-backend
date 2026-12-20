@@ -235,6 +235,80 @@ class MerchantRegistrationOtpTest extends TestCase
         $this->assertStringNotContainsString('"'.$code.'"', $stored);
     }
 
+    public function test_registration_normalizes_email_across_otp_and_signup(): void
+    {
+        Mail::fake();
+
+        $this->postJson($this->url('auth/register/otp'), $this->payload('  OWNER@Example.TEST  '))
+            ->assertOk();
+
+        $mailable = Mail::sent(MerchantRegistrationOtpMail::class)->last();
+        $this->assertNotNull($mailable);
+        $this->assertSame(self::EMAIL, $mailable->email);
+
+        $this->postJson($this->url('auth/register'), $this->payload('Owner@EXAMPLE.test', [
+            'otp' => $mailable->code,
+        ]))->assertCreated()->assertJsonPath('data.email', self::EMAIL);
+
+        $this->assertDatabaseHas('users', ['email' => self::EMAIL]);
+        $this->assertDatabaseMissing('users', ['email' => 'Owner@EXAMPLE.test']);
+    }
+
+    public function test_registration_rejects_existing_mixed_case_email_at_both_steps(): void
+    {
+        Mail::fake();
+        User::factory()->create(['email' => 'MixedCase@Example.Test']);
+
+        $this->postJson($this->url('auth/register/otp'), $this->payload('mixedcase@example.test'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+        Mail::assertSentCount(0);
+
+        $this->postJson($this->url('auth/register'), $this->payload('  MixedCase@Example.Test  ', [
+            'otp' => '123456',
+        ]))->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_registration_rejects_legacy_mixed_case_email_with_surrounding_spaces_at_both_steps(): void
+    {
+        Mail::fake();
+        User::factory()->create(['email' => '  LegacyMixed@Example.Test  ']);
+
+        $this->postJson($this->url('auth/register/otp'), $this->payload('legacymixed@example.test'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+        Mail::assertSentCount(0);
+
+        $this->postJson($this->url('auth/register'), $this->payload('  LEGACYMIXED@EXAMPLE.TEST  ', [
+            'otp' => '123456',
+        ]))->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_registration_rejects_non_string_email_payloads_safely(): void
+    {
+        Mail::fake();
+
+        foreach ([['owner@example.test'], 12345, null, true] as $email) {
+            $this->postJson($this->url('auth/register/otp'), $this->payload(self::EMAIL, ['email' => $email]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['email']);
+
+            $this->postJson($this->url('auth/register'), $this->payload(self::EMAIL, [
+                'email' => $email,
+                'otp' => '123456',
+            ]))->assertUnprocessable()
+                ->assertJsonValidationErrors(['email']);
+        }
+
+        Mail::assertSentCount(0);
+        $this->assertDatabaseCount('users', 0);
+    }
+
     public function test_mail_delivery_failure_returns_a_safe_503_message(): void
     {
         Log::spy();
