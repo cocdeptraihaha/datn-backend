@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BankHubIpnController;
+use App\Http\Controllers\Api\HostGuardController;
 use App\Http\Controllers\Api\MerchantStoreController;
 use App\Http\Controllers\Api\MerchantSubscriptionInvoiceController;
 use App\Http\Controllers\Api\SaasWebhookController;
@@ -300,3 +301,5 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
 });
 
 Route::post('/apps/install', [AppInstallController::class, 'install']);
+
+Route::get('/host-guard', HostGuardController::class)->middleware('host.scope:auth');
