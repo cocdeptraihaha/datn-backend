@@ -37,6 +37,7 @@ Route::middleware([
     Route::get('/categories', [TenantCategoryController::class, 'index']);
     Route::get('/products', [ProductController::class, 'index']);
     Route::get('/products/{identifier}', [ProductController::class, 'show']);
+    Route::get('/products/{identifier}/related', [ProductController::class, 'related']);
     Route::get('/products/{identifier}/reviews', [ReviewController::class, 'index']);
 
     Route::prefix('cart')->group(function () {

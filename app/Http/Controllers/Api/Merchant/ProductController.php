@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Catalog\ProductService;
 use App\Services\Catalog\ProductVariantService;
+use App\Services\Catalog\RelatedProductService;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ class ProductController extends Controller
     public function __construct(
         private readonly ProductService $products,
         private readonly ProductVariantService $variants,
+        private readonly RelatedProductService $relatedProducts,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -86,6 +88,21 @@ class ProductController extends Controller
         ])->findOrFail($id);
 
         return ApiResponse::item(ProductResource::make($product));
+    }
+
+    public function related(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'limit' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $product = Product::findOrFail($id);
+        $limit = (int) ($validated['limit'] ?? RelatedProductService::DEFAULT_LIMIT);
+
+        return ApiResponse::collection(
+            $this->relatedProducts->related($product, $limit),
+            ['tenant' => tenant('id'), 'tenant_id' => tenant('id')],
+        );
     }
 
     public function update(UpdateProductRequest $request, int $id): JsonResponse

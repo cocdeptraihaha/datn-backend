@@ -289,7 +289,7 @@ class SitePageValidator
 
             case 'ProductRelated':
                 $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropEnum($props, 'source', ['category', 'latest', 'related', 'same_category'], $type);
+                $this->assertPropEnum($props, 'source', ['category', 'latest', 'related', 'same_category', 'semantic'], $type);
                 $this->assertPropInt($props, 'limit', 1, 24, $type);
 
                 return;

@@ -104,6 +104,7 @@ Route::middleware('tenant.permission:attributes.manage')->group(function () {
 Route::middleware('tenant.permission:products.view')->group(function () {
     Route::get('/products', [ProductController::class, 'index']);
     Route::get('/products/{product}', [ProductController::class, 'show']);
+    Route::get('/products/{id}/related', [ProductController::class, 'related'])->whereNumber('id');
     Route::get('/product-spec-templates', [ProductSpecTemplateController::class, 'index']);
 });
 Route::middleware('tenant.permission:products.create')->post('/products', [ProductController::class, 'store']);

@@ -3,11 +3,11 @@
 namespace App\Http\Controllers\Api\Storefront;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\ProductResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Category;
 use App\Models\Product;
-use App\Services\Inventory\InventoryService;
+use App\Services\Catalog\RelatedProductService;
+use App\Services\Catalog\StorefrontProductPresenter;
 use App\Services\Search\ProductSearchService;
 use App\Services\Search\SearchQueryNormalizer;
 use App\Services\Tenant\StorefrontCache;
@@ -21,8 +21,9 @@ use Illuminate\Support\Facades\Cache;
 class ProductController extends Controller implements HasMiddleware
 {
     public function __construct(
-        private readonly InventoryService $inventory,
+        private readonly StorefrontProductPresenter $cards,
         private readonly ProductSearchService $search,
+        private readonly RelatedProductService $relatedProducts,
     ) {}
 
     public static function middleware(): array
@@ -43,14 +44,7 @@ class ProductController extends Controller implements HasMiddleware
         $products = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($request) {
             $query = Product::query()
                 ->where('is_active', true)
-                ->with([
-                    'category',
-                    'images.media',
-                    'thumbnail.media',
-                    'variants' => function ($q) {
-                        $q->where('is_active', true)->with('attributeValues.attribute');
-                    },
-                ]);
+                ->with($this->cards->relations());
 
             if ($request->filled('category_id')) {
                 $query->where('category_id', $request->input('category_id'));
@@ -73,12 +67,12 @@ class ProductController extends Controller implements HasMiddleware
             }
 
             return $query->paginate($request->input('per_page', 12))
-                ->through(fn (Product $product) => $this->normalizeProduct($product, withAvailability: false))
+                ->through(fn (Product $product) => $this->cards->normalize($product, withAvailability: false))
                 ->toArray();
         });
 
         foreach ($products['data'] as $index => $product) {
-            $products['data'][$index] = $this->withAvailability($product);
+            $products['data'][$index] = $this->cards->withAvailability($product);
         }
 
         return ApiResponse::paginatedArray($products, [
@@ -144,14 +138,7 @@ class ProductController extends Controller implements HasMiddleware
                 : Product::query()
                     ->where('is_active', true)
                     ->whereIn('id', $ids)
-                    ->with([
-                        'category',
-                        'images.media',
-                        'thumbnail.media',
-                        'variants' => function ($q) {
-                            $q->where('is_active', true)->with('attributeValues.attribute');
-                        },
-                    ])
+                    ->with($this->cards->relations())
                     ->get()
                     ->keyBy('id');
 
@@ -161,7 +148,7 @@ class ProductController extends Controller implements HasMiddleware
                 $product = $loaded->get($id);
 
                 if ($product instanceof Product) {
-                    $ordered[] = $this->normalizeProduct($product, withAvailability: false);
+                    $ordered[] = $this->cards->normalize($product, withAvailability: false);
                 }
             }
 
@@ -182,7 +169,7 @@ class ProductController extends Controller implements HasMiddleware
         }
 
         foreach ($products['data'] as $index => $product) {
-            $products['data'][$index] = $this->withAvailability($product);
+            $products['data'][$index] = $this->cards->withAvailability($product);
         }
 
         return ApiResponse::paginatedArray($products, [
@@ -196,7 +183,7 @@ class ProductController extends Controller implements HasMiddleware
         $cacheKey = StorefrontCache::productKey($identifier);
 
         $product = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($identifier) {
-            return $this->normalizeProduct(
+            return $this->cards->normalize(
                 Product::query()
                     ->where('is_active', true)
                     ->where(function ($q) use ($identifier) {
@@ -206,59 +193,38 @@ class ProductController extends Controller implements HasMiddleware
                             $q->where('slug', $identifier);
                         }
                     })
-                    ->with([
-                        'category',
-                        'images.media',
-                        'thumbnail.media',
-                        'variants' => function ($q) {
-                            $q->where('is_active', true)->with('attributeValues.attribute');
-                        },
-                    ])
+                    ->with($this->cards->relations())
                     ->firstOrFail()
             );
         });
 
-        $product = $this->withAvailability($product);
+        $product = $this->cards->withAvailability($product);
 
         return ApiResponse::entity($product, null, ['tenant' => tenant('id')]);
     }
 
-    private function normalizeProduct(Product $product, bool $withAvailability = true): array
+    public function related(Request $request, string $identifier): JsonResponse
     {
-        $payload = json_decode(
-            json_encode(ProductResource::make($product)->resolve(), JSON_THROW_ON_ERROR),
-            true,
-            512,
-            JSON_THROW_ON_ERROR
+        $validated = $request->validate([
+            'limit' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $product = Product::query()
+            ->where('is_active', true)
+            ->where(function ($q) use ($identifier) {
+                if (is_numeric($identifier)) {
+                    $q->where('id', (int) $identifier);
+                } else {
+                    $q->where('slug', $identifier);
+                }
+            })
+            ->firstOrFail();
+
+        $limit = (int) ($validated['limit'] ?? RelatedProductService::DEFAULT_LIMIT);
+
+        return ApiResponse::collection(
+            $this->relatedProducts->related($product, $limit),
+            ['tenant' => tenant('id'), 'tenant_id' => tenant('id')],
         );
-
-        return $withAvailability ? $this->withAvailability($payload) : $payload;
-    }
-
-    /**
-     * Overlay the authoritative available quantity onto a product payload.
-     *
-     * Storefront availability must be the same number the cart and merchant
-     * enforce (active inventory levels), not a second source of truth.
-     *
-     * @param  array<string, mixed>  $payload
-     * @return array<string, mixed>
-     */
-    private function withAvailability(array $payload): array
-    {
-        $variantIds = array_map(fn (array $variant): int => (int) $variant['id'], $payload['variants'] ?? []);
-
-        if ($variantIds === []) {
-            return $payload;
-        }
-
-        $available = $this->inventory->availableForMany($variantIds);
-
-        foreach ($payload['variants'] as $index => $variant) {
-            $payload['variants'][$index]['stock_quantity'] = $available[$variant['id']] ?? 0;
-            $payload['variants'][$index]['available'] = $available[$variant['id']] ?? 0;
-        }
-
-        return $payload;
     }
 }
