@@ -245,6 +245,43 @@ class TenantOrderInvoiceReceiptTest extends TenantApiTestCase
             ->assertJsonPath('code', 'invoice_voided');
     }
 
+    public function test_print_normalizes_associative_shipping_address_without_contact_or_codes(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $order = $this->richOrder();
+        $order->update([
+            'shipping_address' => [
+                'recipient_name' => 'Nguyễn Bí Mật',
+                'phone' => '0987654321',
+                'street' => '42 Đường Hoa Sứ',
+                'ward' => 'Phường 7',
+                'district' => 'Quận Tân Bình',
+                'city' => 'TP. Hồ Chí Minh',
+                'province_code' => 987654,
+                'ward_code' => 123987,
+                'postal_code' => '700000',
+                'country' => 'Việt Nam',
+            ],
+        ]);
+        $invoiceId = $this->postJson($this->adminUrl('admin/invoices'), ['order_id' => $order->id])
+            ->assertCreated()
+            ->json('data.id');
+
+        $html = $this->get($this->adminUrl("admin/invoices/{$invoiceId}/print?format=A4"))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('42 Đường Hoa Sứ', $html);
+        $this->assertStringContainsString('Phường 7', $html);
+        $this->assertStringContainsString('Quận Tân Bình', $html);
+        $this->assertStringContainsString('TP. Hồ Chí Minh', $html);
+        $this->assertStringContainsString('700000', $html);
+        $this->assertStringContainsString('Việt Nam', $html);
+        $this->assertStringNotContainsString('Nguyễn Bí Mật', $html);
+        $this->assertStringNotContainsString('0987654321', $html);
+        $this->assertStringNotContainsString('987654', $html);
+        $this->assertStringNotContainsString('123987', $html);
+    }
+
     private function richOrder(): Order
     {
         $number = 'ORD-RCPT-'.strtoupper(Str::random(6));
