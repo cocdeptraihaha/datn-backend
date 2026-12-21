@@ -15,9 +15,18 @@ class OrderResource extends JsonResource
 {
     protected bool $adminDetail = false;
 
+    protected bool $includeAllowedActions = false;
+
     public function withAdminDetail(bool $enabled = true): self
     {
         $this->adminDetail = $enabled;
+
+        return $this;
+    }
+
+    public function withAllowedActions(bool $enabled = true): self
+    {
+        $this->includeAllowedActions = $enabled;
 
         return $this;
     }
@@ -71,7 +80,10 @@ class OrderResource extends JsonResource
                 'completed_at' => $this->completed_at?->toIso8601String(),
                 'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             ]),
-            'allowed_actions' => $this->when($this->adminDetail, fn () => $this->allowedActions()),
+            'allowed_actions' => $this->when(
+                $this->adminDetail || $this->includeAllowedActions,
+                fn () => $this->allowedActions(),
+            ),
             'payment_events' => $this->when(
                 $this->adminDetail && $this->relationLoaded('paymentEvents'),
                 fn () => $this->paymentEvents->map(fn ($event): array => [

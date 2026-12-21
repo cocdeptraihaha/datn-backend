@@ -181,4 +181,65 @@ class OrderEvidenceExposureTest extends TenantApiTestCase
             ->assertOk()
             ->assertJsonPath('data.fulfillment_status', 'fulfilled');
     }
+
+    public function test_paid_bank_transfer_status_update_returns_refreshed_allowed_actions(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $order = $this->makeOrder('ORD-EXP-9', [
+            'payment_method' => 'banking',
+            'financial_status' => 'paid',
+            'status' => 'open',
+            'fulfillment_status' => 'unfulfilled',
+        ]);
+
+        $url = $this->adminUrl('admin/orders/'.$order->id.'/status');
+
+        $confirm = $this->putJson($url, ['status' => 'confirmed'])->assertOk();
+        $confirm->assertJsonPath('data.status', 'confirmed');
+        $confirm->assertJsonPath('data.allowed_actions', ['dispatch']);
+        $this->assertArrayNotHasKey('cod', $confirm->json('data'));
+        $this->assertArrayNotHasKey('lifecycle', $confirm->json('data'));
+        $this->assertArrayNotHasKey('payment_events', $confirm->json('data'));
+
+        $dispatch = $this->putJson($url, ['fulfillment_status' => 'fulfilled'])->assertOk();
+        $dispatch->assertJsonPath('data.fulfillment_status', 'fulfilled');
+        $dispatch->assertJsonPath('data.allowed_actions', ['mark_delivered']);
+
+        $delivered = $this->putJson($url, ['fulfillment_status' => 'delivered'])->assertOk();
+        $delivered->assertJsonPath('data.fulfillment_status', 'delivered');
+        $delivered->assertJsonPath('data.allowed_actions', ['complete']);
+
+        $completed = $this->putJson($url, ['status' => 'completed'])->assertOk();
+        $completed->assertJsonPath('data.status', 'completed');
+        $completed->assertJsonPath('data.allowed_actions', []);
+    }
+
+    public function test_status_update_allowed_actions_filter_by_fulfillment_permission(): void
+    {
+        $tenant = Event::fakeFor(
+            fn () => TenantFactory::new()->create(),
+        );
+        $staff = User::factory()->create();
+        UserTenant::create([
+            'user_id' => $staff->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'staff',
+            'permissions' => ['orders.view', 'orders.update_status'],
+        ]);
+        Sanctum::actingAs($staff);
+
+        $order = $this->makeOrder('ORD-EXP-10', [
+            'payment_method' => 'banking',
+            'financial_status' => 'paid',
+            'status' => 'open',
+            'fulfillment_status' => 'unfulfilled',
+        ]);
+
+        $response = $this->withHeader('X-Tenant-Id', $tenant->id)
+            ->putJson($this->adminUrl('admin/orders/'.$order->id.'/status'), ['status' => 'confirmed'])
+            ->assertOk();
+
+        $this->assertSame([], $response->json('data.allowed_actions'));
+        $this->assertSame('confirmed', $response->json('data.status'));
+    }
 }

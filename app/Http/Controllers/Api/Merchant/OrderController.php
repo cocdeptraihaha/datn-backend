@@ -150,7 +150,7 @@ class OrderController extends Controller
         }
 
         return ApiResponse::entity(
-            OrderResource::make($order->fresh(['items', 'customer'])),
+            OrderResource::make($order->fresh(['items', 'customer']))->withAllowedActions(),
             'Cập nhật trạng thái đơn hàng thành công.',
         );
     }
