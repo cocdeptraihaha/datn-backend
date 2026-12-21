@@ -25,6 +25,239 @@ jobs:
           port: ${{ secrets.VPS_PORT || 22 }}
           command_timeout: 5m
           script: |
+            #!/usr/bin/env bash
+            set -euo pipefail
+
+            active=()
+            for candidate in /etc/nginx/sites-enabled/datn-api.conf /etc/nginx/conf.d/datn-api.conf; do
+              if [[ -e "$candidate" || -L "$candidate" ]]; then
+                active+=("$candidate")
+              fi
+            done
+
+            if [[ ${#active[@]} -ne 1 ]]; then
+              printf 'Expected exactly one active API site file\n' >&2
+              exit 1
+            fi
+
+            site=$(readlink -f -- "${active[0]}")
+            if [[ -z "$site" || "$site" != /etc/nginx/* || ! -f "$site" ]]; then
+              printf 'Resolved API site must be a regular file under /etc/nginx\n' >&2
+              exit 1
+            fi
+
+            if grep -Fq -- 'tenantify-reverb' "$site"; then
+              printf 'API site already references tenantify-reverb\n' >&2
+              exit 1
+            fi
+
+            match_count=$(
+              awk '
+                {
+                  line = $0
+                  sub(/#.*/, "", line)
+                  if (line ~ /^[[:space:]]*server_name[[:space:]]+/) {
+                    sub(/^[[:space:]]*server_name[[:space:]]+/, "", line)
+                    sub(/;.*/, "", line)
+                    count = split(line, names, /[[:space:]]+/)
+                    for (i = 1; i <= count; i++) {
+                      if (names[i] == "api.tenantify.id.vn") {
+                        found++
+                        break
+                      }
+                    }
+                  }
+                }
+                END { print found + 0 }
+              ' "$site"
+            )
+
+            if [[ "$match_count" -ne 1 ]]; then
+              printf 'Expected exactly one server_name line for api.tenantify.id.vn\n' >&2
+              exit 1
+            fi
+
+            env_file=/var/www/datn/backend/.env
+            if [[ -L "$env_file" || ! -f "$env_file" ]]; then
+              printf 'Backend .env must exist as a regular non-symlink file\n' >&2
+              exit 1
+            fi
+
+            if grep -Eq '^[[:space:]]*(export[[:space:]]+)?REVERB_' "$env_file"; then
+              printf 'Backend .env already contains a REVERB_ line\n' >&2
+              exit 1
+            fi
+            #!/usr/bin/env bash
+            set -euo pipefail
+
+            [ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
+            cd /var/www/datn/backend
+
+            [ -f .env ] || { echo "missing .env" >&2; exit 1; }
+            [ -f artisan ] || { echo "missing artisan" >&2; exit 1; }
+            [ -d vendor/laravel/reverb ] || { echo "missing vendor/laravel/reverb" >&2; exit 1; }
+
+            [ -n "${site:-}" ] || { echo "site variable is required" >&2; exit 1; }
+            [ -f "$site" ] && [ ! -L "$site" ] || { echo "site must be an existing regular non-symlink nginx API site file" >&2; exit 1; }
+
             nginx -t
-            grep -lE '^[[:space:]]*server_name[[:space:]].*api[.]tenantify[.]id[.]vn' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf 2>/dev/null | sed -nE 's#^/etc/nginx/(sites-enabled|conf.d)/([a-zA-Z0-9._-]+)$#WSS_SITE=\2#p'
-            grep -lE '^[[:space:]]*server_name[[:space:]].*api[.]tenantify[.]id[.]vn' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf 2>/dev/null | xargs -r grep -hnE '^[[:space:]]*(listen[[:space:]]+(80|443)|server_name[[:space:]].*api[.]tenantify[.]id[.]vn|location .*[/]app)' | sed -nE 's/^([0-9]+):[[:space:]]*(listen[[:space:]]+[0-9]+|server_name|location).*/WSS_LINE=\1:\2/p' | tr -d ' '
+            systemctl is-active --quiet php8.3-fpm || { echo "php8.3-fpm is not active" >&2; exit 1; }
+            if ss -H -ltn '( sport = :8085 )' | grep -q .; then echo "port 8085 is in use" >&2; exit 1; fi
+            [ ! -e /etc/systemd/system/tenantify-reverb.service ] || { echo "tenantify-reverb.service already exists" >&2; exit 1; }
+            [ ! -e /etc/nginx/snippets/tenantify-reverb.conf ] || { echo "tenantify-reverb.conf already exists" >&2; exit 1; }
+
+            umask 077
+            backup=$(mktemp -d /root/reverb-XXXXXXXX)
+            cp -p .env "$backup/env"
+            cp -p "$site" "$backup/site"
+
+            rollback() {
+              local rc=$?
+              set +e
+              cp -p "$backup/env" /var/www/datn/backend/.env
+              cp -p "$backup/site" "$site"
+              systemctl disable --now tenantify-reverb >/dev/null 2>&1
+              rm -f /etc/systemd/system/tenantify-reverb.service /etc/nginx/snippets/tenantify-reverb.conf
+              systemctl daemon-reload
+              runuser -u www-data -- php artisan config:cache
+              if nginx -t; then systemctl reload php8.3-fpm && systemctl reload nginx; fi
+              exit "$rc"
+            }
+            trap rollback ERR
+            #!/usr/bin/env bash
+            set -euo pipefail
+
+            python3 - <<'ENV_PY'
+            import os
+            import secrets
+            import stat
+            import tempfile
+
+            path = os.path.join(os.getcwd(), ".env")
+            st = os.stat(path)
+
+            with open(path, "r", encoding="utf-8") as f:
+                lines = f.read().splitlines()
+
+            new = []
+            broadcast_done = False
+            for line in lines:
+                key = line.split("=", 1)[0].strip()
+                if key.startswith("REVERB_"):
+                    raise RuntimeError("Existing Reverb configuration")
+                if key == "BROADCAST_CONNECTION":
+                    if not broadcast_done:
+                        new.append("BROADCAST_CONNECTION=reverb")
+                        broadcast_done = True
+                    continue
+                new.append(line)
+
+            if not broadcast_done:
+                new.append("BROADCAST_CONNECTION=reverb")
+
+            new.extend([
+                "REVERB_APP_ID=tenantify-production",
+                "REVERB_APP_KEY=tenantify-merchant-v1",
+                "REVERB_APP_SECRET=" + secrets.token_hex(32),
+                "REVERB_HOST=127.0.0.1",
+                "REVERB_PORT=8085",
+                "REVERB_SCHEME=http",
+                "REVERB_SERVER_HOST=127.0.0.1",
+                "REVERB_SERVER_PORT=8085",
+                "REVERB_ALLOWED_ORIGINS=tenantify.id.vn,*.tenantify.id.vn",
+            ])
+
+            data = "\n".join(new) + "\n"
+
+            directory = os.path.dirname(path) or "."
+            fd, tmp = tempfile.mkstemp(dir=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.chmod(tmp, stat.S_IMODE(st.st_mode))
+                os.chown(tmp, st.st_uid, st.st_gid)
+                os.replace(tmp, path)
+                tmp = None
+            finally:
+                if tmp is not None and os.path.exists(tmp):
+                    os.unlink(tmp)
+            ENV_PY
+
+            cat > /etc/systemd/system/tenantify-reverb.service <<'UNIT_FILE'
+            [Unit]
+            Description=Tenantify Laravel Reverb WebSocket Server
+            Documentation=https://laravel.com/docs/reverb
+            After=network.target
+            Wants=network.target
+
+            [Service]
+            Type=simple
+            User=www-data
+            Group=www-data
+            WorkingDirectory=/var/www/datn/backend
+            ExecStart=/usr/bin/php artisan reverb:start --host=127.0.0.1 --port=8085
+            Restart=always
+            RestartSec=4
+            ProtectSystem=full
+            NoNewPrivileges=true
+            PrivateTmp=true
+            StandardOutput=journal
+            StandardError=journal
+            SyslogIdentifier=tenantify-reverb
+            KillSignal=SIGTERM
+            TimeoutStopSec=30
+
+            [Install]
+            WantedBy=multi-user.target
+            UNIT_FILE
+
+            cat > /etc/nginx/snippets/tenantify-reverb.conf <<'PROXY_FILE'
+            location = /app/tenantify-merchant-v1 {
+                proxy_pass http://127.0.0.1:8085;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection "Upgrade";
+                proxy_set_header Host $host;
+                proxy_set_header Origin $http_origin;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_read_timeout 120s;
+                proxy_send_timeout 120s;
+                proxy_buffering off;
+            }
+            PROXY_FILE
+
+            chmod 644 /etc/systemd/system/tenantify-reverb.service /etc/nginx/snippets/tenantify-reverb.conf
+
+            test -f "$site"
+            sed -i '/server_name api\.tenantify\.id\.vn/a include /etc/nginx/snippets/tenantify-reverb.conf;' "$site"
+            grep -q 'include /etc/nginx/snippets/tenantify-reverb.conf;' "$site"
+            #!/usr/bin/env bash
+            set -euo pipefail
+            cd /var/www/datn/backend
+
+            nginx -t
+            runuser -u www-data -- php artisan config:cache
+
+            systemctl daemon-reload
+            systemctl enable --now tenantify-reverb.service
+
+            ready=0
+            for _ in $(seq 1 30); do
+              if (echo > /dev/tcp/127.0.0.1/8085) 2>/dev/null; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            [ "$ready" = 1 ] || false
+
+            systemctl reload php8.3-fpm
+            systemctl reload nginx
+
+            status=$(curl -sS --http1.1 --max-time 3 -D - -o /dev/null -H 'Origin: https://tenantify.id.vn' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' -H 'Connection: Upgrade' -H 'Upgrade: websocket' 'http://127.0.0.1:8085/app/tenantify-merchant-v1?protocol=7&client=js&version=8.6.0' 2>/dev/null | awk '/^HTTP\// {print $2; exit}' || true)
+            [ "$status" = "101" ] || false
+
+            trap - ERR
+            echo WSS_INSTALLED=yes
