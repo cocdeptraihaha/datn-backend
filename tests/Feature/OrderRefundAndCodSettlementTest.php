@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Api\Merchant\CodSettlementController;
 use App\Http\Controllers\Api\Merchant\OrderRefundController;
-use App\Http\Middleware\EnforceSupportAccess;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use App\Models\BankHubPayment;
 use App\Models\CodSettlement;
@@ -59,7 +58,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
             'auth:sanctum',
             'token.actor:merchant',
             InitializeTenancyForAdmin::class,
-            EnforceSupportAccess::class,
             'platform.maintenance:merchant_admin',
             'tenant.writable',
             'tenant.role:owner,admin,staff',

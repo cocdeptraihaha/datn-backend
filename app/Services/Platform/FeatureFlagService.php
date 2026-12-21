@@ -161,37 +161,6 @@ class FeatureFlagService
         return $this->tenantOverrides($tenant);
     }
 
-    public function createFlag(array $data, User $actor): FeatureFlag
-    {
-        $flag = FeatureFlag::create([
-            'key' => $data['key'],
-            'name' => $data['name'] ?? $data['key'],
-            'description' => $data['description'] ?? null,
-            'default_enabled' => (bool) ($data['default_enabled'] ?? false),
-            'is_active' => (bool) ($data['is_active'] ?? true),
-        ]);
-
-        $this->audit->record($actor, 'feature_flag.created', 'feature_flag', $flag->id, 'success', null, ['flag' => $flag->toArray()]);
-
-        return $flag;
-    }
-
-    public function updateFlag(FeatureFlag $flag, array $data, User $actor): FeatureFlag
-    {
-        $before = $flag->only(['name', 'description', 'default_enabled', 'is_active']);
-        $flag->fill($data)->save();
-
-        $this->audit->record($actor, 'feature_flag.updated', 'feature_flag', $flag->id, 'success', null, ['before' => $before, 'after' => $flag->only(['name', 'description', 'default_enabled', 'is_active'])]);
-
-        return $flag;
-    }
-
-    public function deleteFlag(FeatureFlag $flag, User $actor): void
-    {
-        $flag->delete();
-        $this->audit->record($actor, 'feature_flag.deleted', 'feature_flag', $flag->id, 'success', null, ['key' => $flag->key]);
-    }
-
     private function planForTenant(Tenant $tenant): ?Plan
     {
         $subscription = Subscription::query()

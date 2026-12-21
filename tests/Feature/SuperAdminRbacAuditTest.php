@@ -51,11 +51,6 @@ class SuperAdminRbacAuditTest extends TestCase
         $this->assertSame('permission.denied', $denied->action);
         $this->assertSame('tenants.manage', $denied->metadata['permission']);
         $this->assertSame('active', $tenant->fresh()->status);
-
-        $this->getJson('http://platform.localhost/api/superadmin/audit-logs?status=denied&action=permission.denied')
-            ->assertOk()
-            ->assertJsonPath('meta.total', 1)
-            ->assertJsonPath('data.0.status', 'denied');
     }
 
     public function test_audit_logs_are_append_only_and_redact_sensitive_changes(): void

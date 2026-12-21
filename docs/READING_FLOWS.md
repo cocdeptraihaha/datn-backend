@@ -22,13 +22,13 @@ Tài liệu dành cho người mới đọc repo `backend/`: đi từ route tớ
                          [ ROUTES ]
    routes/api.php      → /api/auth/*, /api/subscription/*, /api/admin/*,
                          /api/superadmin/*, /api/webhooks/sepay-bank-hub,
-                         /api/webhooks/sepay-saas, /api/apps/install
+                         /api/webhooks/sepay-saas
    routes/admin.php    → các route merchant admin dưới prefix /api/admin
    routes/tenant.php   → API storefront/customer dưới prefix /api (tenant host)
 
                          [ MIDDLEWARE ]
    Central/admin : host.scope:admin → auth:sanctum → token.actor:merchant →
-                   InitializeTenancyForAdmin → EnforceSupportAccess →
+                   InitializeTenancyForAdmin →
                    platform.maintenance:merchant_admin → tenant.writable →
                    tenant.role:owner,admin,staff → tenant.permission:* / tenant.role:*
    Storefront    : api → UseRequestedTenantHost → InitializeTenancyByDomain →
@@ -124,7 +124,7 @@ Các service đã đổi đường dẫn (8 path trong bảng đối chiếu) v�
 
 - 4 controller **giữ** trong `Api/Tenant/`: `InvoiceController`, `PaymentNoticeController`, `TenantCategoryController`, `TenantAdminController` (R0 không thấy route trực tiếp).
 - 4 request **chuyển** từ `Http/Requests/Tenant/` sang `Http/Requests/Merchant/`: `StoreProductRequest`, `StoreProductVariantRequest`, `UpdateProductRequest`, `UpdateProductVariantRequest`. Các request còn lại vẫn ở `Http/Requests/Tenant/` (dùng chung hoặc chưa phân loại).
-- Controller ở `Api/` không đổi: `AuthController`, `BankHubIpnController`, `MerchantStoreController`, `MerchantSubscriptionInvoiceController`, `SaasWebhookController`, `StaffInvitationAcceptanceController`, `SubscriptionController`, `AppInstallController`. `Api/VNPayCallbackController` là controller mới tách ở R3.
+- Controller ở `Api/` không đổi: `AuthController`, `BankHubIpnController`, `MerchantStoreController`, `MerchantSubscriptionInvoiceController`, `SaasWebhookController`, `StaffInvitationAcceptanceController`, `SubscriptionController`. `Api/VNPayCallbackController` là controller mới tách ở R3.
 - Controller `Api/SuperAdmin/*` giữ nguyên; `routes/admin.php` trỏ sang nhóm `Merchant/*`, `routes/tenant.php` trỏ sang nhóm `Storefront/*` (URL, method, tên route và middleware không đổi).
 
 Bảng đối chiếu 364 file lịch sử: [BACKEND_REFACTOR_MAP.md](BACKEND_REFACTOR_MAP.md).
@@ -135,7 +135,7 @@ Quy ước: "stack admin" là nhóm middleware ở [routes/api.php](../routes/ap
 
 ```text
 host.scope:admin → auth:sanctum → token.actor:merchant → InitializeTenancyForAdmin
-→ EnforceSupportAccess → platform.maintenance:merchant_admin → tenant.writable
+→ platform.maintenance:merchant_admin → tenant.writable
 → tenant.role:owner,admin,staff → (middleware của từng route)
 ```
 
@@ -175,7 +175,7 @@ api → UseRequestedTenantHost → InitializeTenancyByDomain → PreventAccessFr
   - [`Merchant/StaffController`](../app/Http/Controllers/Api/Merchant/StaffController.php) (`index`, `update`, `destroy`) và [`Merchant/StaffInvitationController`](../app/Http/Controllers/Api/Merchant/StaffInvitationController.php) (`index`, `store`, `resend`, `revoke`).
   - [`Api/StaffInvitationAcceptanceController::__invoke`](../app/Http/Controllers/Api/StaffInvitationAcceptanceController.php).
 - **Service/quy tắc:**
-  - [`InitializeTenancyForAdmin`](../app/Http/Middleware/InitializeTenancyForAdmin.php) chọn membership theo `X-Tenant-Id` hoặc membership đầu tiên, khởi tạo tenant và luôn `tenancy()->end()` trong `finally`; hỗ trợ `X-Support-Session`.
+  - [`InitializeTenancyForAdmin`](../app/Http/Middleware/InitializeTenancyForAdmin.php) chọn membership theo `X-Tenant-Id` hoặc membership đầu tiên, khởi tạo tenant và luôn `tenancy()->end()` trong `finally`.
   - [`CheckTenantPermission`](../app/Http/Middleware/CheckTenantPermission.php) (alias `tenant.permission`) và [`CheckTenantRole`](../app/Http/Middleware/CheckTenantRole.php) (alias `tenant.role`) đọc membership đã resolve, so với quyền hiệu lực.
   - [`UserTenant::effectivePermissions`](../app/Models/UserTenant.php): `owner`/`admin` lấy `*` từ [`config/tenant_permissions.php`](../config/tenant_permissions.php); `staff` có `permissions` tường minh (kể cả `[]`) dùng đúng mảng đó; `permissions = null` fallback allowlist role.
   - [`StaffPermissionCatalog`](../app/Support/StaffPermissionCatalog.php) quy đổi `groups` ↔ permissions; lời mời kiểm quota `staff` qua [`QuotaService::assertWithin`](../app/Services/Platform/QuotaService.php); acceptance lock `staff_invitations`, tạo/dùng `User`, tạo `UserTenant` role `staff`, đánh dấu `accepted_at`, cấp token Sanctum.

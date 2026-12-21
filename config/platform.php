@@ -12,15 +12,6 @@ return [
         'platform.test_secret' => ['type' => 'string', 'default' => null, 'max' => 500, 'secret' => true],
     ],
 
-    'support_access' => [
-        'max_minutes' => 240,
-        'default_minutes' => 30,
-        'sensitive_prefixes' => [
-            'admin/payments/sepay-bank-hub',
-            'admin/staff',
-        ],
-    ],
-
     'health' => [
         'cache_key' => 'platform_health_api_samples',
         'sample_ttl' => 900,

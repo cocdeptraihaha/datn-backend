@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Api\AppInstallController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BankHubIpnController;
 use App\Http\Controllers\Api\HostGuardController;
@@ -11,11 +10,7 @@ use App\Http\Controllers\Api\StaffInvitationAcceptanceController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\AnalyticsController;
 use App\Http\Controllers\Api\SuperAdmin\AnnouncementController;
-use App\Http\Controllers\Api\SuperAdmin\AuditLogController;
-use App\Http\Controllers\Api\SuperAdmin\BackupController;
-use App\Http\Controllers\Api\SuperAdmin\ComponentController;
 use App\Http\Controllers\Api\SuperAdmin\CouponController;
-use App\Http\Controllers\Api\SuperAdmin\FeatureFlagController;
 use App\Http\Controllers\Api\SuperAdmin\OwnershipTransferController;
 use App\Http\Controllers\Api\SuperAdmin\PaymentMonitoringController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformAccessController;
@@ -23,22 +18,18 @@ use App\Http\Controllers\Api\SuperAdmin\PlatformResourceController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformSecurityController;
 use App\Http\Controllers\Api\SuperAdmin\PlatformSettingController;
 use App\Http\Controllers\Api\SuperAdmin\SandboxBillingController;
-use App\Http\Controllers\Api\SuperAdmin\SuperAdminAppController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminDashboardController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlanController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminPlatformInvoiceController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminSubscriptionController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminTenantController;
 use App\Http\Controllers\Api\SuperAdmin\SuperAdminUserController;
-use App\Http\Controllers\Api\SuperAdmin\SupportAccessController;
 use App\Http\Controllers\Api\SuperAdmin\SupportTicketController;
 use App\Http\Controllers\Api\SuperAdmin\SystemHealthController;
-use App\Http\Controllers\Api\SuperAdmin\TemplateController;
 use App\Http\Controllers\Api\SuperAdmin\TenantDomainController;
 use App\Http\Controllers\Api\SuperAdmin\TenantExportController;
 use App\Http\Controllers\Api\SuperAdmin\TransactionController;
 use App\Http\Controllers\Api\SuperAdmin\UnmatchedPaymentController;
-use App\Http\Middleware\EnforceSupportAccess;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
 
@@ -96,7 +87,6 @@ Route::middleware([
     'auth:sanctum',
     'token.actor:merchant',
     InitializeTenancyForAdmin::class,
-    EnforceSupportAccess::class,
     'platform.maintenance:merchant_admin',
     'tenant.writable',
     'tenant.role:owner,admin,staff',
@@ -108,12 +98,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
 
     Route::get('/dashboard', [SuperAdminDashboardController::class, 'index'])->middleware('platform.permission:platform.view');
     Route::get('/analytics', [AnalyticsController::class, 'report'])->middleware('platform.permission:platform.view');
-
-    // Audit logs (append-only; no write endpoints)
-    Route::middleware('platform.permission:audit.view')->group(function () {
-        Route::get('/audit-logs', [AuditLogController::class, 'index']);
-        Route::get('/audit-logs/{auditLog}', [AuditLogController::class, 'show']);
-    });
 
     Route::middleware('platform.permission:tenants.view')->group(function () {
         Route::get('/tenants', [SuperAdminTenantController::class, 'index']);
@@ -132,7 +116,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     Route::middleware('platform.permission:tenants.manage')->group(function () {
         Route::post('/tenants', [SuperAdminTenantController::class, 'store']);
         Route::put('/tenants/{id}/status', [SuperAdminTenantController::class, 'updateStatus']);
-        Route::post('/tenants/{id}/domains', [TenantDomainController::class, 'store']);
         Route::post('/domains/{domain}/verify', [TenantDomainController::class, 'verify']);
         Route::post('/domains/{domain}/check-ssl', [TenantDomainController::class, 'checkSsl']);
         Route::delete('/domains/{domain}', [TenantDomainController::class, 'destroy']);
@@ -154,17 +137,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/plans', [SuperAdminPlanController::class, 'store']);
         Route::put('/plans/{plan}', [SuperAdminPlanController::class, 'update']);
         Route::delete('/plans/{plan}', [SuperAdminPlanController::class, 'destroy']);
-    });
-
-    Route::middleware('platform.permission:apps.view')->group(function () {
-        Route::get('/apps', [SuperAdminAppController::class, 'index']);
-        Route::get('/apps/{app}', [SuperAdminAppController::class, 'show']);
-    });
-
-    Route::middleware('platform.permission:apps.manage')->group(function () {
-        Route::post('/apps', [SuperAdminAppController::class, 'store']);
-        Route::put('/apps/{app}', [SuperAdminAppController::class, 'update']);
-        Route::delete('/apps/{app}', [SuperAdminAppController::class, 'destroy']);
     });
 
     Route::middleware('platform.permission:billing.view')->group(function () {
@@ -201,7 +173,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/users', [SuperAdminUserController::class, 'store']);
         Route::put('/users/{user}', [SuperAdminUserController::class, 'update']);
         Route::put('/users/{user}/super-admin', [SuperAdminUserController::class, 'toggleSuperAdmin']);
-        Route::post('/users/{user}/verify-email', [PlatformSecurityController::class, 'verifyEmail']);
         Route::put('/users/{user}/lock', [PlatformSecurityController::class, 'lock']);
         Route::post('/users/{user}/unlock', [PlatformSecurityController::class, 'unlock']);
         Route::delete('/users/{user}/sessions/{tokenId}', [PlatformSecurityController::class, 'revokeSession'])->whereNumber('tokenId');
@@ -218,22 +189,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::put('/settings', [PlatformSettingController::class, 'update']);
         Route::post('/settings/history/{history}/restore', [PlatformSettingController::class, 'restore'])->whereNumber('history');
         Route::post('/settings/test-email', [PlatformSettingController::class, 'testEmail']);
-    });
-
-    Route::middleware('platform.permission:templates.view')->group(function () {
-        Route::get('/templates', [TemplateController::class, 'index']);
-        Route::get('/templates/{template}', [TemplateController::class, 'show']);
-        Route::get('/components', [ComponentController::class, 'index']);
-    });
-    Route::middleware('platform.permission:templates.manage')->group(function () {
-        Route::post('/templates', [TemplateController::class, 'store']);
-        Route::put('/templates/{template}', [TemplateController::class, 'update']);
-        Route::delete('/templates/{template}', [TemplateController::class, 'destroy']);
-        Route::post('/templates/{template}/publish', [TemplateController::class, 'publish']);
-        Route::post('/templates/{template}/hide', [TemplateController::class, 'hide']);
-        Route::post('/templates/{template}/set-default', [TemplateController::class, 'setDefault']);
-        Route::post('/templates/{template}/versions/{version}/restore', [TemplateController::class, 'restoreVersion'])->whereNumber('version');
-        Route::put('/components/{component}', [ComponentController::class, 'update']);
     });
 
     Route::middleware('platform.permission:operations.view')->group(function () {
@@ -270,36 +225,8 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
         Route::post('/announcements/{announcement}/revoke', [AnnouncementController::class, 'revoke']);
     });
 
-    Route::middleware('platform.permission:flags.view')->group(function () {
-        Route::get('/feature-flags', [FeatureFlagController::class, 'index']);
-        Route::get('/feature-flags/{featureFlag}', [FeatureFlagController::class, 'show']);
-    });
-    Route::middleware('platform.permission:flags.manage')->group(function () {
-        Route::post('/feature-flags', [FeatureFlagController::class, 'store']);
-        Route::put('/feature-flags/{featureFlag}', [FeatureFlagController::class, 'update']);
-        Route::delete('/feature-flags/{featureFlag}', [FeatureFlagController::class, 'destroy']);
-    });
-
     Route::get('/system-health', [SystemHealthController::class, 'index'])->middleware('platform.permission:system.health.view');
     Route::post('/system-health/check', [SystemHealthController::class, 'check'])->middleware('platform.permission:system.health.view');
-    Route::middleware('platform.permission:backups.view')->group(function () {
-        Route::get('/backups', [BackupController::class, 'index']);
-        Route::get('/backups/{backup}', [BackupController::class, 'show']);
-    });
-    Route::middleware('platform.permission:backups.manage')->group(function () {
-        Route::post('/backups', [BackupController::class, 'store']);
-        Route::post('/backups/{backup}/restore-drill', [BackupController::class, 'restoreDrill']);
-    });
-
-    Route::middleware('platform.permission:support.access')->group(function () {
-        Route::get('/support-access', [SupportAccessController::class, 'index']);
-        Route::post('/support-access', [SupportAccessController::class, 'store']);
-        Route::get('/support-access/{supportAccess}', [SupportAccessController::class, 'show']);
-        Route::get('/support-access/{supportAccess}/workspace', [SupportAccessController::class, 'workspace']);
-        Route::post('/support-access/{supportAccess}/end', [SupportAccessController::class, 'end']);
-    });
 });
-
-Route::post('/apps/install', [AppInstallController::class, 'install']);
 
 Route::get('/host-guard', HostGuardController::class)->middleware('host.scope:auth');

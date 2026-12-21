@@ -7,18 +7,13 @@ use App\Models\TenantDomain;
 use App\Models\User;
 use App\Services\Platform\Contracts\DnsLookup;
 use App\Services\Platform\Contracts\SslProbe;
-use App\Support\TenantDomains;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class DomainService
 {
     public function __construct(
         private readonly AuditLogger $audit,
-        private readonly FeatureFlagService $flags,
-        private readonly QuotaService $quotas,
         private readonly DnsLookup $dns,
         private readonly SslProbe $ssl,
     ) {}
@@ -52,44 +47,6 @@ class DomainService
                 ];
             })
             ->all();
-    }
-
-    public function addCustomDomain(Tenant $tenant, string $domain, User $actor): TenantDomain
-    {
-        $domain = Str::lower(trim($domain));
-
-        if (! preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $domain)
-            || TenantDomains::isReserved($domain)) {
-            throw ValidationException::withMessages(['domain' => ['Tên miền không hợp lệ hoặc là miền quản trị.']]);
-        }
-
-        if (! $this->flags->enabled('custom_domains', $tenant)) {
-            throw new AuthorizationException('Tính năng custom domain chưa được bật cho cửa hàng này.');
-        }
-
-        return $this->quotas->enforce($tenant, 'domains', 1, function () use ($tenant, $domain, $actor) {
-            if (TenantDomain::query()->where('domain', $domain)->exists()
-                || DB::table('domains')->where('domain', $domain)->exists()) {
-                throw ValidationException::withMessages(['domain' => ['Tên miền đã được sử dụng bởi cửa hàng khác.']]);
-            }
-
-            $record = TenantDomain::create([
-                'tenant_id' => $tenant->id,
-                'domain' => $domain,
-                'kind' => 'custom',
-                'status' => 'pending',
-                'verification_token' => bin2hex(random_bytes(24)),
-                'ssl_status' => 'pending',
-            ]);
-
-            $this->audit->record($actor, 'tenant.domain_added', 'tenant_domain', $record->id, 'success', null, [
-                'tenant_id' => $tenant->id,
-                'domain' => $domain,
-                'status' => 'pending',
-            ]);
-
-            return $record;
-        });
     }
 
     public function verify(TenantDomain $record, ?User $actor = null): array

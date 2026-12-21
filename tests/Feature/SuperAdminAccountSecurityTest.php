@@ -270,10 +270,6 @@ class SuperAdminAccountSecurityTest extends TestCase
             'password' => 'wrong-password',
         ])->assertStatus(422);
 
-        $this->withToken($adminToken)
-            ->postJson("http://platform.localhost/api/superadmin/users/{$user->id}/verify-email")
-            ->assertOk();
-
         $sessions = $this->withToken($adminToken)
             ->getJson("http://platform.localhost/api/superadmin/users/{$user->id}/sessions")
             ->assertOk()
@@ -290,7 +286,6 @@ class SuperAdminAccountSecurityTest extends TestCase
         $this->assertNotNull($survivor);
         $this->app['auth']->forgetGuards();
         $this->withToken($survivor)->getJson('http://localhost/api/auth/me')->assertOk();
-        $this->assertNotNull($user->fresh()->email_verified_at);
 
         $this->app['auth']->forgetGuards();
         $this->withToken($adminToken)

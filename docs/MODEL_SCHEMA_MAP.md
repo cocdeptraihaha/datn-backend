@@ -2,7 +2,7 @@
 
 **Trạng thái:** R6 — bản đồ hoàn chỉnh tại mốc backend `b3ef2e7` ngày 19/12/2026; không đổi namespace Model.
 
-**Phạm vi:** 85 class Model trong `app/Models/` (không tính trait) và model `Domain` của Stancl cấu hình ở [`config/tenancy.php`](../config/tenancy.php). Không đổi namespace Model.
+**Phạm vi:** 82 class Model trong `app/Models/` (không tính trait) và model `Domain` của Stancl cấu hình ở [`config/tenancy.php`](../config/tenancy.php). Không đổi namespace Model.
 
 ## 1. Connection, bootstrap và ngữ cảnh
 
@@ -12,18 +12,18 @@
 - `DatabaseTenancyBootstrapper` chỉ kiểm tra schema tồn tại khi `APP_ENV=local`, theo `tenancy.database.schema_check` (`cached` mặc định, `always`, `never`), cache `tenancy_schema_ok:{id}` 30 phút; môi trường khác bỏ qua bước kiểm tra này.
 - Model tenant (không override connection) đi theo connection mặc định: là `tenant` khi đang trong ngữ cảnh tenant, là connection central khi không khởi tạo tenancy. Model central pin [`UsesCentralConnection.php`](../app/Models/Concerns/UsesCentralConnection.php) hoặc `getConnectionName()` nên luôn trỏ `central_connection`, kể cả lúc tenancy đang bật.
 - Kế thừa: `Tenant` kế thừa `Stancl\Tenancy\Database\Models\Tenant` (đã pin central) và implements `TenantWithDatabase`, dùng `HasDatabase`, `HasDomains`; `User`, `Customer`, `CustomerAccount` kế thừa `Authenticatable`; `PersonalAccessToken` kế thừa model Sanctum và được đăng ký ở `AppServiceProvider`; còn lại kế thừa `Illuminate\Database\Eloquent\Model`. Không có base Model riêng, không có `$table` override trong `app/Models` (tên bảng theo quy ước số nhiều).
-- Tổng hợp 85 Model: **44 tenant schema**, **39 central được pin** (27 dùng trait + 11 override `getConnectionName()` + `Tenant` từ BaseTenant), **2 phụ thuộc ngữ cảnh** (`App`, `AppInstallation`). Ngoài `app/Models` còn model central `Domain` của Stancl.
+- Có 82 model gồm 44 model của cửa hàng và 38 model trung tâm. Các bảng `apps`, `app_installations` và `support_access_sessions` được giữ lại để bảo toàn dữ liệu cũ.
 
 | Luồng | Cơ chế vào ngữ cảnh | Connection khi xử lý |
 |---|---|---|
 | Storefront (`routes/tenant.php`) | `UseRequestedTenantHost`, `InitializeTenancyByDomain`, `PreventAccessFromCentralDomains` | `tenant` cho model tenant; model central vẫn central |
-| Merchant Admin (`routes/api.php`) | `InitializeTenancyForAdmin`: kiểm tra membership (`X-Tenant-Id` hoặc membership đầu tiên), hoặc support session; initialize tenant và luôn `end()` trong `finally`. Được ưu tiên trước `SubstituteBindings` ở [`bootstrap/app.php`](../bootstrap/app.php) | `tenant` |
+| Merchant Admin (`routes/api.php`) | `InitializeTenancyForAdmin`: kiểm tra membership (`X-Tenant-Id` hoặc membership đầu tiên) rồi khởi tạo tenant và luôn `end()` trong `finally`. Được ưu tiên trước `SubstituteBindings` ở [`bootstrap/app.php`](../bootstrap/app.php) | `tenant` |
 | Platform/Super Admin | Host platform + Sanctum + `superadmin`, không initialize tenant | central |
-| Callback trung tâm | `POST /api/webhooks/sepay-bank-hub` không có middleware tenant; đọc `BankHubConnection`/`Tenant` central rồi gọi `$tenant->run(...)` cho dữ liệu shop ([`BankHubIpnController.php`](../app/Http/Controllers/Api/BankHubIpnController.php)). SaaS webhook và `/api/apps/install` cũng ở ngữ cảnh central | central rồi chuyển `tenant` theo callback |
+| Callback trung tâm | `POST /api/webhooks/sepay-bank-hub` không có middleware tenant; đọc `BankHubConnection`/`Tenant` central rồi gọi `$tenant->run(...)` cho dữ liệu shop ([`BankHubIpnController.php`](../app/Http/Controllers/Api/BankHubIpnController.php)). SaaS webhook cũng ở ngữ cảnh central | central rồi chuyển `tenant` theo callback |
 | Queue worker | [`QueueTenancyBootstrapper.php`](../vendor/stancl/tenancy/src/Bootstrappers/QueueTenancyBootstrapper.php): khi dispatch lúc tenancy bật, gắn `tenant_id` vào payload job (trừ connection có `central => true`); khi `JobProcessing`/`JobRetryRequested` initialize tenant theo payload; khi `JobProcessed`/`JobFailed` trả về trạng thái trước đó, payload không có `tenant_id` thì `end()` | Theo từng job, rồi trả central sau khi job xong |
 | Command nền | `ExpireBankHubPayments` lặp `Tenant::query()->assigned()` và `$tenant->run(...)`; các command khác tự `initialize`/`end` trong `try/finally` (ví dụ [`RebuildProductEmbeddings.php`](../app/Console/Commands/RebuildProductEmbeddings.php), [`CheckBankHubDelivery.php`](../app/Console/Commands/CheckBankHubDelivery.php), [`SeedDemoCatalog.php`](../app/Console/Commands/SeedDemoCatalog.php)) | Theo từng shop, trả lại ngữ cảnh trước |
 
-## 2. Bản đồ đầy đủ 85 Model
+## 2. Bản đồ đầy đủ 82 Model
 
 Ký hiệu connection: `tenant` = không override, theo connection mặc định (cần ngữ cảnh tenant); `central` = pin `central_connection`; `central (tenant_id)` = bảng central có cột `tenant_id` để lọc logic theo shop; `central (toàn cục)` = bảng central dùng chung toàn nền tảng.
 
@@ -78,7 +78,7 @@ Các bảng được tạo trong [`2026_01_01_000001_create_tenant_schema.php`](
 | [Webhook](../app/Models/Webhook.php) | `webhooks` | tenant | Webhook của shop |
 | [WebhookDelivery](../app/Models/WebhookDelivery.php) | `webhook_deliveries` | tenant | |
 
-### 2.2 Central được pin — trait `UsesCentralConnection` hoặc `getConnectionName()` (39)
+### 2.2 Central được pin — trait `UsesCentralConnection` hoặc `getConnectionName()` (38)
 
 `central (toàn cục)` là bảng dùng chung nền tảng; `central (tenant_id)` là bảng chung nhưng có cột `tenant_id` để cô lập logic theo shop.
 
@@ -97,7 +97,6 @@ Các bảng được tạo trong [`2026_01_01_000001_create_tenant_schema.php`](
 | [StaffInvitation](../app/Models/StaffInvitation.php) | `staff_invitations` | central (tenant_id), `getConnectionName()` | Tạo ở [`2026_11_27_000001_create_staff_invitations_table.php`](../database/migrations/2026_11_27_000001_create_staff_invitations_table.php) |
 | [AuditLog](../app/Models/AuditLog.php) | `audit_logs` | central (toàn cục), trait | Tạo ở [`2026_12_17_000001_create_platform_rbac_and_audit_tables.php`](../database/migrations/2026_12_17_000001_create_platform_rbac_and_audit_tables.php) |
 | [PlatformLoginAttempt](../app/Models/PlatformLoginAttempt.php) | `platform_login_attempts` | central (toàn cục), trait | Cùng migration RBAC/audit |
-| [SupportAccessSession](../app/Models/SupportAccessSession.php) | `support_access_sessions` | central (tenant_id), trait | Phiên hỗ trợ của platform vào shop |
 | [CustomerAccount](../app/Models/CustomerAccount.php) | `customer_accounts` | central, `getConnectionName()` | `Authenticatable` + Sanctum; tài khoản customer xuyên shop; tạo ở [`2026_11_23_000001_create_customer_accounts_table.php`](../database/migrations/2026_11_23_000001_create_customer_accounts_table.php) |
 | [CustomerEmailOtp](../app/Models/CustomerEmailOtp.php) | `customer_email_otps` | central, `getConnectionName()` | Tạo ở [`2026_11_25_000001_create_customer_email_otps_table.php`](../database/migrations/2026_11_25_000001_create_customer_email_otps_table.php) |
 | [Plan](../app/Models/Plan.php) | `plans` | central, `getConnectionName()` | `SoftDeletes`; tạo ở [`2026_09_18_000001_create_plans_and_subscriptions_tables.php`](../database/migrations/2026_09_18_000001_create_plans_and_subscriptions_tables.php) |
@@ -124,13 +123,6 @@ Các bảng được tạo trong [`2026_01_01_000001_create_tenant_schema.php`](
 | [BankHubConnection](../app/Models/BankHubConnection.php) | `bank_hub_connections` | central (tenant_id unique), `getConnectionName()` | Cấu hình nhận tiền Bank Hub của shop; tạo ở [`2026_11_26_000001_create_bank_hub_connections_table.php`](../database/migrations/2026_11_26_000001_create_bank_hub_connections_table.php); service dùng `tenant('id')` để tìm |
 | [PaymentNotification](../app/Models/PaymentNotification.php) | `payment_notifications` | central (tenant_id nullable), `getConnectionName()` | Hộp thư IPN trung tâm; `tenant_id` null nghĩa chưa gán shop (`scopeUnassigned`); tạo ở [`2026_12_19_010001_create_payment_notifications_table.php`](../database/migrations/2026_12_19_010001_create_payment_notifications_table.php) |
 
-### 2.3 Phụ thuộc ngữ cảnh — bảng central nhưng model chưa pin central (2)
-
-| Model | Bảng | Connection thực tế | Ghi chú |
-|---|---|---|---|
-| [App](../app/Models/App.php) | `apps` | theo `database.default` | Bảng tạo ở [`2026_10_13_032423_create_apps_table.php`](../database/migrations/2026_10_13_032423_create_apps_table.php) (central). Hiện được dùng ở route central `/api/apps/install` và SuperAdmin nên mặc định trỏ central; nếu gọi khi tenancy đang bật sẽ trỏ nhầm sang schema tenant |
-| [AppInstallation](../app/Models/AppInstallation.php) | `app_installations` | theo `database.default` | Bảng central có `tenant_id`, tạo ở [`2026_10_13_032428_create_app_installations_table.php`](../database/migrations/2026_10_13_032428_create_app_installations_table.php); cùng lưu ý ngữ cảnh như `App` |
-
 ## 3. Model/không-model và bảng hạ tầng
 
 | Bảng | Nơi tạo / phạm vi | Ghi chú |
@@ -149,7 +141,6 @@ Các bảng được tạo trong [`2026_01_01_000001_create_tenant_schema.php`](
 - **`Review`** có cả tách schema lẫn `tenant_id` + global scope `BelongsToTenant`: khi query ngoài ngữ cảnh tenant, global scope vẫn áp `tenant_id` hiện tại nếu tenancy bật; cần test khi thay đổi model này.
 - **`Invoice` và `PaymentNotice` là model tenant**, khác hoàn toàn `PlatformInvoice`, `PaymentNotification` (central). Tên bảng central `invoices` trùng với tenant `invoices` là điểm dễ nhầm khi tra DB trực tiếp.
 - **`Customer` (tenant) vs `CustomerAccount`/`CustomerEmailOtp` (central):** hồ sơ khách trong shop ở schema shop; tài khoản/OTP đăng nhập ở central; `customers.customer_account_id` nối hai phía. Token Sanctum dùng `PersonalAccessToken` pin central kể cả khi actor là customer tenant.
-- **`App`/`AppInstallation`:** bảng central nhưng model không pin central (khác 39 model central còn lại); chỉ đúng khi chạy trong ngữ cảnh central. Không dùng hai model này bên trong job/command đang initialize tenant nếu không chủ động chuyển ngữ cảnh central.
 - **`Tenant::run` của package không có `try/finally`:** nếu callback ném lỗi, context chỉ được chuyển/end ở lần `tenancy()->initialize()` hoặc `end()` kế tiếp ([`TenantRun.php`](../vendor/stancl/tenancy/src/Database/Concerns/TenantRun.php)); các job/command tự quản lý ngữ cảnh trong repo dùng `try/finally` để tránh rò tenant sang xử lý tiếp theo.
 - **SoftDeletes:** `Discount` (tenant); `Plan`, `PlatformInvoice`, `PuckTemplate` (central).
 - **Không đổi namespace Model trong đợt này:** bảng trên chỉ là bản đồ tham chiếu, không sửa class, trait, kế thừa hay cấu hình connection.

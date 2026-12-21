@@ -26,18 +26,6 @@ class TenantDomainController extends Controller
         return ApiResponse::collection($this->domains->listForTenant($tenant));
     }
 
-    public function store(Request $request, string $id): JsonResponse
-    {
-        $validated = $request->validate([
-            'domain' => 'required|string|max:253',
-        ]);
-
-        $tenant = Tenant::assigned()->findOrFail($id);
-        $record = $this->domains->addCustomDomain($tenant, $validated['domain'], $request->user());
-
-        return ApiResponse::entity($this->domains->row($record), 'Custom domain added and pending DNS verification.', [], 201);
-    }
-
     public function verify(Request $request, TenantDomain $domain): JsonResponse
     {
         $result = $this->domains->verify($domain, $request->user());

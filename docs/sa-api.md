@@ -22,11 +22,11 @@ Cập nhật: 2026-12-17. Backend only. Mọi endpoint dưới đây nằm trên
 | Role | Quyền tóm tắt |
 |---|---|
 | `super_admin` | `*` (tương thích `is_super_admin`) |
-| `platform_admin` | Toàn bộ trừ `roles.manage`, `platform.support.write` |
+| `platform_admin` | Toàn bộ trừ `roles.manage` |
 | `platform_viewer` | Toàn bộ quyền `*.view` (chỉ đọc) |
-| `platform_finance` | `platform.view`, `tenants.view`, `subscriptions.view`, `billing.*`, `audit.view` |
-| `platform_ops` | `platform.view`, `tenants.view`, `operations.view/manage`, `templates.view/manage`, `tickets.view/manage`, `announcements.view/manage`, `audit.view`, `settings.view/manage`, `system.health.view`, `backups.view/manage`, `flags.view/manage` |
-| `platform_support` | `platform.view`, `tenants.view`, `users.view`, `tickets.view/manage`, `support.access`, `audit.view` |
+| `platform_finance` | `platform.view`, `tenants.view`, `subscriptions.view`, `billing.*` |
+| `platform_ops` | `platform.view`, `tenants.view`, `operations.view/manage`, `tickets.view/manage`, `announcements.view/manage`, `settings.view/manage`, `system.health.view` |
+| `platform_support` | `platform.view`, `tenants.view`, `users.view`, `tickets.view/manage` |
 
 `platform_role` gán qua `PUT /api/superadmin/users/{id}/platform-role`.
 Không tự đổi vai trò mình, không cấp quyền vượt quyền actor, không thu hồi
@@ -44,18 +44,14 @@ có hiệu lực ngay với token/session hiện hữu. Tài khoản bị khóa 
 
 ## A · Quản trị cốt lõi
 
-### A1 RBAC / Audit
+### A1 Phân quyền
 - `GET /access-context` → `{data: {role, permissions, is_super_admin, user}}`
 - `GET /roles` → danh sách role + permission từ config
 - `PUT /users/{user}/platform-role` `{platform_role, reason?}` (permission `roles.manage`)
-- `GET /audit-logs?actor_id&action&status&target_type&target_id&from&to&page&per_page`
-- `GET /audit-logs/{id}`
-- Chấp nhận `status=success|denied|failed`.
 
 ### A2 Users / Security
 - `GET /users` (giữ nguyên shape cũ), filter thêm `locked`, `platform_role`
 - `GET /users/{user}` → chi tiết + memberships + sessions + security state
-- `POST /users/{user}/verify-email`
 - `PUT /users/{user}/lock` `{reason}` (required) → xóa toàn bộ token hiện có
 - `POST /users/{user}/unlock`
 - `GET /users/{user}/sessions` → danh sách token (id, name, last_used_at, created_at)
@@ -80,7 +76,7 @@ có hiệu lực ngay với token/session hiện hữu. Tài khoản bị khóa 
   tự mở lại idempotent (command chạy mỗi phút theo scheduler). Shop suspended không có
   `suspension_until` vẫn bị khóa đến khi admin mở.
 - `GET /tenants/{id}/status-history`
-- `GET /tenants/{id}/domains`, `POST /tenants/{id}/domains` `{domain}`
+- `GET /tenants/{id}/domains`
 - `POST /domains/{domain}/verify`, `POST /domains/{domain}/check-ssl`,
   `DELETE /domains/{id}`, `GET /domains`
 - `GET /tenants/{id}/transfer-owner/preview?target_user_id=`
@@ -108,7 +104,7 @@ Storefront (tenant host):
   `POST|GET /api/checkout/vnpay-callback` không bị chặn bởi middleware tạm dừng bán.
 
 Merchant admin (host root, auth merchant + tenant context):
-- `GET /api/admin/access-context` (shape cũ; chỉ thêm key khi shop suspended hoặc đang support access)
+- `GET /api/admin/access-context` yêu cầu tài khoản là thành viên của cửa hàng.
 - `GET /api/admin/subscription` → gói hiệu lực của shop hiện tại `{subscription, status}`
 - `GET /api/admin/feature-flags` → `{flags: {key: bool}}` theo thứ tự ưu tiên override > gói > mặc định
 - `GET /api/admin/announcements` → thông báo đã phát cho shop
@@ -274,22 +270,13 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
 - Không có endpoint thật nào gọi cổng thanh toán thật. Mọi bản ghi có `environment=sandbox`.
 
 ### B2 Domains
-- Custom domain tạo ở trạng thái `pending`, cần `POST /domains/{domain}/verify`
+- Với tên miền tùy chỉnh đang chờ xác minh, gọi `POST /domains/{domain}/verify`. Bản ghi
   (TXT `_tenantify-verify.<domain>` = `verification_token`) mới được thêm vào bảng
   domain định tuyến. Trùng domain giữa 2 shop bị 422. SSL: `ssl_status` + `ssl_error`.
 
-### B3 Templates / Components
-- `GET /templates?industry&status`, `POST /templates`, `GET /templates/{id}`,
-  `PUT /templates/{id}`, `DELETE /templates/{id}`
-- `POST /templates/{id}/publish`, `POST /templates/{id}/hide`,
-  `POST /templates/{id}/set-default`, `POST /templates/{id}/versions/{version}/restore`
-- `GET /components`, `PUT /components/{id}` `{is_enabled?, is_premium?, required_plan_id?, name?}`
+### B3 Mẫu dùng khi khởi tạo cửa hàng
 - Template `data` dạng `{pages:[{slug,title,page_type,data}]}` hoặc 1 page home.
-- `puck_templates.required_plan_id` được lưu khi tạo/cập nhật và **thực thi**:
-  - Khi lưu/publish/restore version: gói yêu cầu phải tồn tại và `is_active`; component
-    premium trong template phải được `required_plan_id` của template đáp ứng (gói trả phí
-    cùng/hơn mức giá tháng chuẩn hoá). Thiếu/không đủ → 422 (`data` hoặc `required_plan_id`);
-    version hiện tại không đổi khi restore bị từ chối.
+- Hệ thống kiểm tra `puck_templates.required_plan_id` khi áp dụng mẫu.
   - Khi áp dụng/seed vào shop: gói hiệu lực của shop (`SubscriptionManager::effective`, chưa
     hết hạn) phải đáp ứng `required_plan_id` và entitlement component; không đủ → không ghi
     bất kỳ trang nào, nội dung đã xuất bản giữ nguyên. Shop mới chưa đủ gói → job seed fallback
@@ -331,7 +318,6 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
 - `GET /resources`, `GET /resources/{tenantId}`, `GET /tenants/{id}/usage` → usage + limits hiệu lực;
   `report.sources.database_mb` = `actual` (PostgreSQL schema thật) | `estimate` (SQLite/flat) |
   `unavailable` (không đo được), kèm `database_mb_is_estimate`.
-- `GET /feature-flags`, `POST /feature-flags`, `PUT /feature-flags/{id}`, `DELETE /feature-flags/{id}`
 - Merchant: `GET /api/admin/feature-flags` → map `{flag_key: bool}` cho shop hiện tại.
 - Thứ tự ưu tiên: tenant override > plan feature (`features[key]` hoặc phần tử
   `key`/`feature:key`) > global `default_enabled` (nếu flag active).
@@ -406,8 +392,7 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
   cho quota/job metrics; khoá dòng tenant đã tuần tự hoá suất quota cuối.
 - `GET /payment-monitoring` vẫn tổng hợp theo yêu cầu (on-demand) trên schema từng shop,
   chưa chuyển sang bảng metrics định kỳ; có thể chậm khi nhiều shop.
-- Component React mới trong template vẫn do developer viết; backend chỉ quản lý metadata,
-  entitlement và version.
+- Hệ thống kiểm tra quyền sử dụng thành phần Puck khi cửa hàng lưu trang.
 - Hai test PostgreSQL thật là opt-in, bị skip trong bộ test thường:
   `SuperAdminPostgresIsolationTest` (`TENANTIFY_PG_ISOLATION=1`) không bị sửa trong đợt này;
   `PostgresBackupRestoreDrillIntegrationTest` (`TENANTIFY_PG_RESTORE_DRILL=1`).
@@ -443,28 +428,21 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
 | Roles & Permissions | `/roles`, `/access-context`, `/users/{id}/platform-role` | `platform.view`, `roles.manage` | users.platform_role, audit_logs | SuperAdminRbacAuditTest |
 | Plans / Subscriptions | `/plans*`, `/subscriptions*`, `/tenants/{id}/subscription(s)` | `subscriptions.view`, `subscriptions.manage` | plans, subscriptions | SuperAdminContractTest, SuperAdminSubscriptionContractTest, SuperAdminBillingTest |
 | Billing / Invoices / Transactions / Coupons | `/invoices*`, `/invoices/{id}/payment-instructions`, `/transactions*`, `/coupons*`, `/billing/reconciliation`, `/billing/sepay-sandbox/events`, `/api/webhooks/sepay-saas`; merchant `/api/subscription/invoices*` | `billing.view`, `billing.manage` | platform_invoices, saas_transactions, saas_gateway_events, saas_payment_reconciliations, coupons, coupon_redemptions | SuperAdminPlatformInvoiceContractTest, SuperAdminBillingTest |
-| Templates / Components | `/templates*`, `/components*` | `templates.view`, `templates.manage` | puck_templates, puck_template_versions, puck_components | SuperAdminDomainsTemplatesResourcesTest |
 | Payment monitoring | `/payment-monitoring*` | `operations.view` | bank_hub_connections, bank_hub_payments, payment_reconciliations, webhook_deliveries | SuperAdminDomainsTemplatesResourcesTest |
 | Support Tickets / Announcements | `/support-tickets*`, `/announcements*`; merchant `/api/admin/support-tickets*`, `/announcements` | `tickets.view/manage`, `announcements.view/manage` | support_tickets, support_ticket_messages, announcements, announcement_deliveries | SuperAdminSupportOwnershipTest |
-| Resources / Feature flags | `/resources*`, `/feature-flags*`, `/tenants/{id}/limits`, `/tenants/{id}/feature-flags`; merchant `/api/admin/feature-flags` | `operations.view/manage`, `flags.view/manage` | tenant_resource_overrides, feature_flags, tenant_feature_flag_overrides | SuperAdminDomainsTemplatesResourcesTest |
+| Resources / Feature flags | `/resources*`, `/tenants/{id}/limits`, `/tenants/{id}/feature-flags`; merchant `/api/admin/feature-flags` | `operations.view/manage` | tenant_resource_overrides, feature_flags, tenant_feature_flag_overrides | SuperAdminDomainsTemplatesResourcesTest |
 | System Health | `/system-health`, `/system-health/check` | `system.health.view` | system_health_snapshots, system_alerts | SuperAdminAnalyticsHealthBackupTest |
-| Backups | `/backups*` | `backups.view`, `backups.manage` | backup_runs | SuperAdminAnalyticsHealthBackupTest, PostgresBackupRestoreDrillIntegrationTest (opt-in) |
 | Storefront status / suspended | `/api/storefront-status`, `/api/tenant-info`, `/api/webhooks/sepay-bank-hub` | public tenant host / callback | tenants, domains, orders (tenant) | SuperAdminTenantLifecycleTest, BankHubCheckoutTest |
 | Multi-shop subscription | `/api/subscription*`, `/api/auth/stores`, `/api/admin/subscription` | merchant auth | subscriptions, platform_invoices, user_tenants | MultiShopSubscriptionFlowTest, SubscriptionFlowTest |
 | Merchant plan invoices | `/api/subscription/invoices*`, webhook/events | merchant owner/admin + verified sandbox payment | platform_invoices, subscriptions, coupons, coupon_redemptions, saas_payment_reconciliations | MerchantInvoicePlanFlowTest, SuperAdminBillingTest |
-| Support Access / Impersonation | `/support-access*`, `/support-access/{id}/workspace`; merchant `/api/admin/*` + `X-Support-Session` | `support.access` (+ `support.write` nếu ghi) | support_access_sessions, audit_logs | SuperAdminAnalyticsHealthBackupTest, SupportAccessWorkspaceTest |
 | Settings / Maintenance | `/settings*`, middleware maintenance | `settings.view`, `settings.manage` | platform_settings, platform_setting_histories | SuperAdminTenantLifecycleTest |
 | Metrics schedule / commerce | `/analytics`, `/dashboard?extended=1`; command `metrics:aggregate-daily` | `platform.view` | tenant_daily_metrics | TenantMetricsAggregationTest, SuperAdminAnalyticsHealthBackupTest |
 
 Dữ liệu test dùng fixture riêng cô lập trong từng test; không chạm dữ liệu thật.
 
-### C4 Backups
-- `GET /backups`, `POST /backups` `{scope?}`, `GET /backups/{id}`,
-  `POST /backups/{id}/restore-drill` → chỉ phục hồi vào bản sao cô lập, không ghi
-  đè DB sống; báo `restore_duration_ms`, `report` (schema, sample rows, relations,
-  files, delta so với live).
+### C4 Dịch vụ sao lưu nội bộ
 - SQLite drill: restore vào file SQLite tạm cô lập trong thư mục backup, xoá sau khi xong.
-- PostgreSQL drill: fail closed (422 `code: restore_drill_failed`) trừ khi cấu hình
+- Dịch vụ từ chối diễn tập PostgreSQL trừ khi cấu hình
   `platform.backup.pg_drill` có `enabled=true` + `isolated=true` + host/username/maintenance_database
   của một máy chủ PostgreSQL cô lập; từ chối nếu host/port trùng connection nguồn.
   Drill tạo database mới random `tenantify_drill_<timestamp>_<random>` bằng `createdb`
@@ -474,21 +452,3 @@ Dữ liệu test dùng fixture riêng cô lập trong từng test; không chạm
   `live_untouched: true`, `cleanup.dropped`, `isolated_target` chỉ là tên DB random.
   Đã kiểm chứng thật bằng `PostgresBackupRestoreDrillIntegrationTest` (opt-in
   `TENANTIFY_PG_RESTORE_DRILL=1`) trên 2 cluster PostgreSQL 18 disposable; xem mục Kiểm chứng đợt cuối.
-
-### C5 Support Access
-- `POST /support-access` `{tenant_id, reason, duration_minutes?, read_only?: true}`
-  (permission `support.access`) → tạo phiên, trả `id`, `expires_at`, `read_only`.
-- `GET /support-access`, `GET /support-access/{id}`, `POST /support-access/{id}/end`.
-- Dùng phiên: gọi API merchant admin với header `X-Support-Session: <id>`
-  (không cần membership). Mặc định chỉ đọc; ghi bị chặn 403 `code: support_read_only`;
-  không bao giờ cho ghi nhân viên/quyền, ngân hàng, bí mật. Phiên hết hạn/đã kết
-  thúc mất quyền truy cập ngay. Mọi thao tác ghi audit với actor thật + session id.
-- `GET /api/admin/access-context` trả thêm `support_access` khi đang hỗ trợ.
-- `GET /superadmin/support-access/{id}/workspace` (permission `support.access` + phiên phải
-  **active**, **chưa kết thúc/hết hạn**, **đúng platform_user_id của người gọi**):
-  trả `{data:{tenant:{id, store_name, status}, products:[{id,name}], orders:[{id,status}],
-  expires_at}}`, mẫu tối đa 10 product + 10 order, chỉ đọc, **không cấp/không trả token
-  tenant**. Không thuộc chủ phiên → 403 `support_access_forbidden`; hết hạn/đã kết thúc →
-  403 `support_access_expired`. Mọi lần đọc thành công (`support_access.workspace_read`) và
-  bị từ chối (`support_access.workspace_denied` / `permission.denied`) đều ghi audit kèm
-  actor thật + `support_session_id` + tenant; phiên đọc thành công tăng `actions_count`.

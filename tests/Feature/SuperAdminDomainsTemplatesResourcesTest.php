@@ -12,6 +12,7 @@ use App\Models\PuckTemplate;
 use App\Models\SitePage;
 use App\Models\Subscription;
 use App\Models\Tenant;
+use App\Models\TenantDomain;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Platform\Contracts\DnsLookup;
@@ -72,25 +73,18 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
         return Event::fakeFor(fn () => TenantFactory::new()->create(['id' => $id, 'status' => $status]));
     }
 
-    public function test_custom_domain_verification_ssl_failure_and_unique_ownership(): void
+    public function test_existing_custom_domain_verification_and_ssl_failure(): void
     {
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         $a = $this->makeTenant('dom-a');
-        $b = $this->makeTenant('dom-b');
-        FeatureFlag::create(['key' => 'custom_domains', 'name' => 'Custom domains', 'default_enabled' => true, 'is_active' => true]);
         Sanctum::actingAs($superadmin);
 
-        $created = $this->postJson("http://platform.localhost/api/superadmin/tenants/{$a->id}/domains", ['domain' => 'shop.example.com'])
-            ->assertCreated()
-            ->assertJsonPath('data.status', 'pending');
-        $domainId = $created->json('data.id');
-        $token = $created->json('data.verification_token');
-        $this->assertNotEmpty($token);
+        $token = bin2hex(random_bytes(24));
+        $domainId = TenantDomain::create([
+            'tenant_id' => $a->id, 'domain' => 'shop.example.com', 'kind' => 'custom',
+            'status' => 'pending', 'verification_token' => $token, 'ssl_status' => 'pending',
+        ])->id;
         $this->assertDatabaseMissing('domains', ['domain' => 'shop.example.com']);
-
-        $this->postJson("http://platform.localhost/api/superadmin/tenants/{$b->id}/domains", ['domain' => 'shop.example.com'])
-            ->assertStatus(422)->assertJsonValidationErrors('domain');
-
         $this->postJson("http://platform.localhost/api/superadmin/domains/{$domainId}/verify")
             ->assertStatus(409)->assertJsonPath('data.status', 'pending');
         $this->assertDatabaseMissing('domains', ['domain' => 'shop.example.com']);
@@ -106,22 +100,10 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ->assertJsonPath('data.ssl_status', 'invalid')
             ->assertJsonPath('data.ssl_error', 'cert expired');
         $this->assertDatabaseHas('domains', ['domain' => 'shop.example.com', 'tenant_id' => $a->id]);
-
-        foreach (['api.localhost', 'ipn-sandbox.localhost', 'platform.localhost'] as $reserved) {
-            $this->postJson("http://platform.localhost/api/superadmin/tenants/{$a->id}/domains", ['domain' => $reserved])
-                ->assertStatus(422)->assertJsonValidationErrors('domain');
-        }
-
-        FeatureFlag::query()->where('key', 'custom_domains')->update(['default_enabled' => false]);
-        $this->postJson("http://platform.localhost/api/superadmin/tenants/{$a->id}/domains", ['domain' => 'shop2.example.com'])
-            ->assertForbidden();
     }
 
-    public function test_template_library_versions_default_publish_hide_and_premium_component_entitlement(): void
+    public function test_default_template_and_premium_component_entitlement(): void
     {
-        $superadmin = User::factory()->create(['is_super_admin' => true]);
-        Sanctum::actingAs($superadmin);
-
         $pageData = fn (string $title) => [
             'pages' => [[
                 'slug' => 'home',
@@ -134,39 +116,20 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ]],
         ];
 
-        $created = $this->postJson('http://platform.localhost/api/superadmin/templates', [
+        $template = PuckTemplate::create([
             'name' => 'Mẫu A',
             'slug' => 'mau-a',
             'industry' => 'fashion',
             'data' => $pageData('Mẫu A'),
-        ])->assertCreated()->assertJsonPath('data.status', 'draft')->assertJsonPath('data.version', 1);
-        $templateId = $created->json('data.id');
-
-        $this->getJson('http://platform.localhost/api/superadmin/templates?industry=fashion')
-            ->assertOk()->assertJsonCount(1, 'data');
-
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/publish")
-            ->assertOk()->assertJsonPath('data.status', 'published');
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/set-default")
-            ->assertOk()->assertJsonPath('data.is_default', true);
-
+            'status' => 'published',
+            'is_default' => true,
+        ]);
         $shop = $this->makeTenant('tpl-shop');
-        $applied = app(TemplateService::class)->applyTemplateToTenant(PuckTemplate::query()->findOrFail($templateId), $shop);
+        $applied = app(TemplateService::class)->applyDefaultTemplate($shop);
         $this->assertTrue($applied);
-        $shop->run(function () {
-            $this->assertSame('Mẫu A', SitePage::query()->where('slug', 'home')->value('published_title'));
-        });
 
-        $this->putJson("http://platform.localhost/api/superadmin/templates/{$templateId}", [
-            'data' => $pageData('Mẫu B'),
-            'note' => 'Đổi tiêu đề',
-        ])->assertOk()->assertJsonPath('data.version', 2);
-
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/versions/1/restore")
-            ->assertOk()->assertJsonPath('data.version', 3)->assertJsonPath('data.data.pages.0.title', 'Mẫu A');
-
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/hide")
-            ->assertOk()->assertJsonPath('data.status', 'hidden')->assertJsonPath('data.is_default', false);
+        $template->update(['status' => 'hidden', 'is_default' => false]);
+        $this->assertFalse(app(TemplateService::class)->applyDefaultTemplate($shop, true));
         $shop->run(function () {
             $this->assertSame('Mẫu A', SitePage::query()->where('slug', 'home')->value('published_title'));
         });
@@ -347,7 +310,7 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ->assertJsonPath('data.tenants.0.available', true);
     }
 
-    public function test_quotas_are_enforced_on_real_writes_for_staff_media_and_domains(): void
+    public function test_quotas_are_enforced_on_real_writes_for_staff_and_media(): void
     {
         Mail::fake();
         $plan = Plan::create([
@@ -389,11 +352,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             'overrides' => ['custom_domains' => true],
         ])->assertOk();
 
-        $this->postJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/domains", ['domain' => 'one.example.com'])
-            ->assertCreated();
-        $this->postJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/domains", ['domain' => 'two.example.com'])
-            ->assertStatus(422)->assertJsonValidationErrors('domains');
-
         $this->getJson("http://platform.localhost/api/superadmin/tenants/{$tenant->id}/usage")
             ->assertOk()
             ->assertJsonPath('data.report.sources.database_mb', 'estimate')
@@ -409,7 +367,7 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ->assertJsonPath('data.flags.custom_domains', true);
     }
 
-    public function test_template_required_plan_is_enforced_on_apply_and_restore_and_keeps_published_content(): void
+    public function test_required_plan_is_enforced_when_applying_default_template(): void
     {
         $free = Plan::create(['name' => 'Free', 'slug' => 'free-tpl', 'price' => 0, 'interval' => 'month', 'is_active' => true]);
         $pro = Plan::create(['name' => 'Pro', 'slug' => 'pro-tpl', 'price' => 200000, 'interval' => 'month', 'is_active' => true]);
@@ -417,8 +375,6 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ['key' => 'HeroSection'],
             ['name' => 'HeroSection', 'is_enabled' => true, 'is_premium' => true, 'required_plan_id' => $pro->id],
         );
-        $superadmin = User::factory()->create(['is_super_admin' => true]);
-        Sanctum::actingAs($superadmin);
         $pageData = fn (string $title) => [
             'pages' => [[
                 'slug' => 'home',
@@ -431,23 +387,14 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             ]],
         ];
 
-        $this->postJson('http://platform.localhost/api/superadmin/templates', [
-            'name' => 'Thiếu gói',
-            'slug' => 'thieu-goi',
-            'required_plan_id' => $free->id,
-            'data' => $pageData('Mẫu Pro'),
-        ])->assertStatus(422)->assertJsonValidationErrors('data');
-
-        $created = $this->postJson('http://platform.localhost/api/superadmin/templates', [
+        $template = PuckTemplate::create([
             'name' => 'Mẫu Pro',
             'slug' => 'mau-pro',
             'required_plan_id' => $pro->id,
             'data' => $pageData('Mẫu Pro'),
-        ])->assertCreated();
-        $templateId = $created->json('data.id');
-        $template = PuckTemplate::query()->findOrFail($templateId);
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/publish")->assertOk();
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/set-default")->assertOk();
+            'status' => 'published',
+            'is_default' => true,
+        ]);
 
         $tenant = $this->makeTenant('tpl-plan-shop');
         $subscription = Subscription::create([
@@ -488,12 +435,8 @@ class SuperAdminDomainsTemplatesResourcesTest extends TenantApiTestCase
             $this->assertSame('Mẫu Pro', $page->published_data['content'][0]['props']['title']);
         });
 
-        $versionBefore = $template->fresh()->version;
         $pro->forceFill(['is_active' => false])->save();
-        $this->postJson("http://platform.localhost/api/superadmin/templates/{$templateId}/versions/1/restore")
-            ->assertStatus(422)->assertJsonValidationErrors('required_plan_id');
-        $this->assertSame($versionBefore, $template->fresh()->version);
-        $this->assertSame('Mẫu Pro', $template->fresh()->data['pages'][0]['title']);
+        $this->assertFalse($templates->applyDefaultTemplate($tenant, true));
     }
 
     public function test_ineligible_default_template_falls_back_safely_for_new_shop(): void

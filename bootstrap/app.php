@@ -3,7 +3,6 @@
 use App\Http\Middleware\AuthenticateCustomer;
 use App\Http\Middleware\CheckTenantPermission;
 use App\Http\Middleware\CheckTenantRole;
-use App\Http\Middleware\EnforceSupportAccess;
 use App\Http\Middleware\EnforceTenantNotSuspended;
 use App\Http\Middleware\EnsureHostScope;
 use App\Http\Middleware\EnsureIsSuperAdmin;
@@ -37,7 +36,6 @@ return Application::configure(basePath: dirname(__DIR__))
             'superadmin' => EnsureIsSuperAdmin::class,
             'platform.permission' => EnsurePlatformPermission::class,
             'platform.maintenance' => EnsureMaintenanceMode::class,
-            'support.access.guard' => EnforceSupportAccess::class,
             'idempotency' => IdempotencyMiddleware::class,
             'host.scope' => EnsureHostScope::class,
             'customer.auth' => AuthenticateCustomer::class,

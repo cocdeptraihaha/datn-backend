@@ -118,24 +118,6 @@ class AccountSecurityService
         return $target->fresh();
     }
 
-    public function verifyEmail(User $target, User $actor): User
-    {
-        $before = $target->email_verified_at?->toIso8601String();
-        $target->forceFill(['email_verified_at' => now()])->save();
-
-        app(AuditLogger::class)->record(
-            $actor,
-            'user.email_verified',
-            'user',
-            $target->id,
-            'success',
-            null,
-            ['before' => ['email_verified_at' => $before], 'after' => ['email_verified_at' => $target->email_verified_at?->toIso8601String()]],
-        );
-
-        return $target->fresh();
-    }
-
     /**
      * @return array<int, array<string, mixed>>
      */

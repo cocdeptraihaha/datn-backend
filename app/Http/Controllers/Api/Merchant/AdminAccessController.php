@@ -15,34 +15,6 @@ class AdminAccessController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        $supportSession = $request->attributes->get('support_access_session');
-
-        if ($supportSession !== null) {
-            $tenant = tenant();
-            $domain = $tenant->preferredDomain();
-
-            return ApiResponse::item([
-                'tenant' => tenant('id'),
-                'name' => tenant('store_name') ?? tenant('id'),
-                'domain' => $domain,
-                'role' => 'owner',
-                'permissions' => ['*'],
-                'stores' => [[
-                    'id' => tenant('id'),
-                    'name' => tenant('store_name') ?? tenant('id'),
-                    'domain' => $domain,
-                    'role' => 'owner',
-                    'groups' => null,
-                ]],
-                'support_access' => [
-                    'session_id' => $supportSession->id,
-                    'reason' => $supportSession->reason,
-                    'read_only' => (bool) $supportSession->read_only,
-                    'expires_at' => $supportSession->expires_at?->toIso8601String(),
-                ],
-            ]);
-        }
-
         $membership = UserTenant::query()
             ->where('user_id', $request->user()->id)
             ->where('tenant_id', tenant('id'))

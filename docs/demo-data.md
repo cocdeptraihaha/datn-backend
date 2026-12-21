@@ -182,8 +182,7 @@ The platform admin UI is the Next.js Super Admin portal on
 `TENANCY_PLATFORM_DOMAIN` (default `platform.localhost`), backed by the
 `/api/superadmin/*` API. The legacy Filament panel has been retired. Its
 screens are the dashboard, tenants list, plans list, platform invoices list,
-users list and apps list. App management uses `/api/superadmin/apps`; provider
-credentials are write-only and are not seeded or exposed.
+and users list.
 
 ### Login matrix (placeholders only)
 
@@ -192,7 +191,7 @@ in the source code.
 
 | Identity | Workspace | Expected scope |
 |---|---|---|
-| `superadmin@demo.example.invalid` | Super Admin portal (platform host) | Super Admin: dashboard, tenants, plans, platform invoices, users, apps |
+| `superadmin@demo.example.invalid` | Super Admin portal (platform host) | Super Admin: dashboard, tenants, plans, platform invoices, users |
 | `owner.bep-nha@demo.example.invalid` | Merchant admin | Owner of Bếp Nhà; wildcard tenant permissions |
 | `owner.goc-so@demo.example.invalid` | Merchant admin | Owner of Góc Số; wildcard tenant permissions |
 | `admin.bep-nha@demo.example.invalid` | Merchant admin | Admin of Bếp Nhà; wildcard tenant permissions |

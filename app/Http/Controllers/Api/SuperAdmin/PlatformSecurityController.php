@@ -29,13 +29,6 @@ class PlatformSecurityController extends Controller
         return ApiResponse::item($this->detail($user));
     }
 
-    public function verifyEmail(Request $request, User $user): JsonResponse
-    {
-        $user = $this->security->verifyEmail($user, $request->user());
-
-        return ApiResponse::entity($this->detail($user), 'User email verified.');
-    }
-
     public function lock(Request $request, User $user): JsonResponse
     {
         $validated = $request->validate([

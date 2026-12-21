@@ -75,7 +75,7 @@ Sơ đồ đầy đủ hơn ở [READING_FLOWS.md §1](READING_FLOWS.md).
 - [`RestrictTokenActor`](../app/Http/Middleware/RestrictTokenActor.php) (`token.actor:merchant|customer`) và [`AuthenticateCustomer`](../app/Http/Middleware/AuthenticateCustomer.php) (`customer.auth`): tách actor merchant/customer.
 - `IdempotencyMiddleware` (`idempotency`) được đăng ký alias ở [`bootstrap/app.php`](../bootstrap/app.php), nhưng chống gửi lặp checkout hiện được thực hiện ở [`CheckoutSubmissionService`](../app/Services/Checkout/CheckoutSubmissionService.php) (unique `checkout_submissions.scope_hash`) chứ không gắn vào route checkout.
 - Quyền theo role ở [`config/tenant_permissions.php`](../config/tenant_permissions.php): `owner`/`admin` = `*`; `staff` allowlist và `staff_groups` cho lời mời nhân viên. [`UserTenant::effectivePermissions`](../app/Models/UserTenant.php) là nguồn duy nhất cho quyền hiệu lực.
-- `EnsureTenantNotSuspended` (`tenant.writable`), `EnsureTenantOpenForSales` (`tenant.open`), `EnforceSupportAccess`, `EnsureMaintenanceMode` (`platform.maintenance`) bổ sung ranh giới vận hành.
+- `EnsureTenantNotSuspended` (`tenant.writable`), `EnsureTenantOpenForSales` (`tenant.open`), `EnsureMaintenanceMode` (`platform.maintenance`) bổ sung ranh giới vận hành.
 
 ### Bước 4 — Controller, Request và Service sau R1–R5
 
@@ -84,16 +84,16 @@ Sơ đồ đầy đủ hơn ở [READING_FLOWS.md §1](READING_FLOWS.md).
   - `app/Http/Controllers/Api/Merchant/*` — owner/staff trong shop (`/api/admin`), ví dụ [`Merchant/ProductController`](../app/Http/Controllers/Api/Merchant/ProductController.php), [`Merchant/SitePageAdminController`](../app/Http/Controllers/Api/Merchant/SitePageAdminController.php), [`Merchant/InventoryController`](../app/Http/Controllers/Api/Merchant/InventoryController.php), [`Merchant/BankHubConnectionController`](../app/Http/Controllers/Api/Merchant/BankHubConnectionController.php).
   - `app/Http/Controllers/Api/Storefront/*` — khách/customer trên tenant host, ví dụ [`Storefront/ProductController`](../app/Http/Controllers/Api/Storefront/ProductController.php), [`Storefront/CheckoutController`](../app/Http/Controllers/Api/Storefront/CheckoutController.php), [`Storefront/BankHubCheckoutController`](../app/Http/Controllers/Api/Storefront/BankHubCheckoutController.php), [`Storefront/SitePageController`](../app/Http/Controllers/Api/Storefront/SitePageController.php).
   - `app/Http/Controllers/Api/Tenant/*` — chỉ còn 4 class dùng chung/giữ lại: `InvoiceController`, `PaymentNoticeController`, `TenantCategoryController`, `TenantAdminController`.
-  - `app/Http/Controllers/Api/*.php` — controller trung tâm: `AuthController`, `BankHubIpnController`, `VNPayCallbackController`, `MerchantStoreController`, `MerchantSubscriptionInvoiceController`, `SaasWebhookController`, `StaffInvitationAcceptanceController`, `SubscriptionController`, `AppInstallController`.
+  - `app/Http/Controllers/Api/*.php` — controller trung tâm: `AuthController`, `BankHubIpnController`, `VNPayCallbackController`, `MerchantStoreController`, `MerchantSubscriptionInvoiceController`, `SaasWebhookController`, `StaffInvitationAcceptanceController`, `SubscriptionController`.
 - **Request** giữ vị trí chung `Http/Requests/Api` và `Http/Requests/SuperAdmin`; 4 request riêng cho catalog đã sang `Http/Requests/Merchant` (`StoreProductRequest`, `StoreProductVariantRequest`, `UpdateProductRequest`, `UpdateProductVariantRequest`); phần lớn request còn lại vẫn ở `Http/Requests/Tenant`.
 - **Service** nhóm theo nghiệp vụ: `Catalog/` (`ProductService`, `ProductVariantService`), `SitePage/` (`SitePageService`, `SitePageValidator`, `SitePageDiff`, `SitePageTheme`, `SitePageMedia`), `Checkout/`, `Payment/` (`BankHubService`, `VNPayService`, `BankHubIpnSettlementService`, `VNPaySettlementService`), `Inventory/`, `Returns/`, `Orders/`, `Invoices/`, `Platform/`, `Search/`, `Subscription/`, `Tenant/`, `Customer/`.
 - Bảng đổi tên đầy đủ 36 controller, 4 request và 8 service: [READING_FLOWS.md §2](READING_FLOWS.md).
 
 ### Bước 5 — Model và DB (central vs tenant)
 
-1. Central (`database/migrations/`): `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `StaffInvitation`, `BankHubConnection`, `CustomerAccount`, `PaymentNotification`, `PlatformInvoice`, `App`/`AppInstallation`, `AuditLog`, `PlatformSetting`, ...
+1. Central (`database/migrations/`): `Tenant`, `Domain`, `User`, `UserTenant`, `Plan`, `Subscription`, `StaffInvitation`, `BankHubConnection`, `CustomerAccount`, `PaymentNotification`, `PlatformInvoice`, `AuditLog`, `PlatformSetting`, ...
 2. Tenant (`database/migrations/tenant/`): `Category`, `Product`, `ProductVariant`, `Attribute`, `AttributeValue`, `VariantAttributeValue`, `Media`, `ProductImage`, `Customer`, `Cart`, `CartItem`, `Order`, `OrderItem`, `CheckoutQuote`, `CheckoutSubmission`, `Location`, `InventoryLevel`, `InventoryMovement`, `InventoryReservation`, `StockTransfer`, `Fulfillment`, `OrderReturn`, `Discount`, `CustomerSegment`, `Review`, `ReviewImage`, `SitePage`, `SitePageVersion`, `BankHubPayment`, `Webhook`, ...
-3. Bảng nào thuộc central phải `getConnectionName()`/trait về central; model tenant để mặc định để đọc trên connection tenant. Bản đồ đầy đủ 85 Model, cột và connection: [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md). Chi tiết bảng/cột: [database_schema.md](database_schema.md).
+3. Bảng nào thuộc central phải `getConnectionName()`/trait về central; model tenant để mặc định để đọc trên connection tenant. Bản đồ đầy đủ 82 Model, cột và connection: [MODEL_SCHEMA_MAP.md](MODEL_SCHEMA_MAP.md). Chi tiết bảng/cột: [database_schema.md](database_schema.md).
 
 ### Bước 6 — View (Next.js)
 

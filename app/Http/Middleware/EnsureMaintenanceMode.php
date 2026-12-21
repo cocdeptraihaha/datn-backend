@@ -19,10 +19,6 @@ class EnsureMaintenanceMode
             return $next($request);
         }
 
-        if ($request->attributes->get('support_access_session') !== null) {
-            return $next($request);
-        }
-
         $user = $request->user();
         if ($user instanceof User && app(PlatformPermissionService::class)->isPlatformUser($user)
             && str_starts_with(trim($request->path(), '/'), 'api/superadmin')) {

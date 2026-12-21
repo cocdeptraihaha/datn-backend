@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AuditLog;
 use App\Models\BackupRun;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
@@ -225,89 +224,26 @@ class SuperAdminAnalyticsHealthBackupTest extends TestCase
         config(['platform.backup.directory' => $directory]);
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         $this->makeTenant('backup-before');
-        Sanctum::actingAs($superadmin);
-
         try {
-            $created = $this->postJson('http://platform.localhost/api/superadmin/backups', [])
-                ->assertCreated()
-                ->assertJsonPath('data.status', 'completed');
-            $runId = $created->json('data.id');
-            $this->assertNotNull($created->json('data.checksum'));
-            $this->assertGreaterThan(0, $created->json('data.size_bytes'));
+            $created = app(BackupService::class)->create($superadmin);
+            $runId = $created->id;
+            $this->assertNotNull($created->checksum);
+            $this->assertGreaterThan(0, $created->size_bytes);
 
             $this->makeTenant('backup-after');
 
-            $drill = $this->postJson("http://platform.localhost/api/superadmin/backups/{$runId}/restore-drill")
-                ->assertOk();
+            $drill = app(BackupService::class)->restoreDrill($created, $superadmin);
 
-            $drill->assertJsonPath('data.report.schema.ok', true);
-            $drill->assertJsonPath('data.report.relations.ok', true);
-            $drill->assertJsonPath('data.report.live_untouched', true);
-            $this->assertGreaterThanOrEqual(1, $drill->json('data.report.live_delta.tenants'));
+            $this->assertTrue($drill['schema']['ok']);
+            $this->assertTrue($drill['relations']['ok']);
+            $this->assertTrue($drill['live_untouched']);
+            $this->assertGreaterThanOrEqual(1, $drill['live_delta']['tenants']);
             $this->assertNotNull(Tenant::query()->find('backup-after'));
             $this->assertSame([], glob($directory.DIRECTORY_SEPARATOR.'drills'.DIRECTORY_SEPARATOR.'*.sqlite') ?: []);
             $this->assertDatabaseHas('backup_runs', ['id' => $runId, 'status' => 'completed']);
         } finally {
             File::deleteDirectory($directory);
         }
-    }
-
-    public function test_support_access_is_read_only_scoped_to_one_shop_expires_and_is_audited(): void
-    {
-        $tenantA = $this->makeTenant('access-a');
-        $tenantB = $this->makeTenant('access-b');
-        $platformUser = User::factory()->create(['is_super_admin' => false, 'platform_role' => 'platform_support']);
-        Sanctum::actingAs($platformUser);
-
-        $started = $this->postJson('http://platform.localhost/api/superadmin/support-access', [
-            'tenant_id' => $tenantA->id,
-            'reason' => 'Kiểm tra lỗi giao diện shop A',
-            'duration_minutes' => 5,
-        ])->assertCreated()
-            ->assertJsonPath('data.read_only', true)
-            ->assertJsonPath('data.tenant_id', $tenantA->id);
-        $sessionId = $started->json('data.id');
-
-        $this->withHeader('X-Support-Session', (string) $sessionId)
-            ->getJson('http://localhost/api/admin/access-context')
-            ->assertOk()
-            ->assertJsonPath('data.support_access.session_id', $sessionId)
-            ->assertJsonPath('data.support_access.read_only', true)
-            ->assertHeader('X-Support-Session', (string) $sessionId);
-
-        $this->withHeader('X-Support-Session', (string) $sessionId)
-            ->postJson('http://localhost/api/admin/support-tickets', ['subject' => 'x', 'body' => 'y'])
-            ->assertForbidden()->assertJsonPath('code', 'support_read_only');
-
-        $this->withHeader('X-Support-Session', (string) $sessionId)
-            ->postJson('http://localhost/api/admin/payments/sepay-bank-hub/link')
-            ->assertForbidden()->assertJsonPath('code', 'support_forbidden');
-
-        $this->withHeader('X-Support-Session', (string) $sessionId)
-            ->withHeader('X-Tenant-Id', $tenantB->id)
-            ->getJson('http://localhost/api/admin/access-context')
-            ->assertForbidden()->assertJsonPath('code', 'support_access_expired');
-
-        $audit = AuditLog::query()->where('action', 'support_access.read')->latest('id')->first();
-        $this->assertNotNull($audit);
-        $this->assertSame($platformUser->id, (int) $audit->actor_id);
-        $this->assertSame($sessionId, $audit->metadata['support_session_id']);
-
-        $this->travel(6)->minutes();
-        $this->withHeader('X-Support-Session', (string) $sessionId)
-            ->getJson('http://localhost/api/admin/access-context')
-            ->assertForbidden()->assertJsonPath('code', 'support_access_expired');
-
-        $second = $this->postJson('http://platform.localhost/api/superadmin/support-access', [
-            'tenant_id' => $tenantA->id,
-            'reason' => 'Kiểm tra ngắn',
-            'duration_minutes' => 30,
-        ])->assertCreated()->json('data.id');
-        $this->postJson("http://platform.localhost/api/superadmin/support-access/{$second}/end")
-            ->assertOk()->assertJsonPath('data.active', false);
-        $this->withHeader('X-Support-Session', (string) $second)
-            ->getJson('http://localhost/api/admin/access-context')
-            ->assertForbidden()->assertJsonPath('code', 'support_access_expired');
     }
 
     public function test_analytics_and_dashboard_read_central_daily_metrics_with_partial_status_and_gmv_reconciliation(): void
