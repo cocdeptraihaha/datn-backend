@@ -70,7 +70,9 @@ class CustomerAccountContractTest extends TenantApiTestCase
             ],
         ])->assertOk()
             ->assertJsonPath('data.street', '12 Lý Thái Tổ')
-            ->assertJsonPath('data.province_code', 1);
+            ->assertJsonPath('data.province_code', 1)
+            ->assertJsonPath('meta.addresses.0.street', '12 Lý Thái Tổ')
+            ->assertJsonPath('meta.addresses.0.is_default', true);
     }
 
     public function test_addresses_keep_the_original_validation_rules(): void
@@ -81,6 +83,159 @@ class CustomerAccountContractTest extends TenantApiTestCase
             ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['address' => ['city' => 'Hà Nội']])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['address.street', 'address.ward']);
+    }
+
+    public function test_addresses_array_stores_the_address_book_and_syncs_the_legacy_default(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+
+        $response = $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), [
+                'addresses' => [
+                    [
+                        'id' => '11111111-1111-4111-8111-111111111111',
+                        'name' => 'Nguyễn A', 'phone' => '0900000001',
+                        'street' => '12 Lý Thái Tổ', 'city' => 'Hà Nội', 'ward' => 'Tràng Tiền',
+                        'province_code' => 1, 'ward_code' => 2, 'is_default' => true,
+                    ],
+                    [
+                        'id' => '22222222-2222-4222-8222-222222222222',
+                        'name' => 'Nguyễn B', 'phone' => '0900000002',
+                        'street' => '34 Hai Bà Trưng', 'city' => 'Hồ Chí Minh', 'ward' => 'Bến Nghé',
+                        'province_code' => 3, 'ward_code' => 4, 'is_default' => false,
+                    ],
+                ],
+            ])->assertOk();
+
+        $this->assertEnvelope($response, ['addresses']);
+        $response->assertJsonPath('data.street', '12 Lý Thái Tổ')
+            ->assertJsonPath('data.city', 'Hà Nội')
+            ->assertJsonPath('meta.addresses.0.id', '11111111-1111-4111-8111-111111111111')
+            ->assertJsonPath('meta.addresses.1.is_default', false)
+            ->assertJsonPath('meta.addresses.1.street', '34 Hai Bà Trưng');
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/addresses'))
+            ->assertOk()
+            ->assertJsonPath('data.street', '12 Lý Thái Tổ')
+            ->assertJsonCount(2, 'meta.addresses')
+            ->assertJsonPath('meta.addresses.0.is_default', true);
+    }
+
+    public function test_addresses_array_requires_exactly_one_default_unless_empty(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $address = [
+            'id' => '11111111-1111-4111-8111-111111111111', 'name' => 'Nguyễn A', 'phone' => '0900000001',
+            'street' => '12 Lý Thái Tổ', 'city' => 'Hà Nội', 'ward' => 'Tràng Tiền',
+            'province_code' => 1, 'ward_code' => 2,
+        ];
+
+        $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['addresses' => [$address + ['is_default' => false]]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['addresses']);
+
+        $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['addresses' => [
+                $address + ['is_default' => true],
+                ['id' => '22222222-2222-4222-8222-222222222222'] + $address + ['is_default' => true],
+            ]])->assertUnprocessable()
+            ->assertJsonValidationErrors(['addresses']);
+
+        $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['addresses' => []])
+            ->assertOk()
+            ->assertJsonPath('data', [])
+            ->assertJsonPath('meta.addresses', []);
+    }
+
+    public function test_legacy_address_roundtrip_preserves_recipient_and_other_multi_address_entries(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $legacyAddress = [
+            'street' => '12 Lý Thái Tổ', 'city' => 'Hà Nội', 'ward' => 'Tràng Tiền',
+            'province_code' => 1, 'ward_code' => 2,
+        ];
+
+        $legacy = $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['address' => $legacyAddress])
+            ->assertOk();
+
+        $legacyId = $legacy->json('meta.addresses.0.id');
+        $this->assertIsString($legacyId);
+        $this->assertMatchesRegularExpression(
+            '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
+            $legacyId,
+        );
+        $legacy->assertJsonCount(1, 'meta.addresses')->assertJsonPath('meta.addresses.0.is_default', true);
+
+        $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), [
+                'addresses' => [
+                    [
+                        'id' => '11111111-1111-4111-8111-111111111111', 'is_default' => true,
+                        'name' => 'Nguyễn A', 'phone' => '0900000001',
+                    ] + $legacyAddress,
+                    [
+                        'id' => '22222222-2222-4222-8222-222222222222', 'is_default' => false,
+                        'name' => 'Nguyễn B', 'phone' => '+84 900 000 002',
+                        'street' => '34 Hai Bà Trưng', 'city' => 'Hồ Chí Minh', 'ward' => 'Bến Nghé',
+                        'province_code' => 3, 'ward_code' => 4,
+                    ],
+                ],
+            ])->assertOk()->assertJsonCount(2, 'meta.addresses');
+
+        $updated = $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), [
+                'address' => ['street' => '99 Nguyễn Huệ'] + $legacyAddress,
+            ])->assertOk();
+
+        $updated->assertJsonPath('data.street', '99 Nguyễn Huệ')
+            ->assertJsonCount(2, 'meta.addresses')
+            ->assertJsonPath('meta.addresses.0.id', '11111111-1111-4111-8111-111111111111')
+            ->assertJsonPath('meta.addresses.0.name', 'Nguyễn A')
+            ->assertJsonPath('meta.addresses.0.phone', '0900000001')
+            ->assertJsonPath('meta.addresses.0.street', '99 Nguyễn Huệ')
+            ->assertJsonPath('meta.addresses.0.is_default', true)
+            ->assertJsonPath('meta.addresses.1.id', '22222222-2222-4222-8222-222222222222')
+            ->assertJsonPath('meta.addresses.1.name', 'Nguyễn B')
+            ->assertJsonPath('meta.addresses.1.street', '34 Hai Bà Trưng')
+            ->assertJsonPath('meta.addresses.1.is_default', false);
+
+        $this->withBearer($session['token'])
+            ->getJson($this->tenantUrl($domain, 'customer/addresses'))
+            ->assertOk()
+            ->assertJsonPath('data.street', '99 Nguyễn Huệ')
+            ->assertJsonPath('meta.addresses.0.street', '99 Nguyễn Huệ')
+            ->assertJsonPath('meta.addresses.1.street', '34 Hai Bà Trưng');
+    }
+
+    public function test_addresses_array_rejects_duplicate_ids_and_invalid_frontend_phone_formats(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $base = [
+            'name' => 'Nguyễn A', 'street' => '12 Lý Thái Tổ', 'city' => 'Hà Nội',
+            'ward' => 'Tràng Tiền', 'province_code' => 1, 'ward_code' => 2,
+        ];
+
+        $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['addresses' => [
+                ['id' => '11111111-1111-4111-8111-111111111111', 'phone' => '0900000001', 'is_default' => true] + $base,
+                ['id' => '11111111-1111-4111-8111-111111111111', 'phone' => '0900000002', 'is_default' => false] + $base,
+            ]])->assertUnprocessable()->assertJsonValidationErrors(['addresses.1.id']);
+
+        foreach (['12345', '0901234567x', '+84+901234567', '09000000000000000'] as $phone) {
+            $this->withBearer($session['token'])
+                ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['addresses' => [
+                    ['id' => '11111111-1111-4111-8111-111111111111', 'phone' => $phone, 'is_default' => true] + $base,
+                ]])->assertUnprocessable()->assertJsonValidationErrors(['addresses.0.phone']);
+        }
+
+        $this->withBearer($session['token'])
+            ->putJson($this->tenantUrl($domain, 'customer/addresses'), ['addresses' => [
+                ['id' => '11111111-1111-4111-8111-111111111111', 'phone' => '(028) 3822-1234', 'is_default' => true] + $base,
+            ]])->assertOk()->assertJsonPath('meta.addresses.0.phone', '(028) 3822-1234');
     }
 
     public function test_profile_update_returns_the_customer_in_data(): void

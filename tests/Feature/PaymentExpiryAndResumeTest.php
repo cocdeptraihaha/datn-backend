@@ -90,6 +90,7 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
             'session_id' => $cart->session_id,
             'customer_name' => 'Expiring Customer',
             'customer_phone' => '0901234567',
+            'customer_email' => 'expiring@example.test',
             'shipping_address' => ['address' => '1 Test Street'],
             'payment_method' => 'banking',
             'coupon_code' => 'EXPIRE-ONCE',

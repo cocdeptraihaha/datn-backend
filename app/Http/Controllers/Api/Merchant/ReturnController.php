@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Merchant;
 
+use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\ProcessReturnRequest;
 use App\Http\Resources\OrderReturnResource;
@@ -10,6 +11,7 @@ use App\Models\OrderReturn;
 use App\Services\Returns\ReturnService;
 use App\Services\Tenant\DashboardCache;
 use Exception;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 
 class ReturnController extends Controller
@@ -23,12 +25,17 @@ class ReturnController extends Controller
 
     public function processReturn(ProcessReturnRequest $request, $orderId): JsonResponse
     {
+        $validated = $request->validated();
+        $items = array_key_exists('items', $validated) ? $validated['items'] : null;
+
         try {
             $orderReturn = $this->returnService->processReturn(
                 (int) $orderId,
                 $request->validated('reason'),
                 $request->validated('status') ?? 'pending',
-                $request->validated('image_media_ids') ?? []
+                $request->validated('image_media_ids') ?? [],
+                $items,
+                $request->validated('idempotency_key')
             );
 
             DashboardCache::forget();
@@ -39,6 +46,13 @@ class ReturnController extends Controller
                 [],
                 201,
             );
+        } catch (QueryException $e) {
+            return response()->json(['message' => 'Hệ thống đang bận, vui lòng thử lại.', 'code' => 'retryable'], 503);
+        } catch (CheckoutException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'code' => $e->reason,
+            ], $e->status);
         } catch (Exception $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
@@ -52,6 +66,8 @@ class ReturnController extends Controller
             DashboardCache::forget();
 
             return ApiResponse::entity(OrderReturnResource::make($orderReturn), 'Return restocked successfully');
+        } catch (QueryException $e) {
+            return response()->json(['message' => 'Hệ thống đang bận, vui lòng thử lại.', 'code' => 'retryable'], 503);
         } catch (Exception $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }

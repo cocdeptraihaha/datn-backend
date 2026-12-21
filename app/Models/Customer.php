@@ -19,6 +19,7 @@ class Customer extends Authenticatable
         'password',
         'gender',
         'default_address',
+        'address_book',
         'loyalty_points',
     ];
 
@@ -28,6 +29,7 @@ class Customer extends Authenticatable
 
     protected $casts = [
         'default_address' => 'array',
+        'address_book' => 'array',
         'password' => 'hashed',
     ];
 

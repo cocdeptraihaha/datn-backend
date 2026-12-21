@@ -17,7 +17,7 @@ class PlaceOrderRequest extends FormRequest
             'session_id' => 'required|string',
             'customer_name' => 'required|string|max:255',
             'customer_phone' => 'required|string|max:32',
-            'customer_email' => 'nullable|email|max:255',
+            'customer_email' => 'required|email|max:255',
             'shipping_address' => 'required|array',
             'shipping_address.address' => 'required|string',
             'shipping_address.city' => 'nullable|string',

@@ -66,6 +66,7 @@ class OrderContractTest extends TenantApiTestCase
             'session_id' => 'missing-session',
             'customer_name' => 'Khách',
             'customer_phone' => '0900000009',
+            'customer_email' => 'khach@example.test',
             'shipping_address' => ['address' => '1 Trần Phú'],
             'payment_method' => 'cod',
         ])->assertStatus(422)->assertJsonPath('message', 'Giỏ hàng trống hoặc không tồn tại');
@@ -81,12 +82,33 @@ class OrderContractTest extends TenantApiTestCase
             'session_id' => $sessionId,
             'customer_name' => 'Khách',
             'customer_phone' => '0900000009',
+            'customer_email' => 'khach@example.test',
             'shipping_address' => ['address' => '1 Trần Phú'],
             'payment_method' => 'cod',
         ])->assertStatus(422);
 
         $this->assertStringContainsString('không đủ tồn kho', $response->json('message'));
         $this->assertIsArray($response->json('errors.cart'));
+    }
+
+    public function test_checkout_requires_a_valid_email(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $variant = $this->makeCheckoutVariant(stock: 5);
+        $sessionId = $this->makeCheckoutCart($variant, 1, prefix: 'email-session');
+
+        foreach ([[], 'not-an-email'] as $email) {
+            $payload = $this->makeCheckoutPayload($sessionId);
+            if ($email === []) {
+                unset($payload['customer_email']);
+            } else {
+                $payload['customer_email'] = $email;
+            }
+
+            $this->postJson($this->tenantUrl($domain, 'checkout'), $payload)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['customer_email']);
+        }
     }
 
     public function test_public_order_lookup_puts_the_tenant_in_meta(): void

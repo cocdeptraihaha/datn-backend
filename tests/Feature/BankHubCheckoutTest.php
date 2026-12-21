@@ -886,6 +886,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'session_id' => $cart->session_id,
             'customer_name' => 'Checkout Customer',
             'customer_phone' => '0901234567',
+            'customer_email' => 'bank-hub@example.test',
             'shipping_address' => ['address' => '1 Test Street'],
             'payment_method' => 'banking',
         ];

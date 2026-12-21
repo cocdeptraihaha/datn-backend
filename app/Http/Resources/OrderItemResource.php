@@ -11,6 +11,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class OrderItemResource extends JsonResource
 {
+    protected ?int $returnableQuantity = null;
+
+    public function withReturnableQuantity(int $quantity): self
+    {
+        $this->returnableQuantity = $quantity;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -26,6 +35,10 @@ class OrderItemResource extends JsonResource
             'options_snapshot' => $this->options_snapshot,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
+            'returnable_quantity' => $this->when(
+                $this->returnableQuantity !== null,
+                fn () => (int) $this->returnableQuantity,
+            ),
         ];
     }
 }

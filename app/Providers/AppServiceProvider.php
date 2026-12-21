@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use App\Models\Category;
+use App\Models\Order;
+use App\Models\OrderRefund;
+use App\Models\OrderServiceRequest;
 use App\Models\PersonalAccessToken;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
@@ -11,6 +14,9 @@ use App\Models\ProductVariant;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Observers\CategoryObserver;
+use App\Observers\OrderNotificationObserver;
+use App\Observers\OrderRefundNotificationObserver;
+use App\Observers\OrderServiceRequestNotificationObserver;
 use App\Observers\ProductObserver;
 use App\Observers\ProductVariantObserver;
 use App\Observers\UserPlatformGuardObserver;
@@ -74,6 +80,9 @@ class AppServiceProvider extends ServiceProvider
         Product::observe(ProductObserver::class);
         ProductVariant::observe(ProductVariantObserver::class);
         Category::observe(CategoryObserver::class);
+        Order::observe(OrderNotificationObserver::class);
+        OrderRefund::observe(OrderRefundNotificationObserver::class);
+        OrderServiceRequest::observe(OrderServiceRequestNotificationObserver::class);
 
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());

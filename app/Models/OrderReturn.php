@@ -11,10 +11,13 @@ class OrderReturn extends Model
         'reason',
         'status',
         'image_media_ids',
+        'items',
+        'idempotency_key',
     ];
 
     protected $casts = [
         'image_media_ids' => 'array',
+        'items' => 'array',
     ];
 
     protected $appends = ['images'];

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Storefront\CartController;
 use App\Http\Controllers\Api\Storefront\CheckoutController;
 use App\Http\Controllers\Api\Storefront\CustomerAccountController;
 use App\Http\Controllers\Api\Storefront\CustomerAuthController;
+use App\Http\Controllers\Api\Storefront\CustomerOrderActionController;
 use App\Http\Controllers\Api\Storefront\InfoController;
 use App\Http\Controllers\Api\Storefront\PaymentResumeController;
 use App\Http\Controllers\Api\Storefront\ProductController;
@@ -77,6 +78,9 @@ Route::middleware([
 
             Route::get('/orders', [CustomerAccountController::class, 'orders']);
             Route::get('/orders/{orderNumber}', [CustomerAccountController::class, 'showOrder']);
+            Route::get('/orders/{orderNumber}/actions', [CustomerOrderActionController::class, 'actions']);
+            Route::post('/orders/{orderNumber}/cancel', [CustomerOrderActionController::class, 'cancel']);
+            Route::post('/orders/{orderNumber}/requests', [CustomerOrderActionController::class, 'storeRequest']);
 
             Route::post('/orders/{id}/payment/resume', [PaymentResumeController::class, 'store']);
             Route::get('/orders/{id}/receipt', [InvoiceController::class, 'receipt']);
