@@ -6,7 +6,6 @@ declare(strict_types=1);
  * Updates only approved .env flag lines for the hybrid search rollout.
  * All other content, line endings, permissions, and ownership are preserved.
  */
-
 function envFlagFail(string $code, int $exitCode = 1): never
 {
     fwrite(STDERR, 'error='.$code."\n");

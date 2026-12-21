@@ -30,10 +30,11 @@ use App\Models\Tenant;
 use App\Services\Search\EmbeddingService;
 use App\Services\Search\ProductEmbeddingService;
 use App\Services\Search\ProductSearchService;
-use App\Services\Search\SemanticProductSearch;
 use App\Services\Search\SearchQueryNormalizer;
+use App\Services\Search\SemanticProductSearch;
 use Database\Factories\TenantFactory;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
+use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -85,14 +86,17 @@ function benchmark_parse_args(array $argv): array
         $arg = (string) $argv[$i];
         if ($arg === '--self-check') {
             $options['self-check'] = true;
+
             continue;
         }
         if ($arg === '--details') {
             $options['details'] = true;
+
             continue;
         }
         if ($arg === '--help' || $arg === '-h') {
             $options['help'] = true;
+
             continue;
         }
         if (! str_starts_with($arg, '--')) {
@@ -131,6 +135,7 @@ function benchmark_is_loopback_host(string $host): bool
     }
     if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
         $packed = @inet_pton($host);
+
         return $packed !== false && $packed === inet_pton('::1');
     }
 
@@ -438,6 +443,7 @@ function benchmark_score_rankings(array $queries, array $rankings): array
             }
         }
         $count = count($subset);
+
         return [
             'query_count' => $count,
             'top1' => round($top1Hits / $count, 4),
@@ -520,6 +526,7 @@ function benchmark_latency_summary(array $latencies): array
     $count = count($latencies);
     $p95Rank = (int) ceil(0.95 * $count);
     $p95Index = min($count - 1, max(0, $p95Rank - 1));
+
     return [
         'count' => $count,
         'avg_ms' => round(array_sum($latencies) / $count, 3),
@@ -529,7 +536,7 @@ function benchmark_latency_summary(array $latencies): array
 }
 
 /**
- * @return array{app: Illuminate\Foundation\Application, tenant: Tenant, domain: string, console: ConsoleKernel}
+ * @return array{app: Application, tenant: Tenant, domain: string, console: ConsoleKernel}
  */
 function benchmark_bootstrap_isolated_laravel(): array
 {
@@ -634,6 +641,7 @@ function benchmark_run_legacy_keyword_like(string $query): array
 function benchmark_run_keyword_service(ProductSearchService $service, string $query): array
 {
     $result = $service->search($query, [], 'relevance', 1, BENCHMARK_TOP_K, false);
+
     return [
         'ids' => array_map('intval', (array) $result['ids']),
         'failed' => false,
@@ -687,6 +695,7 @@ function benchmark_run_semantic_service(
 function benchmark_run_hybrid_service(ProductSearchService $service, string $query): array
 {
     $result = $service->search($query, [], 'relevance', 1, BENCHMARK_TOP_K, true);
+
     return [
         'ids' => array_map('intval', (array) $result['ids']),
         'failed' => false,
@@ -883,7 +892,7 @@ function benchmark_self_check_live_wiring(): array
     )->count();
     if ($productCalls !== count($productIds)) {
         throw new RuntimeException(
-            "Live wiring expected ".count($productIds)." product calls, recorded {$productCalls}"
+            'Live wiring expected '.count($productIds)." product calls, recorded {$productCalls}"
         );
     }
 
@@ -1184,6 +1193,7 @@ function benchmark_main(array $argv): int
         $options = benchmark_parse_args($argv);
         if ($options['help']) {
             fwrite(STDOUT, benchmark_help().PHP_EOL);
+
             return 0;
         }
 
@@ -1213,6 +1223,7 @@ function benchmark_main(array $argv): int
         return 0;
     } catch (Throwable $exception) {
         fwrite(STDERR, 'Benchmark failed: '.$exception->getMessage().PHP_EOL);
+
         return 1;
     }
 }
