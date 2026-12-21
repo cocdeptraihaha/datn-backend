@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\PersonalAccessToken;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
@@ -18,6 +19,7 @@ use App\Policies\PlanPolicy;
 use App\Policies\PlatformInvoicePolicy;
 use App\Policies\TenantPolicy;
 use App\Policies\UserPolicy;
+use App\Services\MerchantRealtime;
 use App\Services\Platform\Contracts\DnsLookup;
 use App\Services\Platform\Contracts\SslProbe;
 use App\Services\Platform\SystemDnsLookup;
@@ -50,6 +52,16 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Order::created(function ($order) {
+            $tenantId = tenant('id');
+
+            if (empty($tenantId) || config('broadcasting.default') !== 'reverb') {
+                return;
+            }
+
+            $order->getConnection()->afterCommit(fn () => MerchantRealtime::send('orders', [$tenantId]));
+        });
+
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
         Sanctum::authenticateAccessTokensUsing(
             static fn ($accessToken, bool $isValid): bool => $isValid

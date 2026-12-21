@@ -235,4 +235,58 @@ class SuperAdminSupportOwnershipTest extends TestCase
             ->assertJsonPath('data.status', 'published')
             ->assertJsonPath('data.deliveries_count', 1);
     }
+
+    public function test_realtime_channels_are_tenant_scoped(): void
+    {
+        $tenant = $this->makeTenant('ws-a');
+        $user = User::factory()->create();
+        UserTenant::create([
+            'user_id' => $user->id,
+            'tenant_id' => $tenant->id,
+            'role' => 'owner',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        config([
+            'broadcasting.default' => 'reverb',
+            'broadcasting.connections.reverb' => [
+                'driver' => 'reverb',
+                'key' => 'secret',
+                'secret' => 'secret',
+                'app_id' => 'app',
+                'options' => [
+                    'host' => 'localhost',
+                    'port' => 8085,
+                    'scheme' => 'http',
+                    'useTLS' => false,
+                ],
+            ],
+        ]);
+
+        $url = 'http://localhost/api/admin/realtime/announcements';
+
+        $this->withHeader('X-Tenant-Id', (string) $tenant->id)
+            ->getJson($url.'?socket_id=123.456&channel_name=private-merchant.ws-a.announcements')
+            ->assertOk()
+            ->assertJsonStructure(['auth']);
+
+        $other = $this->makeTenant('ws-b');
+        $this->withHeader('X-Tenant-Id', (string) $other->id)
+            ->getJson($url.'?socket_id=123.456&channel_name=private-merchant.ws-a.announcements')
+            ->assertForbidden();
+
+        $this->withHeader('X-Tenant-Id', (string) $tenant->id)
+            ->getJson($url.'?socket_id=123.456&channel_name=private-merchant.ws-a.orders')
+            ->assertForbidden();
+
+        $this->withHeader('X-Tenant-Id', $tenant->id)
+            ->getJson($url.'?socket_id=123.456&channel_name=private-merchant.ws-b.announcements')
+            ->assertForbidden();
+
+        $this->withHeader('X-Tenant-Id', $tenant->id)
+            ->getJson('http://localhost/api/admin/realtime/orders?socket_id=123.456&channel_name=private-merchant.ws-a.orders')
+            ->assertOk()
+            ->assertJsonStructure(['auth']);
+    }
 }

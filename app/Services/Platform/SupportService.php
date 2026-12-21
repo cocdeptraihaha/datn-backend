@@ -8,7 +8,9 @@ use App\Models\SupportTicket;
 use App\Models\SupportTicketMessage;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\MerchantRealtime;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class SupportService
@@ -323,6 +325,8 @@ class SupportService
                 'published_at' => $announcement->published_at ?? now(),
             ])->save();
 
+            $this->notifyMerchants($announcement);
+
             $this->audit->record($actor, 'announcement.published', 'announcement', $announcement->id, 'success', null, [
                 'delivered' => $delivered,
                 'skipped_duplicates' => $skipped,
@@ -375,12 +379,37 @@ class SupportService
         ];
     }
 
+    private function notifyMerchants(Announcement $announcement): void
+    {
+        if (config('broadcasting.default') !== 'reverb') {
+            return;
+        }
+
+        $announcementId = $announcement->getKey();
+
+        $announcement->getConnection()->afterCommit(function () use ($announcementId) {
+            try {
+                $ids = AnnouncementDelivery::query()
+                    ->where('announcement_id', $announcementId)
+                    ->where('status', 'sent')
+                    ->pluck('tenant_id')
+                    ->all();
+
+                MerchantRealtime::send('announcements', $ids);
+            } catch (\Throwable $e) {
+                Log::warning('Merchant announcement realtime notification failed.');
+            }
+        });
+    }
+
     public function revokeAnnouncement(Announcement $announcement, User $actor): Announcement
     {
         $announcement->forceFill([
             'status' => 'revoked',
             'revoked_at' => now(),
         ])->save();
+
+        $this->notifyMerchants($announcement);
 
         $this->audit->record($actor, 'announcement.revoked', 'announcement', $announcement->id, 'success', null, [
             'deliveries_kept' => $announcement->deliveries()->count(),

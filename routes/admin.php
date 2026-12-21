@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\Merchant\PaymentReconciliationController;
 use App\Http\Controllers\Api\Merchant\PaymentReportController;
 use App\Http\Controllers\Api\Merchant\ProductController;
 use App\Http\Controllers\Api\Merchant\ProductSpecTemplateController;
+use App\Http\Controllers\Api\Merchant\RealtimeController;
 use App\Http\Controllers\Api\Merchant\ReturnController;
 use App\Http\Controllers\Api\Merchant\ReviewController;
 use App\Http\Controllers\Api\Merchant\SitePageAdminController;
@@ -37,6 +38,13 @@ use Illuminate\Support\Facades\Route;
 Route::get('/access-context', [AdminAccessController::class, 'show']);
 
 Route::get('/feature-flags', [PlatformResourceController::class, 'adminFlags']);
+Route::get('realtime/announcements', [RealtimeController::class, '__invoke'])
+    ->defaults('topic', 'announcements');
+
+Route::get('realtime/orders', [RealtimeController::class, '__invoke'])
+    ->middleware('tenant.permission:orders.view')
+    ->defaults('topic', 'orders');
+
 Route::get('/announcements', [AnnouncementController::class, 'index']);
 Route::get('/subscription', [SubscriptionController::class, 'show']);
 
