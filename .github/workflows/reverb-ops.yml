@@ -25,25 +25,6 @@ jobs:
           port: ${{ secrets.VPS_PORT || 22 }}
           command_timeout: 5m
           script: |
-            #!/usr/bin/env bash
-
-            if [ "$(id -u)" -eq 0 ]; then root=yes; else root=no; fi
-            if sudo -n true 2>/dev/null; then sudo_state=yes; else sudo_state=no; fi
-            if [ -f /var/www/datn/backend/artisan ]; then backend=yes; else backend=no; fi
-            if ss -ltnH sport = :8085 2>/dev/null | grep -q .; then port=busy; else port=free; fi
-            env_file=/var/www/datn/backend/.env
-            if [ -f "$env_file" ] && grep -Eq '^[[:space:]]*REVERB_' "$env_file" 2>/dev/null; then env_state=present; else env_state=absent; fi
-            svc=absent
-            if command -v systemctl >/dev/null 2>&1 && systemctl cat tenantify-reverb.service >/dev/null 2>&1; then
-              svc=present
-            else
-              for u in /etc/systemd/system/tenantify-reverb.service /run/systemd/system/tenantify-reverb.service /usr/lib/systemd/system/tenantify-reverb.service /lib/systemd/system/tenantify-reverb.service; do
-                if [ -f "$u" ] || [ -L "$u" ]; then svc=present; break; fi
-              done
-            fi
-            echo "WSS_ROOT=$root"
-            echo "WSS_SUDO=$sudo_state"
-            echo "WSS_BACKEND=$backend"
-            echo "WSS_PORT=$port"
-            echo "WSS_ENV=$env_state"
-            echo "WSS_SERVICE=$svc"
+            nginx -t
+            grep -lE '^[[:space:]]*server_name[[:space:]].*api[.]tenantify[.]id[.]vn' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf 2>/dev/null | sed -nE 's#^/etc/nginx/(sites-enabled|conf.d)/([a-zA-Z0-9._-]+)$#WSS_SITE=\2#p'
+            grep -lE '^[[:space:]]*server_name[[:space:]].*api[.]tenantify[.]id[.]vn' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf 2>/dev/null | xargs -r grep -hnE '^[[:space:]]*(listen[[:space:]]+(80|443)|server_name[[:space:]].*api[.]tenantify[.]id[.]vn|location .*[/]app)' | sed -nE 's/^([0-9]+):[[:space:]]*(listen[[:space:]]+[0-9]+|server_name|location).*/WSS_LINE=\1:\2/p' | tr -d ' '
