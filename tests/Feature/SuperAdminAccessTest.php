@@ -32,6 +32,30 @@ class SuperAdminAccessTest extends TestCase
         $this->assertFalse((bool) $user->fresh()->is_super_admin);
     }
 
+    public function test_api_guests_receive_json_without_login_redirect(): void
+    {
+        $endpoints = ['support-tickets', 'access-context'];
+        $acceptHeaders = [
+            'absent' => [],
+            '*/*' => ['Accept' => '*/*'],
+            'text/html' => ['Accept' => 'text/html'],
+            'application/json' => ['Accept' => 'application/json'],
+        ];
+
+        foreach ($endpoints as $endpoint) {
+            $url = 'http://platform.localhost/api/superadmin/'.$endpoint;
+
+            foreach ($acceptHeaders as $headers) {
+                $response = $this->get($url, $headers);
+
+                $response->assertUnauthorized();
+                $response->assertHeader('Content-Type', 'application/json');
+                $response->assertHeaderMissing('Location');
+                $response->assertJsonStructure(['message']);
+            }
+        }
+    }
+
     public function test_invalid_bearer_token_cannot_access_superadmin_endpoints(): void
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));

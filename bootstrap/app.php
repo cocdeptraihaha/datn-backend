@@ -28,6 +28,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->redirectGuestsTo(fn (Request $request): ?string => $request->is('api/*') ? null : route('login'));
+
         $middleware->alias([
             'tenant.role' => CheckTenantRole::class,
             'tenant.permission' => CheckTenantPermission::class,
