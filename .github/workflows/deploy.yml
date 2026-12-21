@@ -690,6 +690,23 @@ jobs:
             "${artisan_cmd[@]}" optimize
             "${artisan_cmd[@]}" queue:restart
             reload_service
+            if systemctl is-active --quiet tenantify-reverb.service; then
+              reverb_old_pid="$(systemctl show -p MainPID --value tenantify-reverb.service)"
+              "${artisan_cmd[@]}" reverb:restart
+              reverb_ok=0
+              for _ in $(seq 1 30); do
+                reverb_pid="$(systemctl show -p MainPID --value tenantify-reverb.service)"
+                if [ "$reverb_pid" != "$reverb_old_pid" ] && [ "$reverb_pid" != "0" ] && systemctl is-active --quiet tenantify-reverb.service && bash -c 'exec 3<>/dev/tcp/127.0.0.1/8085' 2>/dev/null; then
+                  reverb_ok=1
+                  break
+                fi
+                sleep 1
+              done
+              if [ "$reverb_ok" -ne 1 ]; then
+                echo "tenantify-reverb restart failed" >&2
+                exit 1
+              fi
+            fi
 
             if [ -n "${VPS_HEALTHCHECK_URL:-}" ]; then
               attempts=3
