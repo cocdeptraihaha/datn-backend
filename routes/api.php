@@ -188,7 +188,6 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     Route::middleware('platform.permission:settings.manage')->group(function () {
         Route::put('/settings', [PlatformSettingController::class, 'update']);
         Route::post('/settings/history/{history}/restore', [PlatformSettingController::class, 'restore'])->whereNumber('history');
-        Route::post('/settings/test-email', [PlatformSettingController::class, 'testEmail']);
     });
 
     Route::middleware('platform.permission:operations.view')->group(function () {

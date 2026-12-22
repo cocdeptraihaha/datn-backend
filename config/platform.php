@@ -2,14 +2,12 @@
 
 return [
     'settings' => [
-        'platform.name' => ['type' => 'string', 'default' => 'Tenantify', 'max' => 120, 'secret' => false],
         'platform.support_email' => ['type' => 'email', 'default' => 'support@tenantify.local', 'secret' => false],
         'platform.maintenance' => [
             'type' => 'maintenance',
             'default' => ['enabled' => false, 'scopes' => ['storefront', 'merchant_admin'], 'message' => 'Hệ thống đang bảo trì.'],
             'secret' => false,
         ],
-        'platform.test_secret' => ['type' => 'string', 'default' => null, 'max' => 500, 'secret' => true],
     ],
 
     'health' => [

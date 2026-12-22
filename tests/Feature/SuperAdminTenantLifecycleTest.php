@@ -2,11 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\AuditLog;
 use App\Models\BankHubConnection;
 use App\Models\Order;
 use App\Models\Plan;
-use App\Models\PlatformSetting;
+use App\Models\PlatformSettingHistory;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\TenantStatusHistory;
@@ -16,7 +15,6 @@ use App\Services\Platform\DomainService;
 use App\Services\Platform\PlatformStatsService;
 use Database\Factories\TenantFactory;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
@@ -244,9 +242,8 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $this->assertSame(100000.0, app(PlatformStatsService::class)->mrr());
     }
 
-    public function test_settings_mask_secrets_validate_restore_maintenance_and_test_email(): void
+    public function test_superadmin_can_update_platform_settings(): void
     {
-        Mail::fake();
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'maint-shop', 'status' => 'active']));
         $tenant->domains()->create(['domain' => 'maint-shop.localhost']);
@@ -254,9 +251,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
 
         $updated = $this->putJson('http://platform.localhost/api/superadmin/settings', [
             'settings' => [
-                'platform.name' => 'Tenantify VN',
                 'platform.support_email' => 'help@example.test',
-                'platform.test_secret' => 'top-secret-value',
                 'platform.maintenance' => ['enabled' => true, 'scopes' => ['storefront'], 'message' => 'Bảo trì thử nghiệm'],
             ],
             'reason' => 'Cập nhật cấu hình demo',
@@ -264,17 +259,9 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             ->assertJsonPath('data.maintenance.enabled', true);
 
         $settings = $updated->json('data.settings');
-        $this->assertSame('********', $settings['platform.test_secret']['value']);
-        $this->assertTrue($settings['platform.test_secret']['has_value']);
-        $this->assertSame('Tenantify VN', $settings['platform.name']['value']);
-
-        $stored = PlatformSetting::query()->where('key', 'platform.test_secret')->first();
-        $this->assertNotNull($stored);
-        $this->assertStringNotContainsString('top-secret-value', json_encode($stored->value));
-
-        $audit = AuditLog::query()->where('action', 'settings.updated')->latest('id')->first();
-        $this->assertSame('********', $audit->changes['platform.test_secret']);
-        $this->assertStringNotContainsString('top-secret-value', json_encode($audit->changes));
+        $this->assertSame('help@example.test', $settings['platform.support_email']['value']);
+        $this->assertArrayNotHasKey('platform.name', $settings);
+        $this->assertArrayNotHasKey('platform.test_secret', $settings);
 
         $this->putJson('http://platform.localhost/api/superadmin/settings', ['settings' => ['platform.support_email' => 'not-an-email']])
             ->assertStatus(422)->assertJsonValidationErrors(['settings.platform.support_email']);
@@ -284,25 +271,32 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $this->getJson('http://platform.localhost/api/superadmin/dashboard')->assertOk();
         $this->getJson('http://maint-shop.localhost/api/tenant-info')->assertStatus(503)->assertJsonPath('code', 'maintenance');
 
-        $history = $this->getJson('http://platform.localhost/api/superadmin/settings/history')->assertOk();
-        $nameEntry = collect($history->json('data'))->first(fn ($entry) => $entry['key'] === 'platform.name' && $entry['new_value'] === 'Tenantify VN');
-        $this->assertNotNull($nameEntry);
-        $this->assertSame('Tenantify', $nameEntry['old_value']);
+        $retiredHistory = PlatformSettingHistory::create([
+            'key' => 'platform.name',
+            'is_secret' => false,
+        ]);
 
-        $restored = $this->postJson("http://platform.localhost/api/superadmin/settings/history/{$nameEntry['id']}/restore")
+        $history = $this->getJson('http://platform.localhost/api/superadmin/settings/history')->assertOk();
+        $this->assertNotContains('platform.name', array_column($history->json('data'), 'key'));
+
+        $this->postJson("http://platform.localhost/api/superadmin/settings/history/{$retiredHistory->id}/restore")
+            ->assertStatus(422);
+        $emailEntry = collect($history->json('data'))->first(fn ($entry) => $entry['key'] === 'platform.support_email' && $entry['new_value'] === 'help@example.test');
+        $this->assertNotNull($emailEntry);
+        $this->assertSame('support@tenantify.local', $emailEntry['old_value']);
+
+        $restored = $this->postJson("http://platform.localhost/api/superadmin/settings/history/{$emailEntry['id']}/restore")
             ->assertOk();
-        $this->assertSame('Tenantify', $restored->json('data.settings')['platform.name']['value']);
+        $this->assertSame('support@tenantify.local', $restored->json('data.settings')['platform.support_email']['value']);
 
         $this->putJson('http://platform.localhost/api/superadmin/settings', [
             'settings' => ['platform.maintenance' => ['enabled' => false, 'scopes' => ['storefront'], 'message' => 'Bảo trì']],
         ])->assertOk();
         $this->getJson('http://maint-shop.localhost/api/tenant-info')->assertOk();
 
-        $this->postJson('http://platform.localhost/api/superadmin/settings/test-email', ['email' => 'ops@example.test'])
-            ->assertOk();
-        $this->postJson('http://platform.localhost/api/superadmin/settings/test-email', ['email' => 'bad-email'])
-            ->assertStatus(422);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'settings.test_email', 'status' => 'success']);
+        $this->postJson('http://platform.localhost/api/superadmin/settings/test-email', [
+            'email' => 'help@example.test',
+        ])->assertNotFound();
     }
 
     public function test_scheduled_suspension_expiry_lifts_only_expired_tenants_idempotently(): void

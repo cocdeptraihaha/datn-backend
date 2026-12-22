@@ -167,13 +167,12 @@ Merchant subscription / multi-shop:
   (`active` + `suspended`); trial/expired là trạng thái đăng ký.
 
 ### A6 Settings
-- `GET /settings` → settings đã che bí mật (`value: "********"` + `has_value`)
+- `GET /settings` → Trả về email hỗ trợ và trạng thái bảo trì.
 - `PUT /settings` `{settings:{key: value}, reason?}` → validate theo schema, ghi lịch sử
-- `GET /settings/history`
+- `GET /settings/history` → Chỉ trả về lịch sử của các khóa đang hoạt động.
 - `POST /settings/history/{id}/restore`
-- `POST /settings/test-email` `{email}` → gửi mail thật qua mailer cấu hình; lỗi trả 502.
-- Keys: `platform.name`, `platform.support_email`, `platform.maintenance`
-  (`{enabled, scopes: ["storefront","merchant_admin"], message}`), `platform.test_secret`.
+- Keys: `platform.support_email`, `platform.maintenance`
+  (`{enabled, scopes: ["storefront","merchant_admin"], message}`).
 
 ## B · Vận hành sản phẩm
 

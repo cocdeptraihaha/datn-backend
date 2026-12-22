@@ -8,7 +8,6 @@ use App\Models\PlatformSettingHistory;
 use App\Services\Platform\PlatformSettingsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use RuntimeException;
 
 class PlatformSettingController extends Controller
 {
@@ -47,21 +46,5 @@ class PlatformSettingController extends Controller
         $settings = $this->settings->restore($history, $request->user(), $validated['reason'] ?? null);
 
         return ApiResponse::entity(['settings' => $settings, 'maintenance' => $this->settings->maintenance()], 'Platform settings restored.');
-    }
-
-    public function testEmail(Request $request): JsonResponse
-    {
-        $validated = $request->validate(['email' => 'required|email']);
-
-        try {
-            $this->settings->sendTestEmail($validated['email'], $request->user());
-        } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'test_email_failed',
-            ], 502);
-        }
-
-        return response()->json(['message' => 'Test email sent.']);
     }
 }

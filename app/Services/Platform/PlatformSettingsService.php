@@ -6,10 +6,7 @@ use App\Models\PlatformSetting;
 use App\Models\PlatformSettingHistory;
 use App\Models\User;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
-use Throwable;
 
 class PlatformSettingsService
 {
@@ -127,6 +124,7 @@ class PlatformSettingsService
     public function history(): array
     {
         return PlatformSettingHistory::query()
+            ->whereIn('key', array_keys($this->definitions()))
             ->orderByDesc('id')
             ->get()
             ->map(fn (PlatformSettingHistory $entry) => [
@@ -210,24 +208,6 @@ class PlatformSettingsService
         $value = $this->get('platform.support_email');
 
         return is_string($value) && $value !== '' ? $value : 'support@tenantify.local';
-    }
-
-    public function sendTestEmail(string $email, User $actor): void
-    {
-        try {
-            Mail::raw(
-                'Email thử nghiệm từ '.($this->get('platform.name') ?: 'Tenantify').".\nThời gian: ".now()->toIso8601String(),
-                function ($message) use ($email) {
-                    $message->to($email)->subject('Tenantify — Email thử nghiệm cấu hình');
-                },
-            );
-        } catch (Throwable $exception) {
-            $this->audit->record($actor, 'settings.test_email', null, null, 'failed', null, ['to' => $email], ['error' => $exception->getMessage()]);
-
-            throw new RuntimeException('Không gửi được email thử nghiệm: '.$exception->getMessage(), 0, $exception);
-        }
-
-        $this->audit->record($actor, 'settings.test_email', null, null, 'success', null, ['to' => $email]);
     }
 
     private function validateValue(string $key, array $definition, mixed $value): void
