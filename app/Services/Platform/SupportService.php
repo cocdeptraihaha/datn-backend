@@ -161,8 +161,6 @@ class SupportService
 
         $ticket->forceFill([
             'last_reply_at' => now(),
-            'status' => $ticket->status === 'closed' ? 'open' : $ticket->status,
-            'resolved_at' => $ticket->status === 'closed' ? null : $ticket->resolved_at,
         ])->save();
 
         $this->audit->record($actor, 'support_ticket.replied', 'support_ticket', $ticket->id, 'success', null, [

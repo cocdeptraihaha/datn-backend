@@ -96,6 +96,39 @@ class SuperAdminSupportOwnershipTest extends TestCase
         Sanctum::actingAs($superadmin);
         $this->postJson("http://platform.localhost/api/superadmin/support-tickets/{$ticketA}/close")->assertOk()
             ->assertJsonPath('data.status', 'closed');
+
+        $resolvedAt = SupportTicket::findOrFail($ticketA)->resolved_at->toIso8601String();
+
+        foreach ([false, true] as $isInternal) {
+            $response = $this->postJson(
+                "http://platform.localhost/api/superadmin/support-tickets/{$ticketA}/messages",
+                [
+                    'body' => 'Message on closed ticket',
+                    'is_internal' => $isInternal,
+                ]
+            );
+
+            $response->assertOk()
+                ->assertJsonPath('data.status', 'closed')
+                ->assertJsonPath('data.resolved_at', $resolvedAt);
+        }
+
+        Sanctum::actingAs($ownerA);
+
+        $response = $this->withHeader('X-Tenant-Id', $tenantA->id)
+            ->postJson(
+                $this->adminUrl("admin/support-tickets/{$ticketA}/messages"),
+                [
+                    'body' => 'Owner reply on closed ticket',
+                ]
+            );
+
+        $response->assertOk()
+            ->assertJsonPath('data.status', 'open')
+            ->assertJsonPath('data.resolved_at', null);
+
+        Sanctum::actingAs($superadmin);
+        $this->postJson("http://platform.localhost/api/superadmin/support-tickets/{$ticketA}/close")->assertOk()->assertJsonPath('data.status', 'closed');
         $this->postJson("http://platform.localhost/api/superadmin/support-tickets/{$ticketA}/reopen")->assertOk()
             ->assertJsonPath('data.status', 'open');
 
