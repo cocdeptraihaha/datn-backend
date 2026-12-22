@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\SuperAdmin;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\AuditLog;
+use App\Support\LocalDateBounds;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -41,12 +42,12 @@ class AuditLogController extends Controller
         if (($validated['target_id'] ?? null) !== null) {
             $query->where('target_id', $validated['target_id']);
         }
-        if (($validated['from'] ?? null) !== null) {
-            $query->where('created_at', '>=', $validated['from']);
-        }
-        if (($validated['to'] ?? null) !== null) {
-            $query->where('created_at', '<=', $validated['to'].' 23:59:59');
-        }
+        LocalDateBounds::applyQueryBounds(
+            $query,
+            'created_at',
+            $validated['from'] ?? null,
+            $validated['to'] ?? null,
+        );
 
         $logs = $query->paginate((int) ($validated['per_page'] ?? 15), ['*'], 'page', $validated['page'] ?? 1)
             ->withQueryString()

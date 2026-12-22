@@ -8,6 +8,7 @@ use App\Models\OrderRefund;
 use App\Models\PaymentEvent;
 use App\Models\PaymentNotice;
 use App\Services\Orders\PaymentNoticeService;
+use Illuminate\Support\Carbon;
 use Tests\Concerns\CreatesOrderFixtures;
 use Tests\TenantApiTestCase;
 
@@ -328,6 +329,66 @@ class PaymentNoticeAndReportContractTest extends TenantApiTestCase
         $codCsv = $this->getJson($this->adminUrl('admin/payment-report/export?method=cod'))->assertOk()->getContent();
         $this->assertStringContainsString('ORD-REP-COD', $codCsv);
         $this->assertStringNotContainsString('ORD-REP-BANK', $codCsv);
+    }
+
+    public function test_payment_report_date_filters_use_vietnam_local_day_bounds(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $timestamps = [
+            'BEFORE' => '2026-12-21 16:59:59',
+            'START' => '2026-12-21 17:00:00',
+            'INSIDE' => '2026-12-22 16:59:59',
+            'NEXT' => '2026-12-22 17:00:00',
+        ];
+
+        foreach ($timestamps as $suffix => $timestamp) {
+            $this->makeOrder('ORD-TZ-'.$suffix, [
+                'payment_method' => 'cod',
+                'financial_status' => 'paid',
+                'grand_total' => '50000.00',
+                'cod_remitted_at' => Carbon::parse($timestamp, 'UTC'),
+                'cod_remitted_dong' => 50000,
+                'cod_remittance_reference' => 'REF-'.$suffix,
+            ]);
+        }
+
+        $day = $this->getJson($this->adminUrl('admin/payment-report?from=2026-12-22&to=2026-12-22'))
+            ->assertOk()
+            ->assertJsonPath('data.filters.from', '2026-12-22')
+            ->assertJsonPath('data.filters.to', '2026-12-22');
+        $this->assertEqualsCanonicalizing(
+            ['ORD-TZ-START', 'ORD-TZ-INSIDE'],
+            array_column($day->json('data.rows'), 'order_number'),
+        );
+
+        $fromOnly = $this->getJson($this->adminUrl('admin/payment-report?from=2026-12-22'))->assertOk();
+        $this->assertEqualsCanonicalizing(
+            ['ORD-TZ-START', 'ORD-TZ-INSIDE', 'ORD-TZ-NEXT'],
+            array_column($fromOnly->json('data.rows'), 'order_number'),
+        );
+
+        $toOnly = $this->getJson($this->adminUrl('admin/payment-report?to=2026-12-22'))->assertOk();
+        $this->assertEqualsCanonicalizing(
+            ['ORD-TZ-BEFORE', 'ORD-TZ-START', 'ORD-TZ-INSIDE'],
+            array_column($toOnly->json('data.rows'), 'order_number'),
+        );
+
+        $empty = $this->getJson($this->adminUrl('admin/payment-report'))->assertOk();
+        $empty->assertJsonPath('data.filters.from', null)
+            ->assertJsonPath('data.filters.to', null);
+        $this->assertEqualsCanonicalizing(
+            array_map(fn (string $suffix): string => 'ORD-TZ-'.$suffix, array_keys($timestamps)),
+            array_column($empty->json('data.rows'), 'order_number'),
+        );
+
+        $csv = $this->getJson($this->adminUrl('admin/payment-report/export?from=2026-12-22&to=2026-12-22'))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('ORD-TZ-START', $csv);
+        $this->assertStringContainsString('ORD-TZ-INSIDE', $csv);
+        $this->assertStringNotContainsString('ORD-TZ-BEFORE', $csv);
+        $this->assertStringNotContainsString('ORD-TZ-NEXT', $csv);
     }
 
     private function customerToken($tenant, Customer $customer): string

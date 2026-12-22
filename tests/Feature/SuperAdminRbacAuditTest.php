@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Platform\AuditLogger;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use LogicException;
@@ -109,5 +110,64 @@ class SuperAdminRbacAuditTest extends TestCase
         $this->assertSame('platform_admin', $admin->fresh()->platform_role);
         $this->assertSame('platform_viewer', $target->fresh()->platform_role);
         $this->assertSame('super_admin', $superadmin->fresh()->platform_role);
+    }
+
+    public function test_audit_log_date_filters_use_vietnam_local_day_bounds_and_keep_explicit_datetimes(): void
+    {
+        Sanctum::actingAs(User::factory()->create([
+            'is_super_admin' => false,
+            'platform_role' => 'platform_viewer',
+        ]));
+
+        $timestamps = [
+            'before' => '2026-12-21 16:59:59',
+            'start' => '2026-12-21 17:00:00',
+            'inside' => '2026-12-22 16:59:59',
+            'next' => '2026-12-22 17:00:00',
+        ];
+
+        foreach ($timestamps as $label => $utc) {
+            $log = new AuditLog;
+            $log->forceFill([
+                'action' => 'test.date_filter',
+                'status' => 'success',
+                'target_type' => $label,
+                'created_at' => Carbon::parse($utc, 'UTC'),
+                'updated_at' => Carbon::parse($utc, 'UTC'),
+            ])->save();
+        }
+
+        $url = 'http://platform.localhost/api/superadmin/audit-logs?action=test.date_filter';
+
+        $day = $this->getJson($url.'&from=2026-12-22&to=2026-12-22')->assertOk();
+        $day->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['start', 'inside'], array_column($day->json('data'), 'target_type'));
+
+        $fromOnly = $this->getJson($url.'&from=2026-12-22')->assertOk();
+        $fromOnly->assertJsonPath('meta.total', 3);
+        $this->assertEqualsCanonicalizing(['start', 'inside', 'next'], array_column($fromOnly->json('data'), 'target_type'));
+
+        $toOnly = $this->getJson($url.'&to=2026-12-22')->assertOk();
+        $toOnly->assertJsonPath('meta.total', 3);
+        $this->assertEqualsCanonicalizing(['before', 'start', 'inside'], array_column($toOnly->json('data'), 'target_type'));
+
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 4);
+
+        $explicitFrom = $this->getJson($url.'&from='.urlencode('2026-12-22 00:00:00'))->assertOk();
+        $explicitFrom->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['inside', 'next'], array_column($explicitFrom->json('data'), 'target_type'));
+
+        $explicitTo = $this->getJson($url.'&to='.urlencode('2026-12-21 17:00:00'))->assertOk();
+        $explicitTo->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['before', 'start'], array_column($explicitTo->json('data'), 'target_type'));
+
+        $offsetInstant = urlencode('2026-12-22T00:00:00+07:00');
+        $offsetFrom = $this->getJson($url.'&from='.$offsetInstant)->assertOk();
+        $offsetFrom->assertJsonPath('meta.total', 3);
+        $this->assertEqualsCanonicalizing(['start', 'inside', 'next'], array_column($offsetFrom->json('data'), 'target_type'));
+
+        $offsetTo = $this->getJson($url.'&to='.$offsetInstant)->assertOk();
+        $offsetTo->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['before', 'start'], array_column($offsetTo->json('data'), 'target_type'));
     }
 }
