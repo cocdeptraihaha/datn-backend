@@ -33,7 +33,7 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
     use AssertsJsonShape;
 
     private const REFUND_KEYS = [
-        'id', 'order_id', 'order_number', 'return_id', 'amount_dong', 'reason', 'status',
+        'id', 'order_id', 'order_number', 'return_id', 'after_sale_request_id', 'amount_dong', 'reason', 'status',
         'is_sandbox', 'requested_by', 'approved_by', 'approved_at', 'rejected_by',
         'rejected_at', 'rejection_reason', 'confirmed_by', 'confirmed_at', 'reference',
         'proof_note', 'created_at', 'updated_at',
@@ -87,6 +87,7 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
 
         $this->assertJsonKeys($first, self::REFUND_KEYS);
         $first->assertJsonPath('data.status', 'pending');
+        $first->assertJsonPath('data.after_sale_request_id', null);
         $first->assertJsonPath('data.is_sandbox', false);
         $first->assertJsonPath('data.amount_dong', 60000);
         $firstId = $first->json('data.id');

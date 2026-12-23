@@ -91,6 +91,11 @@ class Order extends Model
         return $this->hasMany(OrderReturn::class);
     }
 
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(OrderRefund::class);
+    }
+
     public function paymentEvents(): HasMany
     {
         return $this->hasMany(PaymentEvent::class);

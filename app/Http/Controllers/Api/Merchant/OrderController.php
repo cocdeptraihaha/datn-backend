@@ -70,7 +70,7 @@ class OrderController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns', 'paymentEvents'])
+        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns', 'refunds.order:id,order_number', 'paymentEvents'])
             ->withExists('bankHubPayment as uses_bank_hub')->findOrFail($id);
 
         // Only the merchant-admin detail exposes COD evidence and allowed actions.

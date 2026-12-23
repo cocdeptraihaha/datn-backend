@@ -3,6 +3,7 @@
 namespace App\Services\Returns;
 
 use App\Exceptions\CheckoutException;
+use App\Models\AfterSaleRequest;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderReturn;
@@ -53,6 +54,18 @@ class ReturnService
 
                     return $existing;
                 }
+            }
+
+            if (AfterSaleRequest::query()
+                ->where('order_id', $order->id)
+                ->whereIn('status', AfterSaleRequest::CONSUMING_STATUSES)
+                ->exists()) {
+                throw new CheckoutException(
+                    'return_conflicts_with_after_sale',
+                    'Đơn hàng đang có yêu cầu đổi trả/hoàn tiền theo quy trình mới; hãy xử lý tại mục Đổi trả / Hoàn tiền.',
+                    [],
+                    422,
+                );
             }
 
             if ($items !== null) {

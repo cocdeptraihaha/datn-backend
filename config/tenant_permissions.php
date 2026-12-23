@@ -21,6 +21,9 @@ return [
         'customers.view',
         'fulfillments.view',
         'fulfillments.update_status',
+        'returns.view',
+        'returns.process',
+        'returns.restock',
     ],
 
     'staff_groups' => [
@@ -31,6 +34,9 @@ return [
                 'orders.update_status',
                 'fulfillments.view',
                 'fulfillments.update_status',
+                'returns.view',
+                'returns.process',
+                'returns.restock',
             ],
         ],
         'catalog' => [

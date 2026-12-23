@@ -3,8 +3,10 @@
 namespace App\Http\Resources;
 
 use App\Models\Order;
+use App\Models\OrderRefund;
 use App\Models\OrderReturn;
 use App\Models\UserTenant;
+use App\Services\AfterSales\AfterSaleAccountingService;
 use App\Services\Orders\OrderLifecycleService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -71,6 +73,13 @@ class OrderResource extends JsonResource
                 })->all();
             }),
             'returns' => OrderReturnResource::collection($this->whenLoaded('returns')),
+            'refunds' => $this->when($this->adminDetail, function () {
+                $refunds = $this->relationLoaded('refunds')
+                    ? $this->refunds
+                    : OrderRefund::query()->where('order_id', $this->id)->with('order:id,order_number')->latest('id')->get();
+
+                return $refunds->map(fn (OrderRefund $refund): array => $refund->toApiArray())->all();
+            }),
             'customer' => $this->whenLoaded('customer', fn () => $this->customer
                 ? CustomerSummaryResource::make($this->customer)
                 : null),
@@ -208,6 +217,10 @@ class OrderResource extends JsonResource
                     $returned[$id] = ($returned[$id] ?? 0) + (int) ($line['quantity'] ?? 0);
                 }
             }
+        }
+
+        foreach (app(AfterSaleAccountingService::class)->afterSaleConsumedQuantities($this->resource) as $id => $quantity) {
+            $returned[$id] = ($returned[$id] ?? 0) + (int) $quantity;
         }
 
         $result = [];

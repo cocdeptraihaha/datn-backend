@@ -154,8 +154,8 @@ class PaymentReportService
         }
 
         // A confirmed refund is its own money event: it must remain visible
-        // under status=refunded even when the order itself is still paid.
-        if ($filters['status'] !== null && $filters['status'] !== 'refunded') {
+        // under status=refunded/partially_refunded even when the order itself is still paid.
+        if ($filters['status'] !== null && ! in_array($filters['status'], ['refunded', 'partially_refunded'], true)) {
             return [];
         }
 

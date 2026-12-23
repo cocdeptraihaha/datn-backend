@@ -19,11 +19,13 @@ class OrderRefund extends Model
         'order_id', 'return_id', 'amount_dong', 'reason', 'status', 'is_sandbox',
         'requested_by', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at',
         'rejection_reason', 'confirmed_by', 'confirmed_at', 'reference', 'proof_note',
+        'after_sale_request_id', 'transfer_receipt_evidence_id',
     ];
 
     protected $casts = [
         'amount_dong' => 'integer',
         'is_sandbox' => 'boolean',
+        'after_sale_request_id' => 'integer',
         'approved_at' => 'datetime',
         'rejected_at' => 'datetime',
         'confirmed_at' => 'datetime',
@@ -46,6 +48,7 @@ class OrderRefund extends Model
             'order_id' => $this->order_id,
             'order_number' => $this->relationLoaded('order') ? $this->order?->order_number : null,
             'return_id' => $this->return_id,
+            'after_sale_request_id' => $this->after_sale_request_id === null ? null : (int) $this->after_sale_request_id,
             'amount_dong' => $this->amount_dong,
             'reason' => $this->reason,
             'status' => $this->status,

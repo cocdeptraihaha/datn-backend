@@ -67,7 +67,7 @@ class PaymentReportController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
             'method' => ['nullable', 'string', Rule::in(['cod', 'banking', 'vnpay'])],
-            'status' => ['nullable', 'string', Rule::in(['pending', 'paid', 'refunded'])],
+            'status' => ['nullable', 'string', Rule::in(['pending', 'paid', 'partially_refunded', 'refunded'])],
         ];
 
         if ($request->filled('from')) {

@@ -9,6 +9,7 @@ use App\Models\OrderRefund;
 use App\Models\OrderReturn;
 use App\Models\OrderServiceRequest;
 use App\Models\ProductVariant;
+use App\Services\AfterSales\AfterSaleAccountingService;
 use Illuminate\Support\Facades\DB;
 
 class OrderServiceRequestService
@@ -112,6 +113,12 @@ class OrderServiceRequestService
             }
         }
 
+        $afterSaleConsumed = app(AfterSaleAccountingService::class)->afterSaleConsumedQuantities($order);
+
+        foreach ($afterSaleConsumed as $id => $quantity) {
+            $returned[$id] = ($returned[$id] ?? 0) + (int) $quantity;
+        }
+
         $result = [];
 
         foreach ($items as $item) {
@@ -158,7 +165,9 @@ class OrderServiceRequestService
             ])
             ->sum('amount_dong');
 
-        return max(0, $paid - $reserved);
+        $afterSaleHolds = app(AfterSaleAccountingService::class)->requestLevelHeldDong($order);
+
+        return max(0, $paid - $reserved - $afterSaleHolds);
     }
 
     public function pendingReturnItemIds(Order $order): array

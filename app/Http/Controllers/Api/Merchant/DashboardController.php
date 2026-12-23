@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderRefund;
 use App\Models\PaymentEvent;
 use App\Models\PaymentReconciliation;
 use App\Support\Money;
@@ -22,7 +23,7 @@ class DashboardController extends Controller
     {
         $tenantId = tenant('id');
 
-        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v4";
+        $cacheKey = "tenant_{$tenantId}_dashboard_kpis_v5";
 
         $data = Cache::remember($cacheKey, 3600, function () {
             $now = Carbon::now();
@@ -84,6 +85,17 @@ class DashboardController extends Controller
                 ->whereNull('cod_remitted_at')
                 ->get(['cod_collected_dong'])
                 ->sum(fn (Order $order): int => (int) $order->cod_collected_dong);
+
+            $refundEvents = OrderRefund::query()
+                ->where('status', OrderRefund::CONFIRMED)
+                ->where('confirmed_at', '>=', $thirtyDaysAgo)
+                ->get(['amount_dong', 'is_sandbox']);
+            $refundedDong = (int) $refundEvents
+                ->where('is_sandbox', false)
+                ->sum(fn (OrderRefund $refund): int => (int) $refund->amount_dong);
+            $sandboxRefundedDong = (int) $refundEvents
+                ->where('is_sandbox', true)
+                ->sum(fn (OrderRefund $refund): int => (int) $refund->amount_dong);
 
             $legacyUnmeasuredOrders = Order::query()
                 ->whereNull('confirmed_at')
@@ -223,7 +235,10 @@ class DashboardController extends Controller
                     'window_days' => 30,
                     'booked_orders' => $bookedOrders,
                     'goods_revenue_dong' => $goodsRevenueDong,
-                    'handover_rule' => 'goods value (subtotal minus discounts, excluding shipping) counted when delivered_at is stamped; cancelled excluded',
+                    'refunded_dong' => $refundedDong,
+                    'sandbox_refunded_dong' => $sandboxRefundedDong,
+                    'net_goods_revenue_dong' => max(0, $goodsRevenueDong - $refundedDong),
+                    'handover_rule' => 'goods value (subtotal minus discounts, excluding shipping) counted when delivered_at is stamped; cancelled excluded; confirmed real refunds in the window are deducted from net_goods_revenue_dong',
                     'real_receipt_dong' => $codRemittedDong + $bankReceivedDong,
                     'cod_remitted_dong' => $codRemittedDong,
                     'bank_received_dong' => $bankReceivedDong,

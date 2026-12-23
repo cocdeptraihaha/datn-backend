@@ -8,7 +8,8 @@ use App\Models\Order;
 use App\Models\OrderRefund;
 use App\Models\OrderReturn;
 use App\Models\PaymentEvent;
-use App\Support\Money;
+use App\Services\AfterSales\AfterSaleAccountingService;
+use App\Services\Tenant\DashboardCache;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -19,7 +20,7 @@ class OrderRefundService
         return DB::transaction(function () use ($orderId, $actorId, $amountDong, $reason, $returnId) {
             $order = Order::query()->lockForUpdate()->findOrFail($orderId);
 
-            if ($order->financial_status !== 'paid') {
+            if (! in_array((string) $order->financial_status, ['paid', 'partially_refunded'], true)) {
                 throw new CheckoutException('order_not_paid', 'Chỉ đơn đã thanh toán mới có thể lập yêu cầu hoàn tiền.');
             }
 
@@ -42,14 +43,17 @@ class OrderRefundService
                 ->whereIn('status', [OrderRefund::PENDING, OrderRefund::APPROVED, OrderRefund::CONFIRMED])
                 ->sum('amount_dong');
 
-            if ($amountDong > $paidDong - $reservedDong) {
+            $accounting = app(AfterSaleAccountingService::class);
+            $alreadyHeld = $reservedDong + $accounting->requestLevelHeldDong($order);
+
+            if ($amountDong > $paidDong - $alreadyHeld) {
                 throw new CheckoutException(
                     'refund_exceeds_paid',
                     'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.',
                     [
                         'paid_dong' => $paidDong,
-                        'reserved_dong' => $reservedDong,
-                        'available_dong' => $paidDong - $reservedDong,
+                        'reserved_dong' => $alreadyHeld,
+                        'available_dong' => max(0, $paidDong - $alreadyHeld),
                     ],
                 );
             }
@@ -75,6 +79,8 @@ class OrderRefundService
         return DB::transaction(function () use ($refundId, $actorId) {
             $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
 
+            $this->assertNotAfterSaleManaged($refund);
+
             if ($refund->status !== OrderRefund::PENDING) {
                 throw new CheckoutException('invalid_refund_state', 'Chỉ yêu cầu đang chờ duyệt mới có thể duyệt.');
             }
@@ -95,6 +101,8 @@ class OrderRefundService
     {
         return DB::transaction(function () use ($refundId, $actorId, $reason) {
             $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
+
+            $this->assertNotAfterSaleManaged($refund);
 
             if (! in_array($refund->status, [OrderRefund::PENDING, OrderRefund::APPROVED], true)) {
                 throw new CheckoutException('invalid_refund_state', 'Yêu cầu hoàn tiền này không thể từ chối.');
@@ -129,6 +137,8 @@ class OrderRefundService
         try {
             return DB::transaction(function () use ($refundId, $actorId, $reference, $proofNote) {
                 $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
+
+                $this->assertNotAfterSaleManaged($refund);
 
                 if ($refund->status !== OrderRefund::APPROVED) {
                     throw new CheckoutException('invalid_refund_state', 'Chỉ yêu cầu đã duyệt mới có thể xác nhận hoàn tiền.');
@@ -186,6 +196,7 @@ class OrderRefundService
                 // The notice is written inside the same transaction so a notice
                 // failure cannot leave a confirmed refund without its audit notice.
                 app(PaymentNoticeService::class)->notify($order, 'refunded', (string) $fresh->id);
+                DashboardCache::forgetAfterCommit();
 
                 return $fresh;
             });
@@ -196,29 +207,11 @@ class OrderRefundService
 
     public function paidDong(Order $order): int
     {
-        if ($order->financial_status !== 'paid') {
+        if (! in_array((string) $order->financial_status, ['paid', 'partially_refunded', 'refunded'], true)) {
             return 0;
         }
 
-        if ($order->payment_method === 'cod') {
-            if ($order->cod_remitted_dong !== null) {
-                return (int) $order->cod_remitted_dong;
-            }
-
-            if ($order->cod_collected_dong !== null) {
-                return (int) $order->cod_collected_dong;
-            }
-        }
-
-        if ($order->payment_method === 'banking') {
-            $payment = BankHubPayment::query()->find($order->id);
-
-            if ($payment !== null && $payment->paid_at !== null) {
-                return (int) $payment->amount_vnd;
-            }
-        }
-
-        return Money::centsToDong(Money::toCents((string) $order->grand_total));
+        return app(AfterSaleAccountingService::class)->paidDong($order);
     }
 
     public function isSandbox(Order $order): bool
@@ -236,6 +229,18 @@ class OrderRefundService
         }
 
         return BankHubPayment::query()->where('order_id', $order->id)->exists();
+    }
+
+    private function assertNotAfterSaleManaged(OrderRefund $refund): void
+    {
+        if ($refund->after_sale_request_id !== null) {
+            throw new CheckoutException(
+                'after_sale_refund_managed',
+                'Phiếu hoàn tiền thuộc quy trình đổi trả / hoàn tiền; hãy xử lý tại mục Đổi trả / Hoàn tiền.',
+                [],
+                422,
+            );
+        }
     }
 
     private function audit(

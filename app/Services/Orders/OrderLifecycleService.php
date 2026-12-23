@@ -26,7 +26,8 @@ class OrderLifecycleService
     /** @var array<string, array<int, string>> */
     public const FINANCIAL_TRANSITIONS = [
         'pending' => ['paid'],
-        'paid' => [],
+        'paid' => ['partially_refunded', 'refunded'],
+        'partially_refunded' => ['refunded'],
         'refunded' => [],
     ];
 

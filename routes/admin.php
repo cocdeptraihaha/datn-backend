@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\Merchant\AdminAccessController;
+use App\Http\Controllers\Api\Merchant\AfterSaleController;
 use App\Http\Controllers\Api\Merchant\AnnouncementController;
 use App\Http\Controllers\Api\Merchant\AttributeController;
 use App\Http\Controllers\Api\Merchant\BankHubConnectionController;
@@ -249,3 +250,26 @@ Route::post('/invoices/{invoice}/void', [InvoiceController::class, 'void'])
 Route::get('/returns', [ReturnController::class, 'index'])->middleware('tenant.permission:returns.view');
 Route::post('/orders/{orderId}/returns', [ReturnController::class, 'processReturn'])->middleware('tenant.permission:returns.process');
 Route::post('/returns/{returnId}/restock', [ReturnController::class, 'restockReturn'])->middleware('tenant.permission:returns.restock');
+
+Route::middleware('tenant.permission:returns.view')->group(function () {
+    Route::get('/after-sales', [AfterSaleController::class, 'index']);
+    Route::get('/after-sales/report', [AfterSaleController::class, 'report']);
+    Route::get('/after-sales/evidence/{id}', [AfterSaleController::class, 'evidenceFile'])->whereNumber('id');
+    Route::get('/after-sales/{id}', [AfterSaleController::class, 'show'])->whereNumber('id');
+});
+Route::middleware('tenant.permission:returns.process')->group(function () {
+    Route::post('/after-sales/{id}/decision', [AfterSaleController::class, 'decision'])->whereNumber('id');
+    Route::post('/after-sales/{id}/mark-received', [AfterSaleController::class, 'markReceived'])->whereNumber('id');
+    Route::post('/after-sales/{id}/inspect', [AfterSaleController::class, 'inspect'])->whereNumber('id');
+    Route::post('/after-sales/{id}/exchange/ship', [AfterSaleController::class, 'shipReplacement'])->whereNumber('id');
+    Route::post('/after-sales/{id}/exchange/delivered', [AfterSaleController::class, 'confirmReplacementDelivered'])->whereNumber('id');
+});
+Route::middleware('tenant.role:owner')->group(function () {
+    Route::post('/after-sales/evidence', [AfterSaleController::class, 'uploadReceipt']);
+    Route::post('/after-sales/{id}/propose-conversion', [AfterSaleController::class, 'proposeConversion'])->whereNumber('id');
+    Route::patch('/after-sales/{id}/refund-amount', [AfterSaleController::class, 'adjustRefundAmount'])->whereNumber('id');
+    Route::post('/after-sales/{id}/refund/start', [AfterSaleController::class, 'startRefund'])->whereNumber('id');
+    Route::post('/after-sales/{id}/refund/confirm', [AfterSaleController::class, 'confirmRefund'])->whereNumber('id');
+    Route::post('/after-sales/{id}/refund/failure', [AfterSaleController::class, 'reportRefundFailure'])->whereNumber('id');
+    Route::post('/after-sales/{id}/refund/reconcile', [AfterSaleController::class, 'reconcileRefund'])->whereNumber('id');
+});

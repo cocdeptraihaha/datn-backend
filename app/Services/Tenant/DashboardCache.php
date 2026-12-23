@@ -9,7 +9,7 @@ class DashboardCache
 {
     public static function key(): string
     {
-        return 'tenant_'.tenant('id').'_dashboard_kpis_v4';
+        return 'tenant_'.tenant('id').'_dashboard_kpis_v5';
     }
 
     public static function forget(): void

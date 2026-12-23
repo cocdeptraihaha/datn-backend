@@ -228,6 +228,191 @@ class InventoryService
         });
     }
 
+    /**
+     * Reserve units for an approved exchange request. The hold key is the
+     * after-sale request hold and never expires automatically.
+     *
+     * @return array<int, InventoryReservation>
+     */
+    public function reserveAfterSale(int $variantId, int $quantity, string $holdKey): array
+    {
+        if ($quantity < 1) {
+            throw new InvalidArgumentException('Reservation quantity must be positive.');
+        }
+
+        return DB::transaction(function () use ($variantId, $quantity, $holdKey) {
+            if (InventoryReservation::query()
+                ->where('checkout_id', $holdKey)
+                ->where('status', 'reserved')
+                ->exists()) {
+                throw new RuntimeException('ALREADY_RESERVED');
+            }
+
+            $this->ensureBaseLevelExists($variantId);
+
+            $levels = InventoryLevel::query()
+                ->where('variant_id', $variantId)
+                ->whereIn('location_id', $this->activeLocationIds())
+                ->orderBy('location_id')
+                ->lockForUpdate()
+                ->get();
+
+            $available = (int) $levels->sum(fn (InventoryLevel $level): int => $level->on_hand - $level->committed);
+
+            if ($available < $quantity) {
+                throw new RuntimeException('INSUFFICIENT_AVAILABLE');
+            }
+
+            $remaining = $quantity;
+            $reservations = [];
+
+            foreach ($levels as $level) {
+                if ($remaining === 0) {
+                    break;
+                }
+
+                $free = $level->on_hand - $level->committed;
+
+                if ($free <= 0) {
+                    continue;
+                }
+
+                $take = min($free, $remaining);
+
+                $level->committed += $take;
+                $level->available = $level->on_hand - $level->committed;
+                $level->save();
+
+                $reservations[] = InventoryReservation::create([
+                    'checkout_id' => $holdKey,
+                    'location_id' => $level->location_id,
+                    'variant_id' => $variantId,
+                    'quantity' => $take,
+                    'status' => 'reserved',
+                    'expires_at' => now()->addYears(10),
+                ]);
+
+                $remaining -= $take;
+            }
+
+            if ($remaining !== 0) {
+                throw new RuntimeException('INSUFFICIENT_AVAILABLE');
+            }
+
+            $this->syncVariantMirror($variantId);
+
+            return $reservations;
+        });
+    }
+
+    public function releaseAfterSale(string $holdKey): int
+    {
+        return DB::transaction(function () use ($holdKey) {
+            $reservations = InventoryReservation::query()
+                ->where('checkout_id', $holdKey)
+                ->where('status', 'reserved')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($reservations->isEmpty()) {
+                return 0;
+            }
+
+            $variants = [];
+
+            foreach ($reservations as $reservation) {
+                $level = $this->lockedLevel((int) $reservation->location_id, (int) $reservation->variant_id, 0);
+                $released = min((int) $reservation->quantity, $level->committed);
+                $level->committed -= $released;
+                $level->available = $level->on_hand - $level->committed;
+                $level->save();
+
+                $reservation->update(['status' => 'released']);
+                $variants[(int) $reservation->variant_id] = true;
+            }
+
+            foreach (array_keys($variants) as $variantId) {
+                $this->syncVariantMirror((int) $variantId);
+            }
+
+            return $reservations->count();
+        });
+    }
+
+    public function commitAfterSale(string $holdKey, ?int $requestId = null): int
+    {
+        return DB::transaction(function () use ($holdKey, $requestId) {
+            $reservations = InventoryReservation::query()
+                ->where('checkout_id', $holdKey)
+                ->where('status', 'reserved')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($reservations->isEmpty()) {
+                throw new RuntimeException('RESERVATION_MISSING');
+            }
+
+            $variants = [];
+
+            foreach ($reservations as $reservation) {
+                $quantity = (int) $reservation->quantity;
+                $variantId = (int) $reservation->variant_id;
+                $level = $this->lockedLevel((int) $reservation->location_id, $variantId, 0);
+
+                $level->committed -= min($quantity, $level->committed);
+                $level->on_hand -= $quantity;
+                $level->available = $level->on_hand - $level->committed;
+                $level->save();
+
+                $reservation->update(['status' => 'committed']);
+                $this->recordMovement(
+                    $level,
+                    -$quantity,
+                    'after_sale_exchange_ship',
+                    null,
+                    'after_sale_request',
+                    $requestId === null ? null : (string) $requestId,
+                );
+                $variants[$variantId] = true;
+            }
+
+            foreach (array_keys($variants) as $variantId) {
+                $this->syncVariantMirror((int) $variantId);
+            }
+
+            return $reservations->count();
+        });
+    }
+
+    public function restockForAfterSale(int $variantId, int $quantity, int $requestId, ?int $actorId = null): void
+    {
+        if ($quantity < 1) {
+            return;
+        }
+
+        DB::transaction(function () use ($variantId, $quantity, $requestId, $actorId) {
+            $locationId = $this->defaultLocationId();
+            $level = $this->lockedLevel($locationId, $variantId, 0);
+
+            $level->on_hand += $quantity;
+            $level->available = $level->on_hand - $level->committed;
+            $level->save();
+
+            $this->recordMovement(
+                $level,
+                $quantity,
+                'after_sale_restock',
+                null,
+                'after_sale_request',
+                (string) $requestId,
+                $actorId,
+            );
+            $this->syncVariantMirror($variantId);
+        });
+    }
+
     public function syncVariantMirror(int $variantId): void
     {
         $levels = $this->activeLevels($variantId);
@@ -445,17 +630,24 @@ class InventoryService
         ]);
     }
 
-    private function recordMovement(InventoryLevel $level, int $delta, string $actionType, ?string $reason = null): void
-    {
+    private function recordMovement(
+        InventoryLevel $level,
+        int $delta,
+        string $actionType,
+        ?string $reason = null,
+        ?string $referenceType = null,
+        ?string $referenceId = null,
+        ?int $createdBy = null,
+    ): void {
         InventoryMovement::create([
             'location_id' => $level->location_id,
             'variant_id' => $level->variant_id,
             'quantity_delta' => $delta,
             'balance_after' => $level->on_hand,
             'action_type' => $actionType,
-            'reference_type' => $reason ?? $actionType,
-            'reference_id' => null,
-            'created_by' => auth()->id() ?? null,
+            'reference_type' => $referenceType ?? $reason ?? $actionType,
+            'reference_id' => $referenceId,
+            'created_by' => $createdBy ?? auth()->id() ?? null,
         ]);
     }
 
