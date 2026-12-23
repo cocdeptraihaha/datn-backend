@@ -348,7 +348,7 @@ vendor/bin/pint --test
 ```
 
 - Test mặc định dùng SQLite `:memory:`; không chứng minh đầy đủ PostgreSQL schema/`search_path` và `product_embeddings` (pgvector).
-- E2E thật ở frontend: `npm run test:e2e:journey` (Apache + SQLite tạm, gồm full workflow và guest COD), `npm run test:e2e` (Playwright mock), `npm run test:e2e:smoke`, `npm run test:e2e:puck`. Bộ journey đọc OTP từ log Laravel trong workspace tạm; `CUSTOMER_OTP_LOG=true` chỉ dùng cho test/local và **tuyệt đối không bật ở production** vì log chứa mã đăng nhập.
+- E2E thật ở frontend: `npm run test:e2e` chạy bộ hợp nhất cô lập (Apache + SQLite tạm) gồm 8 miền nghiệp vụ: đăng ký tenant bằng OTP, đăng nhập/chặn theo vai trò, cách ly dữ liệu khác tenant, CRUD sản phẩm và storefront, giỏ hàng COD và hoàn tất đơn, thanh toán QR từ chờ sang đã xác nhận (mô phỏng lớp thanh toán SePay), biên tập nháp/xuất bản Puck, và tạm khóa/khôi phục cửa hàng. Bộ này đọc OTP đăng ký merchant từ log Laravel trong workspace tạm; `CUSTOMER_OTP_LOG=true` chỉ dùng cho test/local và **tuyệt đối không bật ở production** vì log chứa mã đăng nhập.
 - Chạy full suite trên PostgreSQL bằng **schema riêng** (không dùng bảng thật; `RefreshDatabase` chỉ wipe schema hiện tại):
 
 ```bash
