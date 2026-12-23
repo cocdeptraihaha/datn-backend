@@ -21,7 +21,7 @@ C. SINGLETON / payload dựng tay
    { "data": { ...payload... } }
 
 D. PROTOCOL — GIỮ PHẲNG, không bọc
-   webhook, VNPay callback, 409 version-conflict, `otp/verify`
+   webhook, 409 version-conflict, `otp/verify`
 ```
 
 Root ngoài `data`/`meta` chỉ còn **field giao thức**: `message`, `code`.
@@ -79,7 +79,6 @@ return ApiResponse::paginatedArray($payload, ['tenant' => tenant('id')]);
 | Endpoint | Lý do |
 |---|---|
 | `POST /api/webhooks/sepay-bank-hub` | `assertExactJson(['success' => true])`; thêm 1 key là vỡ |
-| `POST|GET /api/checkout/vnpay-callback` | FE đọc `success`/`message`/`order` ở root |
 | `PUT .../draft`, `POST .../publish` khi 409 | FE đọc `current_version` ở root để reload |
 | `POST /api/customer/otp/verify` | FE lưu nguyên payload làm phiên, đọc `token`/`account`/`customer` |
 

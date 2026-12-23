@@ -99,9 +99,9 @@ Storefront (tenant host):
   khi shop suspended.
 - Đọc catalog vẫn hoạt động; `POST /api/cart/items`, cập nhật/xoá giỏ,
   `POST /api/checkout/quote`, `POST /api/checkout` trả 423 `code: tenant_suspended`.
-- Callback thanh toán đơn cũ vẫn được nhận khi shop suspended:
-  `POST /api/webhooks/sepay-bank-hub`, `POST /api/checkout/sepay-bank-hub/simulate`,
-  `POST|GET /api/checkout/vnpay-callback` không bị chặn bởi middleware tạm dừng bán.
+- Callback thanh toán vẫn được nhận khi shop suspended:
+  `POST /api/webhooks/sepay-bank-hub`, `POST /api/checkout/sepay-bank-hub/simulate`
+  không bị chặn bởi middleware tạm dừng bán.
 
 Merchant admin (host root, auth merchant + tenant context):
 - `GET /api/admin/access-context` yêu cầu tài khoản là thành viên của cửa hàng.

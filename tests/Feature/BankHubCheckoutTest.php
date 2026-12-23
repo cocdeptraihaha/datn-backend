@@ -144,7 +144,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             ->assertJsonPath('data.can_simulate', false);
     }
 
-    public function test_unlinked_shop_rejects_banking_and_vnpay_without_consuming_the_cart(): void
+    public function test_unlinked_shop_rejects_banking_and_unsupported_methods_without_consuming_the_cart(): void
     {
         [, , $domain] = $this->actingAsTenantRole();
         Http::preventStrayRequests();

@@ -106,8 +106,7 @@ class CustomerOrderActionService
             return new CheckoutException('cancel_after_dispatch', 'Không thể hủy đơn đã bắt đầu giao.', [], 422);
         }
 
-        if ($order->vnpay_transaction_id !== null
-            || $order->vnpay_paid_at !== null
+        if ($order->financial_status !== 'pending'
             || $order->cod_remitted_at !== null
             || $order->cod_collected_dong !== null
             || $order->cod_remitted_dong !== null) {

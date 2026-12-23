@@ -45,6 +45,9 @@ class Order extends Model
         'cod_remitted_at',
         'cod_remittance_reference',
         'cod_remitted_dong',
+    ];
+
+    protected $hidden = [
         'vnpay_transaction_id',
         'vnpay_response_code',
         'vnpay_paid_at',
@@ -68,7 +71,6 @@ class Order extends Model
         'cod_remitted_at' => 'datetime',
         'cod_collected_dong' => 'integer',
         'cod_remitted_dong' => 'integer',
-        'vnpay_paid_at' => 'datetime',
     ];
 
     public function customer(): BelongsTo

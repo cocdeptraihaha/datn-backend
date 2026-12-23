@@ -17,7 +17,6 @@ use App\Http\Controllers\Api\Storefront\SitePageController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
 use App\Http\Controllers\Api\Tenant\PaymentNoticeController;
 use App\Http\Controllers\Api\Tenant\TenantCategoryController;
-use App\Http\Controllers\Api\VNPayCallbackController;
 use App\Http\Middleware\UseRequestedTenantHost;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
@@ -58,8 +57,6 @@ Route::middleware([
     Route::get('/checkout/sepay-bank-hub/status', [BankHubCheckoutController::class, 'status']);
     Route::post('/checkout/sepay-bank-hub/simulate', [BankHubCheckoutController::class, 'simulate'])
         ->middleware('throttle:bank-hub-simulate');
-    Route::post('/checkout/vnpay-callback', VNPayCallbackController::class);
-    Route::get('/checkout/vnpay-callback', VNPayCallbackController::class);
 
     Route::prefix('customer')->group(function () {
         Route::post('/otp/request', [CustomerAuthController::class, 'requestOtp'])

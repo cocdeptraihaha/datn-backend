@@ -11,7 +11,7 @@ Frontend: [datn-frontend](https://github.com/cocdeptraihaha/datn-frontend)
 - Dữ liệu nền tảng nằm ở schema `public`; mỗi cửa hàng có schema riêng `tenant<id>`.
 - Tenancy dùng `stancl/tenancy` trên PostgreSQL, resolve theo domain hoặc membership quản trị.
 - Media lưu trên R2 (fallback disk `public`), email qua SMTP, cache/queue khuyến nghị Redis.
-- Thanh toán hỗ trợ COD và SePay QR sandbox; VNPay chỉ còn callback cho đơn cũ.
+- Thanh toán hỗ trợ COD và SePay QR sandbox; runtime VNPay đã gỡ, đơn lịch sử vẫn đọc được qua xử lý phương thức chung.
 
 ## Công nghệ
 

@@ -94,7 +94,7 @@ class OrderServiceRequestContractTest extends TenantApiTestCase
         [$customer, $token] = $this->customerToken($tenant->id, 'gates@example.test');
         $this->makeOrder($customer->id, 'ORD-G-1', ['status' => 'confirmed']);
         $this->makeOrder($customer->id, 'ORD-G-2', ['fulfillment_status' => 'fulfilled']);
-        $this->makeOrder($customer->id, 'ORD-G-3', ['financial_status' => 'paid']);
+        $this->makeOrder($customer->id, 'ORD-G-3', ['payment_method' => 'vnpay', 'financial_status' => 'paid']);
         $this->makeOrder($customer->id, 'ORD-G-4', ['cod_collected_at' => now()]);
 
         $this->asCustomer('post', $domain, 'customer/orders/ORD-G-1/cancel', $token)

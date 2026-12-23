@@ -463,7 +463,6 @@
     $methods = [
         'cod' => 'Thanh toán khi nhận hàng (COD)',
         'banking' => 'Chuyển khoản ngân hàng',
-        'vnpay' => 'VNPay',
     ];
     $methodLabel = $methods[$orderData['payment_method'] ?? ($payment['method'] ?? '')] ?? strtoupper((string) ($orderData['payment_method'] ?? ($payment['method'] ?? '—')));
 @endphp

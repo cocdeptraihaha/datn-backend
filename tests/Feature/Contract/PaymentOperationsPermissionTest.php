@@ -124,6 +124,28 @@ class PaymentOperationsPermissionTest extends TenantApiTestCase
         $this->getJson('http://platform.localhost/api/superadmin/payments/unmatched')->assertForbidden();
     }
 
+    public function test_legacy_vnpay_runtime_is_not_registered_or_configured(): void
+    {
+        $this->assertNull($this->findRoute('GET', 'api/checkout/vnpay-callback'));
+        $this->assertNull($this->findRoute('POST', 'api/checkout/vnpay-callback'));
+        $this->assertNull(config('services.vnpay'));
+    }
+
+    public function test_payment_report_method_filter_only_accepts_cod_and_banking(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        foreach (['cod', 'banking'] as $method) {
+            $this->getJson($this->adminUrl('admin/payment-report?method='.$method))
+                ->assertOk()
+                ->assertJsonPath('data.filters.method', $method);
+        }
+
+        $this->getJson($this->adminUrl('admin/payment-report?method=vnpay'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['method']);
+    }
+
     private function findRoute(string $method, string $uri): ?RoutingRoute
     {
         return collect(Route::getRoutes()->getRoutes())->first(

@@ -118,6 +118,46 @@ class OrderContractTest extends TenantApiTestCase
             ->assertJsonPath('data.uses_bank_hub', false);
     }
 
+    public function test_legacy_vnpay_order_remains_readable_without_exposing_verification_fields(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+        $order = $this->makeOrder('ORD-LEGACY-VNPAY', [
+            'payment_method' => 'vnpay',
+            'financial_status' => 'paid',
+        ]);
+        $order->forceFill([
+            'vnpay_transaction_id' => 'VN-LEGACY-1',
+            'vnpay_response_code' => '00',
+            'vnpay_paid_at' => now(),
+        ])->save();
+
+        $order = $order->fresh();
+        $this->assertSame('VN-LEGACY-1', $order->vnpay_transaction_id);
+        $this->assertSame('00', $order->vnpay_response_code);
+        $this->assertNotNull($order->vnpay_paid_at);
+
+        $detail = $this->getJson($this->adminUrl('admin/orders/'.$order->id))
+            ->assertOk()
+            ->assertJsonPath('data.payment_method', 'vnpay');
+        $this->assertArrayNotHasKey('vnpay_transaction_id', $detail->json('data'));
+        $this->assertArrayNotHasKey('vnpay_response_code', $detail->json('data'));
+        $this->assertArrayNotHasKey('vnpay_paid_at', $detail->json('data'));
+
+        $this->getJson($this->tenantUrl($domain, 'orders/ORD-LEGACY-VNPAY'))
+            ->assertOk()
+            ->assertJsonPath('data.payment_method', 'vnpay');
+
+        $invoiceId = $this->postJson($this->adminUrl('admin/invoices'), ['order_id' => $order->id])
+            ->assertCreated()
+            ->json('data.id');
+        $html = $this->get($this->adminUrl('admin/invoices/'.$invoiceId.'/print?format=A4'))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('VNPAY', $html);
+        $this->assertStringNotContainsString('Thanh toán khi nhận hàng (COD)', $html);
+        $this->assertStringNotContainsString('Chuyển khoản ngân hàng', $html);
+    }
+
     public function test_admin_status_update_returns_the_order_in_data(): void
     {
         $this->actingAsTenantRole('owner');
