@@ -81,11 +81,7 @@ class ProductSpecTemplateController extends Controller
 
     public function update(Request $request, string $template): JsonResponse
     {
-        $id = filter_var($template, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-
-        abort_if($id === false, 404);
-
-        abort_unless(Schema::hasTable(self::TABLE), 503, 'Bảng mẫu thông số sản phẩm chưa được khởi tạo.');
+        $id = $this->resolveTemplateId($template);
 
         $existing = ProductSpecTemplate::query()->find($id, ['id', 'name', 'fields']);
 
@@ -121,17 +117,24 @@ class ProductSpecTemplateController extends Controller
 
     public function destroy(string $template): Response
     {
-        $id = filter_var($template, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-
-        abort_if($id === false, 404);
-
-        abort_unless(Schema::hasTable(self::TABLE), 503, 'Bảng mẫu thông số sản phẩm chưa được khởi tạo.');
+        $id = $this->resolveTemplateId($template);
 
         $deleted = ProductSpecTemplate::query()->whereKey($id)->delete();
 
         abort_if($deleted === 0, 404);
 
         return response()->noContent();
+    }
+
+    private function resolveTemplateId(string $template): int
+    {
+        $id = filter_var($template, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        abort_if($id === false, 404);
+
+        abort_unless(Schema::hasTable(self::TABLE), 503, 'Bảng mẫu thông số sản phẩm chưa được khởi tạo.');
+
+        return $id;
     }
 
     /**

@@ -103,10 +103,7 @@ class CheckoutController extends Controller
         $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
 
         if (($validated['quote_token'] ?? null) !== null && $quote === null) {
-            return response()->json([
-                'message' => 'Phiên giá đã hết hạn. Vui lòng tải lại giá và xác nhận lại đơn hàng.',
-                'code' => 'quote_expired',
-            ], 409);
+            return $this->quoteExpiredResponse();
         }
 
         try {
@@ -121,11 +118,7 @@ class CheckoutController extends Controller
             // The submission row is deliberately kept: re-confirming a repriced
             // quote requires a NEW Idempotency-Key. Reusing the old key must not
             // silently rebind to the new quote (and never to a placed order).
-            return response()->json([
-                'message' => 'Giá hoặc khuyến mãi đã thay đổi. Vui lòng xác nhận lại đơn hàng.',
-                'code' => 'quote_stale',
-                'data' => $result['quote'],
-            ], 409);
+            return $this->quoteStaleResponse($result['quote']);
         }
 
         return $this->orderResponse($result['order'], $result['payment_token'] ?? null, 201);
@@ -140,10 +133,7 @@ class CheckoutController extends Controller
         $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
 
         if (($validated['quote_token'] ?? null) !== null && $quote === null) {
-            return response()->json([
-                'message' => 'Phiên giá đã hết hạn. Vui lòng tải lại giá và xác nhận lại đơn hàng.',
-                'code' => 'quote_expired',
-            ], 409);
+            return $this->quoteExpiredResponse();
         }
 
         try {
@@ -153,14 +143,27 @@ class CheckoutController extends Controller
         }
 
         if ($result['status'] === 'stale') {
-            return response()->json([
-                'message' => 'Giá hoặc khuyến mãi đã thay đổi. Vui lòng xác nhận lại đơn hàng.',
-                'code' => 'quote_stale',
-                'data' => $result['quote'],
-            ], 409);
+            return $this->quoteStaleResponse($result['quote']);
         }
 
         return $this->orderResponse($result['order'], $result['payment_token'] ?? null, 201);
+    }
+
+    private function quoteExpiredResponse(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Phiên giá đã hết hạn. Vui lòng tải lại giá và xác nhận lại đơn hàng.',
+            'code' => 'quote_expired',
+        ], 409);
+    }
+
+    private function quoteStaleResponse(mixed $quote): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Giá hoặc khuyến mãi đã thay đổi. Vui lòng xác nhận lại đơn hàng.',
+            'code' => 'quote_stale',
+            'data' => $quote,
+        ], 409);
     }
 
     /**

@@ -4,10 +4,10 @@ namespace App\Http\Resources;
 
 use App\Models\Order;
 use App\Models\OrderRefund;
-use App\Models\OrderReturn;
 use App\Models\UserTenant;
 use App\Services\AfterSales\AfterSaleAccountingService;
 use App\Services\Orders\OrderLifecycleService;
+use App\Support\OrderRequestData;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -202,22 +202,7 @@ class OrderResource extends JsonResource
     {
         $returns = $this->relationLoaded('returns') ? $this->returns : $this->returns()->get();
         $items = $this->relationLoaded('items') ? $this->items : $this->items()->get();
-
-        $legacyFull = $returns->contains(fn (OrderReturn $return) => $return->items === null);
-        $returned = [];
-
-        if ($legacyFull) {
-            foreach ($items as $item) {
-                $returned[(int) $item->id] = (int) $item->quantity;
-            }
-        } else {
-            foreach ($returns as $return) {
-                foreach (($return->items ?? []) as $line) {
-                    $id = (int) ($line['order_item_id'] ?? 0);
-                    $returned[$id] = ($returned[$id] ?? 0) + (int) ($line['quantity'] ?? 0);
-                }
-            }
-        }
+        $returned = OrderRequestData::returnedQuantities($items, $returns);
 
         foreach (app(AfterSaleAccountingService::class)->afterSaleConsumedQuantities($this->resource) as $id => $quantity) {
             $returned[$id] = ($returned[$id] ?? 0) + (int) $quantity;

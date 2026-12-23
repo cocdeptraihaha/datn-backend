@@ -107,22 +107,14 @@ class InventoryService
     public function releaseForOrder(Order $order): int
     {
         return DB::transaction(function () use ($order) {
-            $reservations = $this->pendingReservationsFor($order);
+            $reservations = $this->pendingOrderReservations($order);
 
             if ($reservations->isEmpty()) {
                 return 0;
             }
 
-            $this->assertReservationMatchesOrder($order, $reservations);
-
             foreach ($reservations as $reservation) {
-                $level = $this->lockedLevel((int) $reservation->location_id, (int) $reservation->variant_id, 0);
-                $released = min((int) $reservation->quantity, $level->committed);
-                $level->committed -= $released;
-                $level->available = $level->on_hand - $level->committed;
-                $level->save();
-
-                $reservation->update(['status' => 'released']);
+                $this->releaseReservation($reservation);
                 $this->syncVariantMirror((int) $reservation->variant_id);
             }
 
@@ -133,25 +125,16 @@ class InventoryService
     public function dispatchForOrder(Order $order): int
     {
         return DB::transaction(function () use ($order) {
-            $reservations = $this->pendingReservationsFor($order);
+            $reservations = $this->pendingOrderReservations($order);
 
             if ($reservations->isEmpty()) {
                 return 0;
             }
 
-            $this->assertReservationMatchesOrder($order, $reservations);
-
             foreach ($reservations as $reservation) {
                 $variantId = (int) $reservation->variant_id;
                 $quantity = (int) $reservation->quantity;
-                $level = $this->lockedLevel((int) $reservation->location_id, $variantId, 0);
-
-                $level->committed -= min($quantity, $level->committed);
-                $level->on_hand -= $quantity;
-                $level->available = $level->on_hand - $level->committed;
-                $level->save();
-
-                $reservation->update(['status' => 'committed']);
+                $level = $this->commitReservation($reservation, $variantId, $quantity);
                 $this->recordMovement($level, -$quantity, 'order_fulfill');
                 $this->syncVariantMirror($variantId);
             }
@@ -164,15 +147,35 @@ class InventoryService
     {
         DB::transaction(function () use ($variantId, $quantity, $locationId) {
             $locationId ??= $this->defaultLocationId();
-            $level = $this->lockedLevel($locationId, $variantId, 0);
-
-            $level->on_hand += $quantity;
-            $level->available = $level->on_hand - $level->committed;
-            $level->save();
+            $level = $this->increaseOnHandAtLocation($locationId, $variantId, $quantity);
 
             $this->recordMovement($level, $quantity, 'return_restock');
             $this->syncVariantMirror($variantId);
         });
+    }
+
+    private function increaseOnHandAtLocation(int $locationId, int $variantId, int $quantity): InventoryLevel
+    {
+        $level = $this->lockedLevel($locationId, $variantId, 0);
+        $level->on_hand += $quantity;
+        $level->available = $level->on_hand - $level->committed;
+        $level->save();
+
+        return $level;
+    }
+
+    /**
+     * @return Collection<int, InventoryReservation>
+     */
+    private function pendingOrderReservations(Order $order): Collection
+    {
+        $reservations = $this->pendingReservationsFor($order);
+
+        if ($reservations->isNotEmpty()) {
+            $this->assertReservationMatchesOrder($order, $reservations);
+        }
+
+        return $reservations;
     }
 
     /**
@@ -202,12 +205,7 @@ class InventoryService
     public function releaseAfterSale(string $holdKey): int
     {
         return DB::transaction(function () use ($holdKey) {
-            $reservations = InventoryReservation::query()
-                ->where('checkout_id', $holdKey)
-                ->where('status', 'reserved')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+            $reservations = $this->lockedAfterSaleReservations($holdKey);
 
             if ($reservations->isEmpty()) {
                 return 0;
@@ -216,13 +214,7 @@ class InventoryService
             $variants = [];
 
             foreach ($reservations as $reservation) {
-                $level = $this->lockedLevel((int) $reservation->location_id, (int) $reservation->variant_id, 0);
-                $released = min((int) $reservation->quantity, $level->committed);
-                $level->committed -= $released;
-                $level->available = $level->on_hand - $level->committed;
-                $level->save();
-
-                $reservation->update(['status' => 'released']);
+                $this->releaseReservation($reservation);
                 $variants[(int) $reservation->variant_id] = true;
             }
 
@@ -237,12 +229,7 @@ class InventoryService
     public function commitAfterSale(string $holdKey, ?int $requestId = null): int
     {
         return DB::transaction(function () use ($holdKey, $requestId) {
-            $reservations = InventoryReservation::query()
-                ->where('checkout_id', $holdKey)
-                ->where('status', 'reserved')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+            $reservations = $this->lockedAfterSaleReservations($holdKey);
 
             if ($reservations->isEmpty()) {
                 throw new RuntimeException('RESERVATION_MISSING');
@@ -253,14 +240,7 @@ class InventoryService
             foreach ($reservations as $reservation) {
                 $quantity = (int) $reservation->quantity;
                 $variantId = (int) $reservation->variant_id;
-                $level = $this->lockedLevel((int) $reservation->location_id, $variantId, 0);
-
-                $level->committed -= min($quantity, $level->committed);
-                $level->on_hand -= $quantity;
-                $level->available = $level->on_hand - $level->committed;
-                $level->save();
-
-                $reservation->update(['status' => 'committed']);
+                $level = $this->commitReservation($reservation, $variantId, $quantity);
                 $this->recordMovement(
                     $level,
                     -$quantity,
@@ -288,11 +268,7 @@ class InventoryService
 
         DB::transaction(function () use ($variantId, $quantity, $requestId, $actorId) {
             $locationId = $this->defaultLocationId();
-            $level = $this->lockedLevel($locationId, $variantId, 0);
-
-            $level->on_hand += $quantity;
-            $level->available = $level->on_hand - $level->committed;
-            $level->save();
+            $level = $this->increaseOnHandAtLocation($locationId, $variantId, $quantity);
 
             $this->recordMovement(
                 $level,
@@ -621,6 +597,47 @@ class InventoryService
         }
 
         $this->syncVariantMirror($variantId);
+
+        return $reservations;
+    }
+
+    private function releaseReservation(InventoryReservation $reservation): void
+    {
+        $level = $this->lockedLevel((int) $reservation->location_id, (int) $reservation->variant_id, 0);
+        $released = min((int) $reservation->quantity, $level->committed);
+        $level->committed -= $released;
+        $level->available = $level->on_hand - $level->committed;
+        $level->save();
+
+        $reservation->update(['status' => 'released']);
+    }
+
+    private function commitReservation(InventoryReservation $reservation, int $variantId, int $quantity): InventoryLevel
+    {
+        $level = $this->lockedLevel((int) $reservation->location_id, $variantId, 0);
+
+        $level->committed -= min($quantity, $level->committed);
+        $level->on_hand -= $quantity;
+        $level->available = $level->on_hand - $level->committed;
+        $level->save();
+
+        $reservation->update(['status' => 'committed']);
+
+        return $level;
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Collection<int, InventoryReservation>
+     */
+    private function lockedAfterSaleReservations(string $holdKey): \Illuminate\Database\Eloquent\Collection
+    {
+        /** @var \Illuminate\Database\Eloquent\Collection<int, InventoryReservation> $reservations */
+        $reservations = InventoryReservation::query()
+            ->where('checkout_id', $holdKey)
+            ->where('status', 'reserved')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
 
         return $reservations;
     }

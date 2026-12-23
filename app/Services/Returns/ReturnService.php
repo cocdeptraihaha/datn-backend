@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\OrderReturn;
 use App\Models\ProductVariant;
 use App\Services\Inventory\InventoryService;
+use App\Support\OrderRequestData;
 use Exception;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -255,24 +256,7 @@ class ReturnService
 
     private function returnedQuantities(Order $order, Collection $existingReturns, bool $legacyFull): array
     {
-        $returned = [];
-
-        if ($legacyFull) {
-            foreach ($order->items as $item) {
-                $returned[(int) $item->id] = (int) $item->quantity;
-            }
-
-            return $returned;
-        }
-
-        foreach ($existingReturns as $return) {
-            foreach (($return->items ?? []) as $line) {
-                $id = (int) ($line['order_item_id'] ?? 0);
-                $returned[$id] = ($returned[$id] ?? 0) + (int) ($line['quantity'] ?? 0);
-            }
-        }
-
-        return $returned;
+        return OrderRequestData::returnedQuantities($order->items, $existingReturns, $legacyFull);
     }
 
     private function payloadMatches(
@@ -302,17 +286,6 @@ class ReturnService
             return null;
         }
 
-        $normalized = [];
-
-        foreach ($items as $line) {
-            $normalized[] = [
-                'order_item_id' => (int) ($line['order_item_id'] ?? 0),
-                'quantity' => (int) ($line['quantity'] ?? 0),
-            ];
-        }
-
-        usort($normalized, fn ($a, $b) => $a['order_item_id'] <=> $b['order_item_id']);
-
-        return $normalized;
+        return OrderRequestData::normalizeItems($items);
     }
 }

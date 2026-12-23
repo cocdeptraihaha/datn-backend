@@ -78,7 +78,7 @@ class AfterSaleService
             $request = $existing;
         }
 
-        return $this->presenter->present($this->freshRequest($request->id), $viewer);
+        return $this->presentFresh($request->id, $viewer);
     }
 
     /**
@@ -394,9 +394,30 @@ class AfterSaleService
      * @param  array<string, mixed>  $viewer
      * @return array<string, mixed>
      */
+    private function presentFresh(int $id, array $viewer): array
+    {
+        return $this->presenter->present($this->freshRequest($id), $viewer);
+    }
+
+    /**
+     * @param  array<string, mixed>  $viewer
+     * @param  \Closure(): void  $callback
+     * @return array<string, mixed>
+     */
+    private function transactionPresent(int $id, array $viewer, \Closure $callback): array
+    {
+        DB::transaction($callback, 5);
+
+        return $this->presentFresh($id, $viewer);
+    }
+
+    /**
+     * @param  array<string, mixed>  $viewer
+     * @return array<string, mixed>
+     */
     public function present(AfterSaleRequest $request, array $viewer): array
     {
-        return $this->presenter->present($this->freshRequest($request->id), $viewer);
+        return $this->presentFresh($request->id, $viewer);
     }
 
     /**
@@ -406,7 +427,7 @@ class AfterSaleService
      */
     public function updateBankAccount(int $id, Customer $customer, array $data, array $viewer): array
     {
-        DB::transaction(function () use ($id, $customer, $data): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $customer, $data): void {
             [, $request] = $this->lockOwned($id, $customer);
 
             if (! $request->isRefundType()) {
@@ -434,9 +455,7 @@ class AfterSaleService
 
             $this->notifications->recordEvent($request, 'bank_account_updated', $from, $from, 'customer', (int) $customer->id);
             $this->notifications->notify($request, 'bank_account_updated');
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -445,7 +464,7 @@ class AfterSaleService
      */
     public function cancel(int $id, Customer $customer, array $viewer): array
     {
-        DB::transaction(function () use ($id, $customer): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $customer): void {
             [, $request] = $this->lockOwned($id, $customer);
 
             if (! in_array($request->status, AfterSaleRequest::CUSTOMER_CANCELLABLE_STATUSES, true)) {
@@ -477,9 +496,7 @@ class AfterSaleService
             $this->notifications->recordEvent($request, 'cancelled', $from, AfterSaleRequest::STATUS_CANCELLED, 'customer', (int) $customer->id);
             $this->notifications->notify($request, 'cancelled');
             DashboardCache::forgetAfterCommit();
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -489,7 +506,7 @@ class AfterSaleService
      */
     public function updateReturnShipment(int $id, Customer $customer, array $data, array $viewer): array
     {
-        DB::transaction(function () use ($id, $customer, $data): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $customer, $data): void {
             [, $request] = $this->lockOwned($id, $customer);
 
             if (! in_array($request->type, [AfterSaleRequest::TYPE_EXCHANGE, AfterSaleRequest::TYPE_RETURN_REFUND], true)) {
@@ -524,9 +541,7 @@ class AfterSaleService
                 ['carrier' => $carrier, 'tracking_number' => $tracking],
             );
             $this->notifications->notify($request, 'return_shipment_updated', $carrier.' - '.$tracking);
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -535,7 +550,7 @@ class AfterSaleService
      */
     public function respondConversion(int $id, Customer $customer, bool $accept, array $viewer): array
     {
-        DB::transaction(function () use ($id, $customer, $accept): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $customer, $accept): void {
             [$order, $request] = $this->lockOwned($id, $customer);
 
             if ($request->type !== AfterSaleRequest::TYPE_EXCHANGE
@@ -612,9 +627,7 @@ class AfterSaleService
             $this->notifications->recordEvent($request, 'waiting_refund', AfterSaleRequest::STATUS_WAITING_REPLACEMENT_SHIP, AfterSaleRequest::STATUS_WAITING_REFUND, 'customer', (int) $customer->id);
             $this->notifications->notify($request, 'waiting_refund');
             DashboardCache::forgetAfterCommit();
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -624,7 +637,7 @@ class AfterSaleService
      */
     public function decide(int $id, int $actorId, string $role, array $permissions, string $decision, ?string $note, array $viewer): array
     {
-        DB::transaction(function () use ($id, $actorId, $role, $decision, $note): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $role, $decision, $note): void {
             [$order, $request] = $this->lockContext($id);
 
             if ($request->status !== AfterSaleRequest::STATUS_PENDING) {
@@ -782,9 +795,7 @@ class AfterSaleService
                 $this->notifications->notify($request, 'waiting_refund');
             }
             DashboardCache::forgetAfterCommit();
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -794,7 +805,7 @@ class AfterSaleService
      */
     public function markReceived(int $id, int $actorId, array $permissions, array $viewer): array
     {
-        DB::transaction(function () use ($id, $actorId, $permissions): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $permissions): void {
             $this->assertPermission($permissions, 'returns.process');
             [, $request] = $this->lockContext($id);
 
@@ -809,9 +820,7 @@ class AfterSaleService
             $request->update(['status' => AfterSaleRequest::STATUS_WAITING_INSPECTION]);
             $this->notifications->recordEvent($request, 'goods_received', AfterSaleRequest::STATUS_SHIPPING_BACK, AfterSaleRequest::STATUS_WAITING_INSPECTION, 'user', $actorId);
             $this->notifications->notify($request, 'goods_received');
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -822,7 +831,7 @@ class AfterSaleService
      */
     public function inspect(int $id, int $actorId, array $permissions, array $lines, ?string $note, array $viewer): array
     {
-        DB::transaction(function () use ($id, $actorId, $permissions, $lines, $note): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $permissions, $lines, $note): void {
             $this->assertPermission($permissions, 'returns.process');
             [$order, $request] = $this->lockContext($id);
 
@@ -962,9 +971,7 @@ class AfterSaleService
                 $this->notifications->notify($request, 'waiting_refund');
             }
             DashboardCache::forgetAfterCommit();
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -975,7 +982,7 @@ class AfterSaleService
     {
         $this->assertOwner($role);
 
-        DB::transaction(function () use ($id, $actorId, $amount, $note): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $amount, $note): void {
             [$order, $request] = $this->lockContext($id);
 
             if ($request->type !== AfterSaleRequest::TYPE_EXCHANGE
@@ -1004,9 +1011,7 @@ class AfterSaleService
 
             $this->notifications->recordEvent($request, 'conversion_proposed', $request->status, $request->status, 'user', $actorId, $request->conversion_note);
             $this->notifications->notify($request, 'conversion_proposed', $request->conversion_note);
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -1015,7 +1020,7 @@ class AfterSaleService
      */
     public function shipReplacement(int $id, int $actorId, string $carrier, string $tracking, array $permissions, array $viewer): array
     {
-        DB::transaction(function () use ($id, $actorId, $carrier, $tracking, $permissions): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $carrier, $tracking, $permissions): void {
             $this->assertPermission($permissions, 'returns.process');
             [$order, $request] = $this->lockContext($id);
 
@@ -1103,9 +1108,7 @@ class AfterSaleService
             );
             $this->notifications->notify($request, 'replacement_shipped', $carrier.' - '.$tracking);
             DashboardCache::forgetAfterCommit();
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -1115,7 +1118,7 @@ class AfterSaleService
      */
     public function confirmReplacementDelivered(int $id, int $actorId, array $permissions, array $viewer): array
     {
-        DB::transaction(function () use ($id, $actorId, $permissions): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $permissions): void {
             $this->assertPermission($permissions, 'returns.process');
             [, $request] = $this->lockContext($id);
 
@@ -1135,9 +1138,7 @@ class AfterSaleService
             $this->notifications->recordEvent($request, 'replacement_delivered', AfterSaleRequest::STATUS_REPLACEMENT_SHIPPING, AfterSaleRequest::STATUS_COMPLETED, 'user', $actorId);
             $this->notifications->recordEvent($request, 'completed', AfterSaleRequest::STATUS_REPLACEMENT_SHIPPING, AfterSaleRequest::STATUS_COMPLETED, 'user', $actorId);
             $this->notifications->notify($request, 'completed');
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -1148,7 +1149,7 @@ class AfterSaleService
     {
         $this->assertOwner($role);
 
-        DB::transaction(function () use ($id, $actorId, $amount, $note): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $amount, $note): void {
             [$order, $request] = $this->lockContext($id);
 
             if (! $request->isRefundType()) {
@@ -1185,9 +1186,7 @@ class AfterSaleService
                 $note === null || trim($note) === '' ? null : trim($note),
                 ['approved_amount_dong' => $amount],
             );
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -1198,7 +1197,7 @@ class AfterSaleService
     {
         $this->assertOwner($role);
 
-        DB::transaction(function () use ($id, $actorId): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId): void {
             [$order, $request] = $this->lockContext($id);
 
             if (! $request->isRefundType() || $request->status !== AfterSaleRequest::STATUS_WAITING_REFUND) {
@@ -1230,9 +1229,7 @@ class AfterSaleService
             $request->update(['status' => AfterSaleRequest::STATUS_TRANSFERRING, 'reconciliation_required' => false]);
 
             $this->notifications->recordEvent($request, 'refund_started', AfterSaleRequest::STATUS_WAITING_REFUND, AfterSaleRequest::STATUS_TRANSFERRING, 'user', $actorId);
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -1373,7 +1370,7 @@ class AfterSaleService
             throw new CheckoutException('duplicate_reference', 'Mã giao dịch ngân hàng đã được sử dụng.', [], 409);
         }
 
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        return $this->presentFresh($id, $viewer);
     }
 
     /**
@@ -1394,7 +1391,7 @@ class AfterSaleService
             throw new CheckoutException('failure_reason_required', 'Cần nhập lý do chuyển khoản thất bại hoặc chưa xác định.', [], 422);
         }
 
-        DB::transaction(function () use ($id, $actorId, $outcome, $reason): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $outcome, $reason): void {
             [, $request] = $this->lockContext($id);
 
             if (! $request->isRefundType() || $request->status !== AfterSaleRequest::STATUS_TRANSFERRING) {
@@ -1421,9 +1418,7 @@ class AfterSaleService
                 'reconciliation_note' => $reason,
             ]);
             $this->notifications->recordEvent($request, 'refund_reconciliation_required', AfterSaleRequest::STATUS_TRANSFERRING, AfterSaleRequest::STATUS_TRANSFERRING, 'user', $actorId, $reason);
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**
@@ -1451,7 +1446,7 @@ class AfterSaleService
             throw new CheckoutException('failure_reason_required', 'Cần nhập lý do đối soát.', [], 422);
         }
 
-        DB::transaction(function () use ($id, $actorId, $reason): void {
+        return $this->transactionPresent($id, $viewer, function () use ($id, $actorId, $reason): void {
             [, $request] = $this->lockContext($id);
 
             if (! $request->isRefundType() || $request->status !== AfterSaleRequest::STATUS_TRANSFERRING || ! $request->reconciliation_required) {
@@ -1464,9 +1459,7 @@ class AfterSaleService
                 'reconciliation_note' => null,
             ]);
             $this->notifications->recordEvent($request, 'refund_reconciled_failed', AfterSaleRequest::STATUS_TRANSFERRING, AfterSaleRequest::STATUS_WAITING_REFUND, 'user', $actorId, $reason);
-        }, 5);
-
-        return $this->presenter->present($this->freshRequest($id), $viewer);
+        });
     }
 
     /**

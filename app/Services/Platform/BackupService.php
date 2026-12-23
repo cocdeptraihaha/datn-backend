@@ -100,19 +100,7 @@ class BackupService
      */
     public function restoreDrill(BackupRun $run, User $actor): array
     {
-        if ($run->status !== 'completed' || ! $run->filename) {
-            throw new RuntimeException('Chỉ diễn tập phục hồi với bản backup đã hoàn tất.');
-        }
-
-        $source = $this->directory().DIRECTORY_SEPARATOR.$run->filename;
-
-        if (! is_file($source)) {
-            throw new RuntimeException('Không tìm thấy tệp backup.');
-        }
-
-        if ($run->checksum !== null && ! hash_equals((string) $run->checksum, (string) hash_file('sha256', $source))) {
-            throw new RuntimeException('Checksum backup không khớp.');
-        }
+        $source = $this->restoreSource($run);
 
         $connection = $this->centralConnection();
         $driver = (string) config("database.connections.{$connection}.driver", 'sqlite');
@@ -220,14 +208,7 @@ class BackupService
         }
     }
 
-    /**
-     * Restore a PostgreSQL dump into a NEWLY CREATED isolated database.
-     * The source/production server is never contacted; all pg_restore/psql
-     * commands target the explicit isolated drill server config.
-     *
-     * @return array<string, mixed>
-     */
-    public function restorePostgresDrill(BackupRun $run, User $actor, ?string $source = null): array
+    private function restoreSource(BackupRun $run, ?string $source = null): string
     {
         if ($run->status !== 'completed' || ! $run->filename) {
             throw new RuntimeException('Chỉ diễn tập phục hồi với bản backup đã hoàn tất.');
@@ -242,6 +223,20 @@ class BackupService
         if ($run->checksum !== null && ! hash_equals((string) $run->checksum, (string) hash_file('sha256', $source))) {
             throw new RuntimeException('Checksum backup không khớp.');
         }
+
+        return $source;
+    }
+
+    /**
+     * Restore a PostgreSQL dump into a NEWLY CREATED isolated database.
+     * The source/production server is never contacted; all pg_restore/psql
+     * commands target the explicit isolated drill server config.
+     *
+     * @return array<string, mixed>
+     */
+    public function restorePostgresDrill(BackupRun $run, User $actor, ?string $source = null): array
+    {
+        $source = $this->restoreSource($run, $source);
 
         $cfg = $this->postgresDrillConfig();
         $startedAt = microtime(true);

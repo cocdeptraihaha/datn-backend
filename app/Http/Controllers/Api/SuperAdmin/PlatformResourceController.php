@@ -19,14 +19,7 @@ class PlatformResourceController extends Controller
 
     public function overview(): JsonResponse
     {
-        $tenants = Tenant::assigned()->orderBy('id')->get()->map(fn (Tenant $tenant) => [
-            'tenant' => [
-                'id' => $tenant->id,
-                'name' => $tenant->store_name ?? $tenant->id,
-                'status' => $tenant->status,
-            ],
-            'report' => $this->quotas->report($tenant),
-        ])->all();
+        $tenants = Tenant::assigned()->orderBy('id')->get()->map(fn (Tenant $tenant) => $this->tenantReport($tenant))->all();
 
         return ApiResponse::item([
             'generated_at' => now()->toIso8601String(),
@@ -34,18 +27,23 @@ class PlatformResourceController extends Controller
         ]);
     }
 
-    public function forTenant(string $id): JsonResponse
+    private function tenantReport(Tenant $tenant): array
     {
-        $tenant = Tenant::findOrFail($id);
-
-        return ApiResponse::item([
+        return [
             'tenant' => [
                 'id' => $tenant->id,
                 'name' => $tenant->store_name ?? $tenant->id,
                 'status' => $tenant->status,
             ],
             'report' => $this->quotas->report($tenant),
-        ]);
+        ];
+    }
+
+    public function forTenant(string $id): JsonResponse
+    {
+        $tenant = Tenant::findOrFail($id);
+
+        return ApiResponse::item($this->tenantReport($tenant));
     }
 
     public function updateLimits(Request $request, string $id): JsonResponse

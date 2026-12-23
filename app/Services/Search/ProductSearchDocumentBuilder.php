@@ -47,19 +47,12 @@ class ProductSearchDocumentBuilder
         $seen = [];
 
         $addLine = function (string $label, string $value) use (&$segments, &$seen): void {
-            $normalized = $this->normalizeText($value);
+            $normalized = $this->normalizeUniqueText($value, $seen);
 
-            if ($normalized === '') {
+            if ($normalized === null) {
                 return;
             }
 
-            $key = mb_strtolower($normalized);
-
-            if (isset($seen[$key])) {
-                return;
-            }
-
-            $seen[$key] = true;
             $segments[] = $label.': '.$normalized;
         };
 
@@ -251,20 +244,35 @@ class ProductSearchDocumentBuilder
      */
     private function addAttributeValue(array &$attributes, string $name, string $value, array &$seen): void
     {
+        $normalized = $this->normalizeUniqueText($value, $seen);
+
+        if ($normalized === null) {
+            return;
+        }
+
+        $attributes[$name][] = $normalized;
+    }
+
+    /**
+     * @param  array<string, bool>  $seen
+     */
+    private function normalizeUniqueText(string $value, array &$seen): ?string
+    {
         $normalized = $this->normalizeText($value);
 
         if ($normalized === '') {
-            return;
+            return null;
         }
 
         $key = mb_strtolower($normalized);
 
         if (isset($seen[$key])) {
-            return;
+            return null;
         }
 
         $seen[$key] = true;
-        $attributes[$name][] = $normalized;
+
+        return $normalized;
     }
 
     private function normalizeText(string $text): string

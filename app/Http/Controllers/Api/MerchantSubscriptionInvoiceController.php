@@ -23,6 +23,8 @@ use RuntimeException;
 
 class MerchantSubscriptionInvoiceController extends Controller
 {
+    use InvoiceFormatting;
+
     public function __construct(
         private readonly BillingService $billing,
         private readonly SubscriptionManager $subscriptions,
@@ -153,10 +155,7 @@ class MerchantSubscriptionInvoiceController extends Controller
                 $idempotencyKey,
             );
         } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'billing_unconfigured',
-            ], 503);
+            return $this->unconfiguredResponse($exception, 'billing_unconfigured');
         }
 
         return ApiResponse::entity(
@@ -242,10 +241,7 @@ class MerchantSubscriptionInvoiceController extends Controller
         try {
             $instructions = $this->billing->paymentInstructions($invoice);
         } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'payment_instructions_unconfigured',
-            ], 503);
+            return $this->unconfiguredResponse($exception, 'payment_instructions_unconfigured');
         }
 
         return ApiResponse::item($instructions);
@@ -311,19 +307,9 @@ class MerchantSubscriptionInvoiceController extends Controller
     {
         return [
             ...PlatformInvoiceFields::common($invoice),
-            'paid_at' => $invoice->paid_at?->toIso8601String(),
-            'expires_at' => $invoice->expires_at?->toIso8601String(),
-            'billing_start' => $invoice->billing_start?->format('Y-m-d'),
-            'billing_end' => $invoice->billing_end?->format('Y-m-d'),
-            'environment' => $invoice->environment ?: 'sandbox',
-            'tenant' => $invoice->tenant ? [
-                'id' => $invoice->tenant->id,
-                'name' => $invoice->tenant->store_name ?? $invoice->tenant->id,
-            ] : null,
-            'plan' => $invoice->plan ? [
-                'id' => $invoice->plan->id,
-                'name' => $invoice->plan->name,
-            ] : null,
+            ...$this->invoiceCoreFields($invoice),
+            'tenant' => $this->invoiceTenantSummary($invoice),
+            'plan' => $this->invoicePlanSummary($invoice),
         ];
     }
 }

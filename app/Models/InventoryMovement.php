@@ -4,11 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class InventoryMovement extends Model
 {
     use HasFactory;
+    use HasInventoryRelations;
 
     protected $fillable = [
         'location_id',
@@ -26,14 +26,4 @@ class InventoryMovement extends Model
         'balance_after' => 'integer',
         'created_by' => 'integer',
     ];
-
-    public function location(): BelongsTo
-    {
-        return $this->belongsTo(Location::class);
-    }
-
-    public function variant(): BelongsTo
-    {
-        return $this->belongsTo(ProductVariant::class, 'variant_id');
-    }
 }

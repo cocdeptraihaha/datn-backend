@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\SuperAdmin;
 
+use App\Http\Controllers\Api\InvoiceFormatting;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\PlatformInvoice;
@@ -18,6 +19,8 @@ use RuntimeException;
 
 class SuperAdminPlatformInvoiceController extends Controller
 {
+    use InvoiceFormatting;
+
     public function __construct(private readonly BillingService $billing) {}
 
     public function index(Request $request): JsonResponse
@@ -123,10 +126,7 @@ class SuperAdminPlatformInvoiceController extends Controller
                 $validated['idempotency_key'] ?? null,
             );
         } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'billing_unconfigured',
-            ], 503);
+            return $this->unconfiguredResponse($exception, 'billing_unconfigured');
         }
 
         return ApiResponse::entity($this->invoiceRow($invoice), 'Invoice created in sandbox mode.', [], 201);
@@ -171,10 +171,7 @@ class SuperAdminPlatformInvoiceController extends Controller
                 $payload,
             );
         } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'billing_unconfigured',
-            ], 503);
+            return $this->unconfiguredResponse($exception, 'billing_unconfigured');
         }
 
         return ApiResponse::entity([
@@ -189,10 +186,7 @@ class SuperAdminPlatformInvoiceController extends Controller
         try {
             $instructions = $this->billing->paymentInstructions($invoice);
         } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'payment_instructions_unconfigured',
-            ], 503);
+            return $this->unconfiguredResponse($exception, 'payment_instructions_unconfigured');
         }
 
         return ApiResponse::item($instructions);
@@ -215,10 +209,7 @@ class SuperAdminPlatformInvoiceController extends Controller
                 $validated['idempotency_key'] ?? null,
             );
         } catch (RuntimeException $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-                'code' => 'billing_unconfigured',
-            ], 503);
+            return $this->unconfiguredResponse($exception, 'billing_unconfigured');
         }
 
         return ApiResponse::entity([
@@ -237,21 +228,11 @@ class SuperAdminPlatformInvoiceController extends Controller
         $row = [
             ...PlatformInvoiceFields::common($invoice),
             'transaction_id' => $invoice->transaction_id,
-            'paid_at' => $invoice->paid_at?->toIso8601String(),
-            'expires_at' => $invoice->expires_at?->toIso8601String(),
-            'billing_start' => $invoice->billing_start?->format('Y-m-d'),
-            'billing_end' => $invoice->billing_end?->format('Y-m-d'),
-            'environment' => $invoice->environment ?: 'sandbox',
+            ...$this->invoiceCoreFields($invoice),
             'renewed_at' => $invoice->renewed_at?->toIso8601String(),
             'notes' => $invoice->notes,
-            'tenant' => $invoice->relationLoaded('tenant') && $invoice->tenant ? [
-                'id' => $invoice->tenant->id,
-                'name' => $invoice->tenant->store_name ?? $invoice->tenant->id,
-            ] : null,
-            'plan' => $invoice->relationLoaded('plan') && $invoice->plan ? [
-                'id' => $invoice->plan->id,
-                'name' => $invoice->plan->name,
-            ] : null,
+            'tenant' => $this->invoiceTenantSummary($invoice, true),
+            'plan' => $this->invoicePlanSummary($invoice, true),
         ];
 
         if ($withTransactions) {

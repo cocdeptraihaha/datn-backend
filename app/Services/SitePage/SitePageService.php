@@ -141,14 +141,22 @@ class SitePageService
         );
     }
 
+    private function lockForDraft(SitePage $page, int $expectedVersion): SitePage
+    {
+        /** @var SitePage $locked */
+        $locked = SitePage::query()->whereKey($page->id)->lockForUpdate()->firstOrFail();
+
+        if ($locked->draft_version !== $expectedVersion) {
+            throw new SitePageVersionConflict($locked->draft_version);
+        }
+
+        return $locked;
+    }
+
     public function restoreVersion(SitePage $page, int $version, int $expectedVersion): SitePage
     {
         return DB::transaction(function () use ($page, $version, $expectedVersion) {
-            $locked = SitePage::query()->whereKey($page->id)->lockForUpdate()->firstOrFail();
-
-            if ($locked->draft_version !== $expectedVersion) {
-                throw new SitePageVersionConflict($locked->draft_version);
-            }
+            $locked = $this->lockForDraft($page, $expectedVersion);
 
             $this->ensureCurrentPublishedSnapshot($locked);
 
@@ -178,11 +186,7 @@ class SitePageService
         $this->validatePayload($data, $page->slug);
 
         return DB::transaction(function () use ($page, $data, $expectedVersion, $title) {
-            $locked = SitePage::query()->whereKey($page->id)->lockForUpdate()->firstOrFail();
-
-            if ($locked->draft_version !== $expectedVersion) {
-                throw new SitePageVersionConflict($locked->draft_version);
-            }
+            $locked = $this->lockForDraft($page, $expectedVersion);
 
             $locked->draft_data = $data;
             $locked->draft_version++;

@@ -81,6 +81,11 @@ class ProductController extends Controller implements HasMiddleware
                 ->toArray();
         });
 
+        return $this->paginatedProductsResponse($products);
+    }
+
+    private function paginatedProductsResponse(array $products): JsonResponse
+    {
         foreach ($products['data'] as $index => $product) {
             $products['data'][$index] = $this->cards->withAvailability($product);
         }
@@ -192,14 +197,7 @@ class ProductController extends Controller implements HasMiddleware
             }
         }
 
-        foreach ($products['data'] as $index => $product) {
-            $products['data'][$index] = $this->cards->withAvailability($product);
-        }
-
-        return ApiResponse::paginatedArray($products, [
-            'tenant' => tenant('id'),
-            'tenant_id' => tenant('id'),
-        ]);
+        return $this->paginatedProductsResponse($products);
     }
 
     public function show(string $identifier): JsonResponse

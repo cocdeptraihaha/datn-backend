@@ -70,6 +70,34 @@ class FashionCatalogValidator
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function assertRowArray(mixed $row, string $label): array
+    {
+        if (! is_array($row)) {
+            throw new RuntimeException("{$label} must be an object.");
+        }
+
+        return $row;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @param  array<string, mixed>  $seen
+     */
+    private function validatedRowSlug(array $row, string $label, array $seen, string $kind): string
+    {
+        $slug = $this->nonEmptyString($row['slug'] ?? null, "{$label} [slug]");
+        $this->assertSlug($slug, "{$label} [slug]");
+
+        if (isset($seen[$slug])) {
+            throw new RuntimeException("{$label} reuses {$kind} slug [{$slug}].");
+        }
+
+        return $slug;
+    }
+
+    /**
      * @param  array<string, array<string, mixed>>  $files
      * @return array{roots: array<int, array<string, mixed>>, children: array<int, array<string, mixed>>, by_slug: array<string, array<string, mixed>>}
      */
@@ -84,16 +112,9 @@ class FashionCatalogValidator
         foreach ($input as $index => $row) {
             $label = 'Category '.($index + 1);
 
-            if (! is_array($row)) {
-                throw new RuntimeException("{$label} must be an object.");
-            }
+            $row = $this->assertRowArray($row, $label);
 
-            $slug = $this->nonEmptyString($row['slug'] ?? null, "{$label} [slug]");
-            $this->assertSlug($slug, "{$label} [slug]");
-
-            if (isset($bySlug[$slug])) {
-                throw new RuntimeException("{$label} reuses category slug [{$slug}].");
-            }
+            $slug = $this->validatedRowSlug($row, $label, $bySlug, 'category');
 
             $name = $this->nonEmptyString($row['name'] ?? null, "{$label} [name]");
             $parent = $row['parent'] ?? null;
@@ -191,16 +212,9 @@ class FashionCatalogValidator
         foreach ($input as $index => $row) {
             $label = 'Product '.($index + 1);
 
-            if (! is_array($row)) {
-                throw new RuntimeException("{$label} must be an object.");
-            }
+            $row = $this->assertRowArray($row, $label);
 
-            $slug = $this->nonEmptyString($row['slug'] ?? null, "{$label} [slug]");
-            $this->assertSlug($slug, "{$label} [slug]");
-
-            if (isset($seenProductSlugs[$slug])) {
-                throw new RuntimeException("{$label} reuses product slug [{$slug}].");
-            }
+            $slug = $this->validatedRowSlug($row, $label, $seenProductSlugs, 'product');
 
             $seenProductSlugs[$slug] = true;
             $name = $this->nonEmptyString($row['name'] ?? null, "{$label} [name]");

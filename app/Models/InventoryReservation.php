@@ -4,11 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class InventoryReservation extends Model
 {
     use HasFactory;
+    use HasInventoryRelations;
 
     protected $fillable = [
         'checkout_id',
@@ -23,14 +23,4 @@ class InventoryReservation extends Model
         'quantity' => 'integer',
         'expires_at' => 'datetime',
     ];
-
-    public function location(): BelongsTo
-    {
-        return $this->belongsTo(Location::class);
-    }
-
-    public function variant(): BelongsTo
-    {
-        return $this->belongsTo(ProductVariant::class, 'variant_id');
-    }
 }

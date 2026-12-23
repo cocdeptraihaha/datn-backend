@@ -304,9 +304,7 @@ class SitePageValidator
                 return;
 
             case 'StorySection':
-                $this->assertPropString($props, 'eyebrow', 120, $type);
-                $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropString($props, 'description', 5000, $type);
+                $this->assertSectionHeading($props, $type);
                 $this->assertPropString($props, 'quote', 2000, $type);
                 $this->assertPropString($props, 'signature', 120, $type);
                 $this->assertPropString($props, 'buttonLabel', 80, $type);
@@ -318,9 +316,7 @@ class SitePageValidator
                 return;
 
             case 'TeamSection':
-                $this->assertPropString($props, 'eyebrow', 120, $type);
-                $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropString($props, 'description', 5000, $type);
+                $this->assertSectionHeading($props, $type);
                 $this->assertPropEnum($props, 'columns', ['2', '3', '4'], $type);
                 $this->assertPropEnum($props, 'headingStyle', $headingStyle, $type);
 
@@ -336,9 +332,7 @@ class SitePageValidator
                 return;
 
             case 'ContactSection':
-                $this->assertPropString($props, 'eyebrow', 120, $type);
-                $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropString($props, 'description', 5000, $type);
+                $this->assertSectionHeading($props, $type);
                 $this->assertPropString($props, 'hours', 500, $type);
                 $this->assertPropString($props, 'note', 1000, $type);
                 $this->assertPropString($props, 'buttonLabel', 80, $type);
@@ -376,9 +370,7 @@ class SitePageValidator
                 return;
 
             case 'TimelineSection':
-                $this->assertPropString($props, 'eyebrow', 120, $type);
-                $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropString($props, 'description', 5000, $type);
+                $this->assertSectionHeading($props, $type);
                 $this->assertPropEnum($props, 'layout', ['vertical', 'alternating'], $type);
                 $this->assertPropEnum($props, 'headingStyle', $headingStyle, $type);
 
@@ -393,9 +385,7 @@ class SitePageValidator
                 return;
 
             case 'StatsSection':
-                $this->assertPropString($props, 'eyebrow', 120, $type);
-                $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropString($props, 'description', 5000, $type);
+                $this->assertSectionHeading($props, $type);
                 $this->assertPropEnum($props, 'variant', ['cards', 'inline', 'tinted'], $type);
                 $this->assertPropEnum($props, 'columns', ['2', '3', '4'], $type);
                 $this->assertPropEnum($props, 'headingStyle', $headingStyle, $type);
@@ -411,9 +401,7 @@ class SitePageValidator
                 return;
 
             case 'TestimonialsSection':
-                $this->assertPropString($props, 'eyebrow', 120, $type);
-                $this->assertPropString($props, 'title', 180, $type);
-                $this->assertPropString($props, 'description', 5000, $type);
+                $this->assertSectionHeading($props, $type);
                 $this->assertPropEnum($props, 'layout', ['grid', 'featured'], $type);
                 $this->assertPropEnum($props, 'columns', ['1', '2', '3'], $type);
                 $this->assertPropEnum($props, 'headingStyle', $headingStyle, $type);
@@ -461,55 +449,54 @@ class SitePageValidator
 
     private function assertPropString(array $props, string $key, int $maxLength, string $type, string $prefix = ''): void
     {
-        if (! array_key_exists($key, $props) || $props[$key] === null) {
-            return;
-        }
+        $this->assertPropValue($props, $key, $type, $prefix, static function (mixed $value) use ($maxLength): ?string {
+            if (! is_string($value) || mb_strlen($value) > $maxLength) {
+                return "phải là chuỗi tối đa {$maxLength} ký tự.";
+            }
 
-        $value = $props[$key];
-
-        if (! is_string($value) || mb_strlen($value) > $maxLength) {
-            $this->failProp($type, $this->propPath($prefix, $key), "phải là chuỗi tối đa {$maxLength} ký tự.");
-        }
+            return null;
+        });
     }
 
     private function assertPropBool(array $props, string $key, string $type, string $prefix = ''): void
     {
-        if (! array_key_exists($key, $props) || $props[$key] === null) {
-            return;
-        }
-
-        if (! is_bool($props[$key])) {
-            $this->failProp($type, $this->propPath($prefix, $key), 'phải là boolean.');
-        }
+        $this->assertPropValue($props, $key, $type, $prefix, static function (mixed $value): ?string {
+            return is_bool($value) ? null : 'phải là boolean.';
+        });
     }
 
     private function assertPropInt(array $props, string $key, int $min, int $max, string $type, string $prefix = ''): void
     {
-        if (! array_key_exists($key, $props) || $props[$key] === null) {
-            return;
-        }
+        $this->assertPropValue($props, $key, $type, $prefix, static function (mixed $value) use ($min, $max): ?string {
+            if (! is_int($value) || $value < $min || $value > $max) {
+                return "phải là số nguyên từ {$min} đến {$max}.";
+            }
 
-        $value = $props[$key];
-
-        if (! is_int($value) || $value < $min || $value > $max) {
-            $this->failProp($type, $this->propPath($prefix, $key), "phải là số nguyên từ {$min} đến {$max}.");
-        }
+            return null;
+        });
     }
 
     private function assertPropEnum(array $props, string $key, array $allowed, string $type, string $prefix = ''): void
+    {
+        $this->assertPropValue($props, $key, $type, $prefix, static function (mixed $value) use ($allowed): ?string {
+            if (! is_string($value) || ! in_array($value, $allowed, true)) {
+                return 'phải là một trong: '.implode(', ', $allowed).'.';
+            }
+
+            return null;
+        });
+    }
+
+    private function assertPropValue(array $props, string $key, string $type, string $prefix, callable $validator): void
     {
         if (! array_key_exists($key, $props) || $props[$key] === null) {
             return;
         }
 
-        $value = $props[$key];
+        $message = $validator($props[$key]);
 
-        if (! is_string($value) || ! in_array($value, $allowed, true)) {
-            $this->failProp(
-                $type,
-                $this->propPath($prefix, $key),
-                'phải là một trong: '.implode(', ', $allowed).'.',
-            );
+        if ($message !== null) {
+            $this->failProp($type, $this->propPath($prefix, $key), $message);
         }
     }
 
@@ -761,5 +748,12 @@ class SitePageValidator
         }
 
         return $max + 1;
+    }
+
+    private function assertSectionHeading(array $props, string $type): void
+    {
+        $this->assertPropString($props, 'eyebrow', 120, $type);
+        $this->assertPropString($props, 'title', 180, $type);
+        $this->assertPropString($props, 'description', 5000, $type);
     }
 }

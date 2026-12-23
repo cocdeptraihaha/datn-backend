@@ -254,11 +254,9 @@ class BillingService
         $result = DB::connection($this->centralConnection())->transaction(function () use ($invoice, $actor, $idempotencyKey, $payload) {
             $locked = PlatformInvoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
 
-            if ($idempotencyKey !== null) {
-                $existing = SaasTransaction::query()->where('idempotency_key', $idempotencyKey)->first();
-                if ($existing !== null) {
-                    return ['paid' => ['invoice' => $locked->fresh(), 'transaction' => $existing]];
-                }
+            $existing = $this->idempotentTransaction($idempotencyKey);
+            if ($existing !== null) {
+                return ['paid' => ['invoice' => $locked->fresh(), 'transaction' => $existing]];
             }
 
             if ($locked->status === 'paid') {
@@ -312,11 +310,9 @@ class BillingService
         return DB::connection($this->centralConnection())->transaction(function () use ($invoice, $amount, $actor, $reason, $idempotencyKey) {
             $locked = PlatformInvoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
 
-            if ($idempotencyKey !== null) {
-                $existing = SaasTransaction::query()->where('idempotency_key', $idempotencyKey)->first();
-                if ($existing !== null) {
-                    return ['invoice' => $locked->fresh(), 'transaction' => $existing];
-                }
+            $existing = $this->idempotentTransaction($idempotencyKey);
+            if ($existing !== null) {
+                return ['invoice' => $locked->fresh(), 'transaction' => $existing];
             }
 
             if ($locked->status !== 'paid') {
@@ -583,6 +579,15 @@ class BillingService
         ];
     }
 
+    private function idempotentTransaction(?string $idempotencyKey): ?SaasTransaction
+    {
+        if ($idempotencyKey === null) {
+            return null;
+        }
+
+        return SaasTransaction::query()->where('idempotency_key', $idempotencyKey)->first();
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */
@@ -794,11 +799,9 @@ class BillingService
      */
     private function settleVerifiedPayment(PlatformInvoice $locked, User $actor, ?string $idempotencyKey, array $payload): array
     {
-        if ($idempotencyKey !== null) {
-            $existing = SaasTransaction::query()->where('idempotency_key', $idempotencyKey)->first();
-            if ($existing !== null) {
-                return ['invoice' => $locked->fresh(), 'transaction' => $existing];
-            }
+        $existing = $this->idempotentTransaction($idempotencyKey);
+        if ($existing !== null) {
+            return ['invoice' => $locked->fresh(), 'transaction' => $existing];
         }
 
         $externalId = 'SBX-'.Str::upper(Str::random(12));
