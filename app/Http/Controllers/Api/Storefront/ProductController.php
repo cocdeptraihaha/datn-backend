@@ -53,7 +53,17 @@ class ProductController extends Controller implements HasMiddleware
             if ($request->filled('category_slug')) {
                 $category = Category::where('slug', $request->input('category_slug'))->first();
                 if ($category) {
-                    $query->where('category_id', $category->id);
+                    if ($this->aggregatesFashionDemoChildren()) {
+                        $categoryIds = Category::query()
+                            ->where('parent_id', $category->id)
+                            ->pluck('id')
+                            ->push($category->id)
+                            ->all();
+
+                        $query->whereIn('category_id', $categoryIds);
+                    } else {
+                        $query->where('category_id', $category->id);
+                    }
                 }
             }
 
@@ -79,6 +89,20 @@ class ProductController extends Controller implements HasMiddleware
             'tenant' => tenant('id'),
             'tenant_id' => tenant('id'),
         ]);
+    }
+
+    private function aggregatesFashionDemoChildren(): bool
+    {
+        if (! app()->environment(['local', 'testing'])) {
+            return false;
+        }
+
+        $profile = tenant('fashion_profile');
+        $demo = tenant('demo');
+
+        return in_array($demo, [true, 1, '1'], true)
+            && is_string($profile)
+            && in_array($profile, ['nep-studio', 'nhip-daily'], true);
     }
 
     private function searchIndex(Request $request): JsonResponse
