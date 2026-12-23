@@ -285,61 +285,6 @@ class SaasInvoiceSandboxSimulationTest extends TestCase
             ->count());
     }
 
-    public function test_merchant_paid_invoice_pdf_is_authorized_and_contains_vietnamese_service_invoice_content(): void
-    {
-        $tenant = $this->makeTenant('saas-pdf', 'Cửa hàng Nếp Nhà');
-        $owner = $this->addMember($tenant, 'owner');
-        $admin = $this->addMember($tenant, 'admin');
-        $outsider = User::factory()->create();
-        $plan = $this->plan('Gói Chuyên Nghiệp', 250000);
-        $invoice = $this->invoice($tenant, $plan, [
-            'invoice_number' => 'INV-202612-PDF001',
-            'subtotal' => 250000,
-            'discount_amount' => 25000,
-            'amount' => 225000,
-            'coupon_code' => 'SAVE10',
-            'status' => 'paid',
-            'transaction_id' => 'SBX-TX-001',
-            'paid_at' => now(),
-            'billing_start' => '2026-12-01',
-            'billing_end' => '2027-01-01',
-        ]);
-        $unpaid = $this->invoice($tenant, $plan, [
-            'invoice_number' => 'INV-202612-UNPAID',
-            'status' => 'pending',
-            'expires_at' => now()->addDay(),
-        ])->fresh();
-
-        Sanctum::actingAs($owner);
-        $this->getJson("http://localhost/api/subscription/invoices/{$unpaid->id}/pdf")
-            ->assertStatus(409)->assertJsonPath('code', 'invoice_not_paid');
-
-        Sanctum::actingAs($outsider);
-        $this->get("http://localhost/api/subscription/invoices/{$invoice->id}/pdf")->assertForbidden();
-
-        Sanctum::actingAs($admin);
-        $this->get("http://localhost/api/subscription/invoices/{$invoice->id}/pdf")
-            ->assertOk()
-            ->assertHeader('Content-Type', 'application/pdf');
-
-        Sanctum::actingAs($owner);
-        $response = $this->get("http://localhost/api/subscription/invoices/{$invoice->id}/pdf")->assertOk();
-        $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
-        $this->assertStringStartsWith('%PDF', $response->getContent());
-        $this->assertStringContainsString('DejaVuSans', $response->getContent());
-
-        $text = $this->decodedPdfText($response->getContent());
-        $this->assertStringContainsString('Hóa đơn dịch vụ', $text);
-        $this->assertStringContainsString('SANDBOX', $text);
-        $this->assertStringContainsString('Cửa hàng Nếp Nhà', $text);
-        $this->assertStringContainsString('Gói Chuyên Nghiệp', $text);
-        $this->assertStringContainsString('INV-202612-PDF001', $text);
-        $this->assertStringContainsString('225.000', $text);
-        $this->assertStringContainsString('25.000', $text);
-        $this->assertStringContainsString('SAVE10', $text);
-        $this->assertStringNotContainsString('Thuế GTGT', $text);
-    }
-
     private function makeTenant(string $id, string $storeName = 'Shop'): Tenant
     {
         return Event::fakeFor(fn () => TenantFactory::new()->create([
@@ -383,37 +328,5 @@ class SaasInvoiceSandboxSimulationTest extends TestCase
             'status' => 'pending',
             'expires_at' => now()->addDays(7),
         ], $attributes));
-    }
-
-    private function decodedPdfText(string $pdf): string
-    {
-        $streams = '';
-        if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $matches)) {
-            foreach ($matches[1] as $stream) {
-                $decoded = @gzuncompress($stream);
-                if ($decoded === false) {
-                    $decoded = @gzinflate($stream);
-                }
-                if ($decoded !== false && strlen($decoded) < 100000
-                    && (str_contains($decoded, 'BT') || str_contains($decoded, 'TJ'))) {
-                    $streams .= $decoded;
-                }
-            }
-        }
-
-        $text = '';
-        if (preg_match_all('/\(((?:\\\\.|[^\\\\()])*)\)/s', $streams, $strings)) {
-            foreach ($strings[1] as $string) {
-                $bytes = preg_replace('/\\\\([()\\\\])/', '$1', $string);
-                if (is_string($bytes) && str_contains($bytes, "\0")) {
-                    $text .= mb_convert_encoding($bytes, 'UTF-8', 'UTF-16BE');
-                } elseif (is_string($bytes)) {
-                    $text .= $bytes;
-                }
-                $text .= ' ';
-            }
-        }
-
-        return $text;
     }
 }

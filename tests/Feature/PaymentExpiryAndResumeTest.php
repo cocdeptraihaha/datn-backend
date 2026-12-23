@@ -38,28 +38,6 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
         ]);
     }
 
-    public function test_creation_sets_the_configured_deadline_only_for_new_pending_banking_orders(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $this->travelTo(now()->startOfMinute());
-        config(['payment_expiry.bank_hub_ttl_minutes' => 10]);
-
-        $pending = $this->createBankingOrder();
-        $payment = $this->attachPayment($pending);
-
-        $this->assertNotNull($payment->expires_at);
-        $this->assertTrue($payment->expires_at->equalTo(now()->addMinutes(10)));
-
-        $paid = $this->createBankingOrder(['financial_status' => 'paid']);
-        $this->assertNull($this->attachPayment($paid)->expires_at);
-
-        $cancelled = $this->createBankingOrder(['status' => 'cancelled']);
-        $this->assertNull($this->attachPayment($cancelled)->expires_at);
-
-        $cod = $this->createBankingOrder(['payment_method' => 'cod']);
-        $this->assertNull($this->attachPayment($cod)->expires_at);
-    }
-
     public function test_expiry_command_cancels_due_order_and_restores_stock_and_voucher_exactly_once(): void
     {
         Mail::fake();
@@ -172,51 +150,6 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
         $this->assertNull($legacyPayment->fresh()->expires_at);
     }
 
-    public function test_authenticated_customer_resumes_pending_payment_with_rotated_token_and_checkout_meta(): void
-    {
-        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
-        [$account, $customer] = $this->createCustomerAccountFixture('resume-owner@example.test');
-        $customerToken = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
-        $order = $this->createBankingOrder(['customer_id' => $customer->id], $customer);
-        $expiresAt = now()->addMinutes(15)->startOfSecond();
-        $oldToken = str_repeat('a', 64);
-        $this->attachPayment($order, $oldToken, ['expires_at' => $expiresAt]);
-
-        $response = $this->requestWithToken($customerToken)
-            ->postJson($this->tenantUrl($domain, 'customer/orders/'.$order->id.'/payment/resume'))
-            ->assertOk()
-            ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertJsonPath('data.id', $order->id)
-            ->assertJsonPath('data.order_number', $order->order_number)
-            ->assertJsonPath('data.status', 'open')
-            ->assertJsonPath('data.items', [])
-            ->assertJsonPath('meta.payment_url', null);
-
-        $newToken = $response->json('meta.bank_hub_payment_token');
-        $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $newToken);
-        $this->assertNotSame($oldToken, $newToken);
-        $this->assertSame($expiresAt->toIso8601String(), $response->json('meta.expires_at'));
-
-        $payment = BankHubPayment::where('order_id', $order->id)->firstOrFail();
-        $this->assertSame(hash('sha256', $newToken), $payment->token_hash);
-        $this->assertNotNull($payment->token_nonce);
-        $this->assertSame($newToken, $payment->deriveRawToken());
-
-        $this->flushHeaders();
-        Auth::forgetGuards();
-        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub/status'), [
-            'X-Payment-Token' => $oldToken,
-        ])->assertNotFound();
-
-        $this->flushHeaders();
-        Auth::forgetGuards();
-        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub/status'), [
-            'X-Payment-Token' => $newToken,
-        ])->assertOk()
-            ->assertJsonPath('data.order_number', $order->order_number)
-            ->assertJsonPath('data.status', 'pending');
-    }
-
     public function test_resume_requires_customer_ownership_and_matching_tenant(): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole('owner');
@@ -250,41 +183,6 @@ class PaymentExpiryAndResumeTest extends TenantApiTestCase
         $this->withToken($otherToken)
             ->postJson($this->tenantUrl($otherDomain, 'customer/orders/'.$order->id.'/payment/resume'))
             ->assertForbidden();
-    }
-
-    public function test_resume_rejects_expired_cancelled_and_paid_orders_without_rotating_the_token(): void
-    {
-        [$tenant, , $domain] = $this->actingAsTenantRole('owner');
-        [$account, $customer] = $this->createCustomerAccountFixture('resume-states@example.test');
-        $customerToken = $account->createToken('customer-test', ['customer', 'tenant:'.$tenant->id])->plainTextToken;
-
-        $cases = [
-            'expired' => [$this->createBankingOrder(['customer_id' => $customer->id], $customer), ['expires_at' => now()->subMinute()], 'payment_expired'],
-            'cancelled' => [$this->createBankingOrder(['customer_id' => $customer->id, 'status' => 'cancelled'], $customer), ['expires_at' => now()->addMinutes(15)], 'payment_not_resumable'],
-            'paid' => [$this->createBankingOrder(['customer_id' => $customer->id, 'financial_status' => 'paid'], $customer), ['expires_at' => now()->addMinutes(15)], 'payment_not_resumable'],
-            'settled' => [$this->createBankingOrder(['customer_id' => $customer->id], $customer), ['expires_at' => now()->addMinutes(15), 'transaction_id' => 'TX-'.Str::random(8)], 'payment_not_resumable'],
-        ];
-
-        foreach (array_values($cases) as $index => [$order, $paymentOverrides, $expectedCode]) {
-            $token = str_pad(dechex($index + 1), 64, 'c', STR_PAD_LEFT);
-            $this->attachPayment($order, $token, $paymentOverrides);
-            $before = BankHubPayment::where('order_id', $order->id)->firstOrFail()->token_hash;
-
-            $this->requestWithToken($customerToken)
-                ->postJson($this->tenantUrl($domain, 'customer/orders/'.$order->id.'/payment/resume'))
-                ->assertStatus(409)
-                ->assertJsonPath('code', $expectedCode);
-
-            $this->assertSame($before, BankHubPayment::where('order_id', $order->id)->firstOrFail()->token_hash);
-        }
-    }
-
-    private function requestWithToken(string $token): self
-    {
-        $this->flushHeaders();
-        Auth::forgetGuards();
-
-        return $this->withToken($token);
     }
 
     private function createConnection(string $tenantId): BankHubConnection

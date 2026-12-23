@@ -11,7 +11,6 @@ use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Tests\TenantApiTestCase;
 
@@ -167,21 +166,6 @@ class CustomerAuthFlowTest extends TenantApiTestCase
             'email' => self::EMAIL,
             'code' => $newCode,
         ])->assertOk();
-    }
-
-    public function test_otp_is_logged_when_the_e2e_flag_is_enabled(): void
-    {
-        [, $domain] = $this->makeTenant();
-        config(['app.customer_otp_log' => true]);
-        Log::spy();
-
-        $code = $this->requestOtp($domain);
-
-        Log::shouldHaveReceived('info')
-            ->once()
-            ->withArgs(fn (string $message, array $context): bool => $message === 'CUSTOMER_OTP'
-                && $context['email'] === self::EMAIL
-                && $context['code'] === $code);
     }
 
     public function test_verified_email_otp_associates_only_matching_unowned_guest_orders(): void

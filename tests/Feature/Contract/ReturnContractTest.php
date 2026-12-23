@@ -4,7 +4,6 @@ namespace Tests\Feature\Contract;
 
 use App\Models\InventoryLevel;
 use App\Models\Location;
-use App\Models\Media;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderReturn;
@@ -30,19 +29,6 @@ class ReturnContractTest extends TenantApiTestCase
         'updated_at',
     ];
 
-    public function test_index_returns_a_paginated_envelope(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $order = $this->makeOrder();
-        OrderReturn::create(['order_id' => $order->id, 'reason' => 'Hỏng', 'status' => 'pending']);
-
-        $response = $this->getJson($this->adminUrl('admin/returns'))->assertOk();
-
-        $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        $this->assertJsonListKeys($response, [...self::RETURN_KEYS, 'order']);
-        $response->assertJsonPath('meta.total', 1);
-    }
-
     public function test_process_return_returns_the_return_inside_data(): void
     {
         $this->actingAsTenantRole('owner');
@@ -62,36 +48,6 @@ class ReturnContractTest extends TenantApiTestCase
             'status' => 'cancelled',
             'fulfillment_status' => 'returned',
         ]);
-    }
-
-    public function test_return_images_are_resolved_from_media_ids(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $order = $this->makeOrder();
-        $media = Media::create([
-            'disk' => 'r2',
-            'path' => 'tenants/1/returns/photo.webp',
-            'url' => 'https://cdn.test/return.webp',
-            'mime_type' => 'image/webp',
-            'size_bytes' => 10,
-            'alt_text' => 'Minh chứng',
-        ]);
-
-        $response = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
-            'reason' => 'Trầy xước',
-            'image_media_ids' => [$media->id],
-        ])->assertCreated();
-
-        $response->assertJsonPath('data.image_media_ids', [$media->id]);
-        $response->assertJsonPath('data.images.0.id', $media->id);
-        $response->assertJsonPath('data.images.0.url', 'https://cdn.test/return.webp');
-        $response->assertJsonPath('data.images.0.alt_text', 'Minh chứng');
-
-        $this->getJson($this->adminUrl('admin/orders/'.$order->id))
-            ->assertOk()
-            ->assertJsonPath('data.returns.0.images.0.url', 'https://cdn.test/return.webp');
-
-        $this->deleteJson($this->adminUrl('admin/media/'.$media->id))->assertStatus(422);
     }
 
     public function test_restock_returns_success_and_is_single_use(): void

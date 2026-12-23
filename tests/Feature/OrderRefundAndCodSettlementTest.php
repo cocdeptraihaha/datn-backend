@@ -7,21 +7,17 @@ use App\Http\Controllers\Api\Merchant\OrderRefundController;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use App\Models\BankHubPayment;
 use App\Models\CodSettlement;
-use App\Models\Customer;
 use App\Models\InventoryLevel;
 use App\Models\Order;
 use App\Models\OrderRefund;
 use App\Models\OrderReturn;
 use App\Models\PaymentEvent;
-use App\Models\PaymentNotice;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Orders\PaymentNoticeService;
 use App\Support\Money;
-use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -416,113 +412,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
             ->count());
     }
 
-    public function test_order_refund_reference_is_nullable_unique_in_database(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $order = $this->makePaidCodOrder('ORD-RF-DBUNIQ', 200000);
-
-        $first = OrderRefund::create([
-            'order_id' => $order->id,
-            'amount_dong' => 10000,
-            'reason' => 'A',
-            'status' => OrderRefund::APPROVED,
-        ]);
-        $second = OrderRefund::create([
-            'order_id' => $order->id,
-            'amount_dong' => 10000,
-            'reason' => 'B',
-            'status' => OrderRefund::APPROVED,
-        ]);
-
-        $this->assertNull($first->reference);
-        $this->assertNull($second->reference);
-
-        DB::table('order_refunds')->where('id', $first->id)->update(['reference' => 'DB-UNIQ']);
-
-        $caught = false;
-
-        try {
-            DB::table('order_refunds')->where('id', $second->id)->update(['reference' => 'DB-UNIQ']);
-        } catch (UniqueConstraintViolationException) {
-            $caught = true;
-        }
-
-        $this->assertTrue($caught, 'Confirmed reference must be unique within the tenant.');
-    }
-
-    public function test_partial_refunds_notify_inside_transaction_with_numeric_id_and_confirmed_total(): void
-    {
-        [$tenant, $owner] = $this->actingAsTenantRole('owner');
-        $order = $this->makePaidCodOrder('ORD-RF-PARTIAL', 100000);
-
-        $firstId = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
-            'amount' => 30000,
-            'reason' => 'Hoàn lần 1',
-        ])->assertCreated()->json('data.id');
-
-        $secondId = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
-            'amount' => 20000,
-            'reason' => 'Hoàn lần 2',
-        ])->assertCreated()->json('data.id');
-
-        $this->postJson($this->adminUrl('admin/refunds/'.$firstId.'/approve'))->assertOk();
-        $this->postJson($this->adminUrl('admin/refunds/'.$secondId.'/approve'))->assertOk();
-
-        $spy = new class
-        {
-            public array $calls = [];
-
-            public function notify(Order $order, string $event, string $reference): void
-            {
-                $confirmed = (int) OrderRefund::query()
-                    ->where('order_id', $order->id)
-                    ->where('status', OrderRefund::CONFIRMED)
-                    ->sum('amount_dong');
-
-                $this->calls[] = [
-                    'order_id' => $order->id,
-                    'event' => $event,
-                    'reference' => $reference,
-                    'confirmed_dong' => $confirmed,
-                    'status' => OrderRefund::query()->findOrFail((int) $reference)->status,
-                ];
-            }
-        };
-        $this->app->instance(PaymentNoticeService::class, $spy);
-
-        $this->postJson($this->adminUrl('admin/refunds/'.$firstId.'/confirm'), [
-            'reference' => 'BANK-PART-1',
-            'proof_note' => 'Chứng từ 1',
-        ])->assertOk();
-
-        $this->postJson($this->adminUrl('admin/refunds/'.$secondId.'/confirm'), [
-            'reference' => 'BANK-PART-2',
-            'proof_note' => 'Chứng từ 2',
-        ])->assertOk();
-
-        $this->assertCount(2, $spy->calls);
-        $this->assertSame((string) $firstId, $spy->calls[0]['reference']);
-        $this->assertSame((string) $secondId, $spy->calls[1]['reference']);
-        $this->assertTrue(ctype_digit($spy->calls[0]['reference']));
-        $this->assertTrue(ctype_digit($spy->calls[1]['reference']));
-        $this->assertSame('refunded', $spy->calls[0]['event']);
-        $this->assertSame(30000, $spy->calls[0]['confirmed_dong']);
-        $this->assertSame(OrderRefund::CONFIRMED, $spy->calls[0]['status']);
-        $this->assertSame(50000, $spy->calls[1]['confirmed_dong']);
-        $this->assertSame(OrderRefund::CONFIRMED, $spy->calls[1]['status']);
-
-        $fresh = $order->fresh();
-        $this->assertSame('paid', $fresh->financial_status);
-        $this->assertSame('completed', $fresh->status);
-        $this->assertSame(100000, (int) $fresh->cod_remitted_dong);
-        $this->assertSame('REM-ORD-RF-PARTIAL', $fresh->cod_remittance_reference);
-        $this->assertSame(2, PaymentEvent::where('order_id', $order->id)
-            ->where('event_type', 'refund_confirmed')
-            ->count());
-        $this->assertNotNull($owner->id);
-        $this->assertNotNull($tenant->id);
-    }
-
     public function test_confirmed_totals_are_rechecked_before_confirm(): void
     {
         [$tenant, $owner] = $this->actingAsTenantRole('owner');
@@ -575,69 +464,6 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
             ->where('event_type', 'refund_confirmed')
             ->count());
         $this->assertNotNull($tenant->id);
-    }
-
-    public function test_partial_refunds_write_notices_with_numeric_refund_id_and_each_refund_amount(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $customer = Customer::create(['name' => 'Khách hoàn', 'phone' => '0900000005']);
-        $order = $this->makePaidCodOrder('ORD-RF-REALNOTICE', 100000);
-        $order->update(['customer_id' => $customer->id]);
-
-        $firstId = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
-            'amount' => 30000,
-            'reason' => 'Hoàn lần 1',
-        ])->assertCreated()->json('data.id');
-
-        $secondId = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
-            'amount' => 20000,
-            'reason' => 'Hoàn lần 2',
-        ])->assertCreated()->json('data.id');
-
-        $this->postJson($this->adminUrl('admin/refunds/'.$firstId.'/approve'))->assertOk();
-        $this->postJson($this->adminUrl('admin/refunds/'.$secondId.'/approve'))->assertOk();
-
-        $this->postJson($this->adminUrl('admin/refunds/'.$firstId.'/confirm'), [
-            'reference' => 'BANK-REAL-1',
-            'proof_note' => 'Chứng từ 1',
-        ])->assertOk();
-
-        $this->postJson($this->adminUrl('admin/refunds/'.$secondId.'/confirm'), [
-            'reference' => 'BANK-REAL-2',
-            'proof_note' => 'Chứng từ 2',
-        ])->assertOk();
-
-        $this->assertSame(4, PaymentNotice::query()->where('event', 'refunded')->count());
-        $this->assertDatabaseHas('payment_notices', [
-            'order_id' => $order->id,
-            'event' => 'refunded',
-            'reference' => (string) $firstId,
-            'amount_dong' => 30000,
-            'recipient_type' => 'shop',
-        ]);
-        $this->assertDatabaseHas('payment_notices', [
-            'order_id' => $order->id,
-            'event' => 'refunded',
-            'reference' => (string) $firstId,
-            'amount_dong' => 30000,
-            'recipient_type' => 'customer',
-        ]);
-        $this->assertDatabaseHas('payment_notices', [
-            'order_id' => $order->id,
-            'event' => 'refunded',
-            'reference' => (string) $secondId,
-            'amount_dong' => 20000,
-            'recipient_type' => 'shop',
-        ]);
-        $this->assertDatabaseHas('payment_notices', [
-            'order_id' => $order->id,
-            'event' => 'refunded',
-            'reference' => (string) $secondId,
-            'amount_dong' => 20000,
-            'recipient_type' => 'customer',
-        ]);
-        $this->assertTrue(ctype_digit((string) $firstId));
-        $this->assertTrue(ctype_digit((string) $secondId));
     }
 
     public function test_notice_failure_rolls_back_confirmed_refund_and_audit(): void

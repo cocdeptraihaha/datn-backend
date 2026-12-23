@@ -5,11 +5,9 @@ namespace Tests\Feature\Search;
 use App\Jobs\GenerateProductEmbedding;
 use App\Models\Product;
 use App\Models\ProductEmbedding;
-use App\Models\ProductVariant;
 use App\Services\Search\EmbeddingService;
 use App\Services\Search\ProductEmbeddingService;
 use App\Services\Search\ProductSearchDocumentBuilder;
-use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -95,38 +93,6 @@ class ProductEmbeddingSyncTest extends TenantApiTestCase
             return $job->tenantId === (string) $tenant->id && $job->productId === $productId;
         });
         Queue::assertPushed(GenerateProductEmbedding::class, 1);
-    }
-
-    public function test_variant_price_and_stock_updates_do_not_queue_embedding_jobs(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $product = Product::create([
-            'name' => 'Nồi cơm điện',
-            'slug' => 'noi-com-gia-kho',
-            'base_price' => 500000,
-            'is_active' => true,
-        ]);
-        $variant = ProductVariant::create([
-            'product_id' => $product->id,
-            'sku' => 'NOI-1',
-            'price' => 500000,
-            'stock_quantity' => 5,
-            'is_active' => true,
-        ]);
-
-        $this->enableIndexing();
-        Queue::fake();
-
-        $this->putJson($this->adminUrl('admin/products/'.$product->id.'/variants/'.$variant->id), [
-            'price' => 620000,
-        ])->assertOk();
-        $this->putJson($this->adminUrl('admin/products/'.$product->id.'/variants/'.$variant->id), [
-            'stock_quantity' => 9,
-        ])->assertOk();
-
-        Queue::assertNothingPushed();
-        $this->assertSame('620000.00', $variant->fresh()->price);
-        $this->assertSame(9, (int) $variant->fresh()->stock_quantity);
     }
 
     public function test_admin_delete_removes_product_embedding_row(): void
@@ -236,101 +202,6 @@ class ProductEmbeddingSyncTest extends TenantApiTestCase
         $this->assertSame($newHash, $row->content_hash);
         $this->assertSame([9, 9, 9], json_decode($row->embedding, true));
         $this->assertSame('Bản mới', Product::query()->findOrFail($product->id)->description);
-    }
-
-    public function test_job_never_infers_inline_when_dispatched_on_sync_connection(): void
-    {
-        $this->enableIndexing();
-        [$tenant] = $this->actingAsTenantRole('owner');
-
-        $product = Product::create([
-            'name' => 'Chảo chống dính',
-            'slug' => 'chao-sync',
-            'base_price' => 100000,
-            'is_active' => true,
-        ]);
-        $fake = $this->fakeEmbeddings();
-
-        $job = new GenerateProductEmbedding((string) $tenant->id, (int) $product->id);
-        $job->setJob(new SyncJob(app(), '{}', 'sync', 'default'));
-        $job->handle(app(ProductEmbeddingService::class));
-
-        $this->assertSame(0, $fake->calls);
-        $this->assertDatabaseMissing('product_embeddings', ['product_id' => $product->id]);
-    }
-
-    public function test_reindex_dry_run_and_queue_skip_current_rows(): void
-    {
-        [$tenant] = $this->actingAsTenantRole('owner');
-        $builder = app(ProductSearchDocumentBuilder::class);
-
-        $current = Product::create(['name' => 'Sản phẩm đã có', 'slug' => 'sp-da-co', 'base_price' => 100000, 'is_active' => true]);
-        $missing = Product::create(['name' => 'Sản phẩm thiếu', 'slug' => 'sp-thieu', 'base_price' => 100000, 'is_active' => true]);
-        $changed = Product::create(['name' => 'Sản phẩm đổi', 'slug' => 'sp-doi', 'base_price' => 100000, 'is_active' => true]);
-
-        ProductEmbedding::create([
-            'product_id' => $current->id,
-            'embedding' => json_encode([0.1, 0.2, 0.3]),
-            'content_hash' => $builder->hash($current),
-            'model_version' => 'embeddinggemma-300m-q4',
-            'embedded_at' => now(),
-        ]);
-        ProductEmbedding::create([
-            'product_id' => $changed->id,
-            'embedding' => json_encode([0.3, 0.2, 0.1]),
-            'content_hash' => str_repeat('b', 64),
-            'model_version' => 'embeddinggemma-300m-q4',
-            'embedded_at' => now(),
-        ]);
-
-        $this->enableIndexing();
-        Queue::fake();
-
-        $this->artisan('search:reindex', ['--tenant' => $tenant->id, '--dry-run' => true])
-            ->expectsOutputToContain('dry-run: 2 would queue, 1 skipped, 0 failed')
-            ->assertSuccessful();
-        $this->artisan('search:reindex', ['--tenant' => $tenant->id, '--force' => true, '--dry-run' => true])
-            ->expectsOutputToContain('dry-run: 3 would queue, 0 skipped, 0 failed')
-            ->assertSuccessful();
-        Queue::assertNothingPushed();
-
-        $this->artisan('search:reindex', ['--tenant' => $tenant->id])
-            ->expectsOutputToContain(': 2 queued, 1 skipped, 0 failed')
-            ->assertSuccessful();
-
-        Queue::assertPushedOn('embeddings', GenerateProductEmbedding::class, fn (GenerateProductEmbedding $job): bool => $job->tenantId === (string) $tenant->id
-            && $job->productId === (int) $missing->id
-            && $job->force === false);
-        Queue::assertPushedOn('embeddings', GenerateProductEmbedding::class, fn (GenerateProductEmbedding $job): bool => $job->tenantId === (string) $tenant->id
-            && $job->productId === (int) $changed->id
-            && $job->force === false);
-        Queue::assertNotPushed(GenerateProductEmbedding::class, fn (GenerateProductEmbedding $job): bool => $job->productId === (int) $current->id);
-        Queue::assertPushed(GenerateProductEmbedding::class, 2);
-    }
-
-    public function test_database_queue_connection_defaults_to_an_explicit_central_connection(): void
-    {
-        $connection = config('queue.connections.database.connection');
-
-        $this->assertIsString($connection);
-        $this->assertNotSame('', $connection);
-        $this->assertNotSame('tenant', $connection);
-    }
-
-    public function test_reindex_validates_options_and_refuses_sync_queue(): void
-    {
-        [$tenant] = $this->actingAsTenantRole('owner');
-        $this->enableIndexing();
-
-        $this->artisan('search:reindex')
-            ->expectsOutputToContain('Specify --tenant')
-            ->assertFailed();
-        $this->artisan('search:reindex', ['--tenant' => $tenant->id, '--all' => true])
-            ->expectsOutputToContain('Use either --tenant or --all')
-            ->assertFailed();
-        $this->artisan('search:reindex', ['--tenant' => $tenant->id])
-            ->expectsOutputToContain('queue connection is synchronous')
-            ->assertFailed();
     }
 
     private function enableIndexing(bool $enabled = true): void

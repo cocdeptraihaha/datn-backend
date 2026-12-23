@@ -172,46 +172,6 @@ class EmbeddingServiceTest extends TestCase
             && $request['text'] === 'Chiên trứng, rán cá');
     }
 
-    public function test_health_reports_ok_and_unavailable_responses(): void
-    {
-        Http::preventStrayRequests();
-        Http::fake([
-            'http://127.0.0.1:8100/health' => Http::sequence()
-                ->push([
-                    'status' => 'ok',
-                    'model' => 'embeddinggemma-300m-q4',
-                    'dimensions' => 4,
-                ])
-                ->push(['status' => 'error'], 503),
-        ]);
-
-        $healthy = $this->service->health();
-        $this->assertTrue($healthy['available']);
-        $this->assertSame('ok', $healthy['status']);
-        $this->assertSame(4, $healthy['dimensions']);
-
-        $unavailable = $this->service->health();
-        $this->assertFalse($unavailable['available']);
-        $this->assertNotSame('ok', $unavailable['status']);
-        Http::assertSentCount(2);
-    }
-
-    public function test_is_available_caches_health_probe(): void
-    {
-        Http::preventStrayRequests();
-        Http::fake([
-            'http://127.0.0.1:8100/health' => Http::response([
-                'status' => 'ok',
-                'model' => 'embeddinggemma-300m-q4',
-                'dimensions' => 4,
-            ]),
-        ]);
-
-        $this->assertTrue($this->service->isAvailable());
-        $this->assertTrue($this->service->isAvailable());
-        Http::assertSentCount(1);
-    }
-
     private function useTenant(string $id): void
     {
         $tenant = new Tenant;

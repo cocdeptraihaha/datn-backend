@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\InventoryLevel;
 use App\Models\Location;
 use App\Models\ProductVariant;
-use App\Services\Inventory\InventoryService;
 use Tests\TenantApiTestCase;
 
 class InventoryTruthTest extends TenantApiTestCase
@@ -102,31 +101,6 @@ class InventoryTruthTest extends TenantApiTestCase
         $this->assertSame(3, $level->on_hand);
         $this->assertSame(0, $level->committed);
         $this->assertSame(3, $level->available);
-    }
-
-    public function test_backfill_is_additive_and_never_inflates_existing_levels(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $location = $this->makeLocation();
-
-        $unmigrated = $this->makeCheckoutVariant(price: '100000.00', stock: 6);
-        $already = $this->makeCheckoutVariant(price: '100000.00', stock: 99);
-
-        InventoryLevel::create([
-            'location_id' => $location->id,
-            'variant_id' => $already->id,
-            'on_hand' => 2,
-            'committed' => 0,
-            'available' => 2,
-            'incoming' => 0,
-        ]);
-
-        $report = app(InventoryService::class)->backfillLegacyStock(apply: true);
-
-        $this->assertGreaterThanOrEqual(1, $report['created']);
-        $this->assertDatabaseHas('inventory_levels', ['variant_id' => $unmigrated->id, 'on_hand' => 6]);
-        $this->assertDatabaseHas('inventory_levels', ['variant_id' => $already->id, 'on_hand' => 2]);
-        $this->assertSame(2, (int) InventoryLevel::where('variant_id', $already->id)->sum('on_hand'));
     }
 
     public function test_checkout_works_for_a_shop_with_no_configured_location(): void

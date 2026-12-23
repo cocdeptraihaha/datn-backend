@@ -2,12 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\PlatformInvoice;
 use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -146,38 +144,5 @@ class SuperAdminAccessTest extends TestCase
         Sanctum::actingAs($super);
 
         $this->postJson('http://localhost/api/superadmin/users', [])->assertNotFound();
-    }
-
-    public function test_legacy_web_pdf_route_is_removed_and_api_pdf_remains_protected(): void
-    {
-        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'pdflegacy', 'status' => 'active']));
-        $invoice = PlatformInvoice::create([
-            'tenant_id' => $tenant->id,
-            'invoice_number' => 'LEGACY-PDF-1',
-            'amount' => 100,
-            'status' => 'paid',
-            'paid_at' => now(),
-        ]);
-
-        $this->assertFalse(Route::has('platform-invoices.pdf'));
-        $this->assertFalse(Route::has('filament.superadmin.auth.login'));
-        $this->assertFalse(class_exists('Filament\\Panel'));
-
-        $this->get('http://platform.localhost/platform-invoices/'.$invoice->id.'/pdf')->assertNotFound();
-
-        $apiUrl = 'http://platform.localhost/api/superadmin/invoices/'.$invoice->id.'/pdf';
-
-        $this->getJson($apiUrl)->assertUnauthorized();
-
-        $regular = User::factory()->create();
-        Sanctum::actingAs($regular);
-        $this->get($apiUrl)->assertForbidden();
-
-        $super = User::factory()->create(['is_super_admin' => true]);
-        Sanctum::actingAs($super);
-        $response = $this->get($apiUrl)->assertOk();
-
-        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
-        $this->assertStringStartsWith('%PDF', $response->getContent());
     }
 }

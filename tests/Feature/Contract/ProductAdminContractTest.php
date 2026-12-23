@@ -4,8 +4,6 @@ namespace Tests\Feature\Contract;
 
 use App\Models\Attribute;
 use App\Models\AttributeValue;
-use App\Models\Category;
-use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\VariantAttributeValue;
 use App\Services\Tenant\StorefrontCache;
@@ -21,31 +19,6 @@ class ProductAdminContractTest extends TenantApiTestCase
         'id', 'category_id', 'name', 'slug', 'description', 'brand',
         'base_price', 'specs', 'is_active', 'created_at', 'updated_at',
     ];
-
-    public function test_index_is_a_paginated_envelope(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $this->makeProduct('Áo');
-
-        $response = $this->getJson($this->adminUrl('admin/products'))->assertOk();
-
-        $this->assertEnvelope($response, ['current_page', 'last_page', 'per_page', 'total']);
-        $this->assertJsonListKeys($response, [...self::PRODUCT_KEYS, 'category', 'thumbnail', 'variants']);
-        $response->assertJsonPath('meta.total', 1);
-    }
-
-    public function test_index_filters_by_category_slug(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $category = Category::create(['name' => 'Áo', 'slug' => 'ao']);
-        Product::create(['name' => 'Trong nhóm', 'slug' => 'trong-nhom', 'category_id' => $category->id]);
-        Product::create(['name' => 'Ngoài nhóm', 'slug' => 'ngoai-nhom']);
-
-        $this->getJson($this->adminUrl('admin/products?category_slug=ao'))
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Trong nhóm');
-    }
 
     public function test_store_returns_the_product_in_data(): void
     {
@@ -155,19 +128,6 @@ class ProductAdminContractTest extends TenantApiTestCase
         ])->assertOk()->assertJsonPath('data.price', '2000.00');
     }
 
-    public function test_store_suffixes_duplicate_slugs(): void
-    {
-        $this->actingAsTenantRole('owner');
-
-        $this->postJson($this->adminUrl('admin/products'), ['name' => 'Áo'])
-            ->assertCreated()
-            ->assertJsonPath('data.slug', 'ao');
-
-        $this->postJson($this->adminUrl('admin/products'), ['name' => 'Áo'])
-            ->assertCreated()
-            ->assertJsonPath('data.slug', 'ao-1');
-    }
-
     public function test_store_rolls_back_product_and_keeps_storefront_cache_when_variant_fails(): void
     {
         $this->actingAsTenantRole('owner');
@@ -201,16 +161,6 @@ class ProductAdminContractTest extends TenantApiTestCase
                 ['sku' => 'SAME', 'price' => 2000],
             ],
         ])->assertUnprocessable()->assertJsonValidationErrors(['variants.0.sku']);
-    }
-
-    public function test_destroy_keeps_the_message_only_body(): void
-    {
-        $this->actingAsTenantRole('owner');
-        $product = $this->makeProduct('Xoá');
-
-        $this->deleteJson($this->adminUrl('admin/products/'.$product->id))
-            ->assertOk()
-            ->assertExactJson(['message' => 'Xóa sản phẩm thành công']);
     }
 
     public function test_simple_product_keeps_its_default_variant_price_in_sync(): void

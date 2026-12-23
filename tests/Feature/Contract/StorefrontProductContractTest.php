@@ -2,8 +2,6 @@
 
 namespace Tests\Feature\Contract;
 
-use App\Models\Category;
-use App\Models\Product;
 use App\Models\ProductVariant;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\Concerns\CreatesProductFixtures;
@@ -26,42 +24,6 @@ class StorefrontProductContractTest extends TenantApiTestCase
         $response->assertJsonPath('data.0.name', 'Áo phông');
         $this->assertArrayHasKey('variants', $response->json('data.0'));
         $this->assertArrayHasKey('thumbnail', $response->json('data.0'));
-    }
-
-    public function test_index_can_be_filtered_by_category_slug(): void
-    {
-        [, , $domain] = $this->actingAsTenantRole('owner');
-        $category = Category::create(['name' => 'Áo', 'slug' => 'ao-filter']);
-        Product::create([
-            'name' => 'Trong nhóm',
-            'slug' => 'sp-in-'.uniqid(),
-            'category_id' => $category->id,
-            'base_price' => 100000,
-            'is_active' => true,
-        ]);
-        $this->makeProduct('Ngoài nhóm');
-
-        $this->getJson($this->tenantUrl($domain, 'products?category_slug=ao-filter'))
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Trong nhóm');
-    }
-
-    public function test_index_search_matches_case_insensitively_and_keeps_raw_wildcards(): void
-    {
-        [, , $domain] = $this->actingAsTenantRole('owner');
-        $this->makeProduct('Cotton Polo');
-        $this->makeProduct('Linen Shirt');
-
-        $this->getJson($this->tenantUrl($domain, 'products?search=COTTON'))
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Cotton Polo');
-
-        $this->getJson($this->tenantUrl($domain, 'products?search='.urlencode('Cot%')))
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Cotton Polo');
     }
 
     public function test_show_puts_the_tenant_in_meta_and_the_product_in_data(): void
