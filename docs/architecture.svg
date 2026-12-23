@@ -1,135 +1,355 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="100%" height="100%">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1592" width="960" height="1592" role="img" aria-labelledby="architecture-title architecture-desc" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif">
+  <title id="architecture-title">Kiến trúc hệ thống Tenantify</title>
+  <desc id="architecture-desc">Sơ đồ kiến trúc triển khai Tenantify: Cloudflare DNS phân giải năm tên miền tới ba Cloudflare Tunnel riêng cho frontend, API và IPN sandbox SePay; VPS chạy Nginx, Next.js 16 TypeScript, Laravel 13 PHP-FPM, PostgreSQL với pgvector qua PgBouncer, queue worker và scheduler; Cloudflare R2 lưu ảnh, SePay Bank Hub tạo QR và xác nhận webhook, GitHub Actions triển khai lên VPS.</desc>
+
   <defs>
-    <linearGradient id="grad-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0b0f19"/>
       <stop offset="100%" stop-color="#111827"/>
     </linearGradient>
-    <linearGradient id="grad-view" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#06b6d4"/>
-    </linearGradient>
-    <linearGradient id="grad-ctrl" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#8b5cf6"/>
-      <stop offset="100%" stop-color="#ec4899"/>
-    </linearGradient>
-    <linearGradient id="grad-model" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="100%" stop-color="#14b8a6"/>
-    </linearGradient>
-    <linearGradient id="grad-db" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#ef4444"/>
-    </linearGradient>
-    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%" filterUnits="userSpaceOnUse">
-      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000" flood-opacity="0.4"/>
-    </filter>
+    <marker id="arrow-muted" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrow-amber" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrow-rose" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#f472b6"/>
+    </marker>
+    <marker id="arrow-teal" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#2dd4bf"/>
+    </marker>
+    <marker id="arrow-violet" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#c084fc"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#fb923c"/>
+    </marker>
+    <marker id="arrow-deploy" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <polygon points="0 0, 10 5, 0 10" fill="#cbd5e1"/>
+    </marker>
   </defs>
 
-  <rect width="960" height="620" fill="url(#grad-bg)" rx="16"/>
+  <!-- Background -->
+  <rect width="960" height="1592" fill="url(#bg)"/>
 
-  <!-- Title -->
-  <text x="480" y="42" fill="#f3f4f6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="700" text-anchor="middle" letter-spacing="0.5">
-    KIẾN TRÚC TỔNG THỂ MVC MULTI-TENANT
-  </text>
-  <text x="480" y="65" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" text-anchor="middle">
-    Shopify-like E-Commerce SaaS Platform (Next.js 16 + Laravel 13 + PostgreSQL Schemas)
-  </text>
+  <!-- Header -->
+  <rect x="32" y="18" width="34" height="34" rx="8" fill="#12233f" stroke="#2b4a7a"/>
+  <g transform="translate(40 27)">
+    <rect x="0" y="0" width="7" height="7" rx="2" fill="#60a5fa"/>
+    <rect x="10" y="0" width="7" height="7" rx="2" fill="#93c5fd"/>
+    <rect x="0" y="10" width="7" height="7" rx="2" fill="#93c5fd"/>
+    <rect x="10" y="10" width="7" height="7" rx="2" fill="#60a5fa"/>
+  </g>
+  <text x="78" y="46" fill="#f1f5f9" font-size="28" font-weight="700">Kiến trúc hệ thống Tenantify</text>
+  <text x="78" y="72" fill="#93a4bf" font-size="17">Nền tảng thương mại điện tử đa tenant · Next.js 16 · Laravel 13 · PostgreSQL</text>
 
-  <!-- 1. VIEW LAYER -->
-  <g filter="url(#shadow)">
-    <rect x="40" y="90" width="880" height="110" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
-    <rect x="40" y="90" width="880" height="28" rx="12" fill="url(#grad-view)"/>
-    <!-- fix bottom round corner of header -->
-    <rect x="40" y="106" width="880" height="12" fill="url(#grad-view)"/>
-    <text x="56" y="110" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">1. VIEW LAYER (User Interface)</text>
+  <!-- Zones -->
+  <rect x="24" y="100" width="912" height="292" rx="14" fill="#111a2c" stroke="#22324e" stroke-width="1.2"/>
+  <rect x="24" y="404" width="912" height="184" rx="14" fill="#111a2c" stroke="#22324e" stroke-width="1.2"/>
+  <rect x="24" y="600" width="912" height="624" rx="14" fill="#111a2c" stroke="#22324e" stroke-width="1.2"/>
+  <rect x="24" y="1252" width="912" height="244" rx="14" fill="#111a2c" stroke="#22324e" stroke-width="1.2"/>
 
-    <!-- Card 1: Next.js Frontend -->
-    <rect x="60" y="128" width="410" height="60" rx="8" fill="#111827" stroke="#3b82f6" stroke-width="1"/>
-    <text x="76" y="148" fill="#60a5fa" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="700">Next.js 16 App Router (TypeScript)</text>
-    <text x="76" y="166" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Storefront (shop.vn): Catalog, PDP, Checkout Flow</text>
-    <text x="76" y="180" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Merchant Admin (admin.shop.vn): Quản lý kho, đơn, apps</text>
+  <!-- Zone eyebrows -->
+  <g transform="translate(44 111)" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/>
+    <ellipse cx="12" cy="12" rx="4" ry="9"/>
+    <path d="M3 12h18"/>
+  </g>
+  <text x="72" y="130" fill="#93c5fd" font-size="17" font-weight="700">1 · CLOUDFLARE DNS — PHÂN GIẢI TÊN MIỀN</text>
 
-    <!-- Card 2: Blade Views -->
-    <rect x="490" y="128" width="410" height="60" rx="8" fill="#111827" stroke="#06b6d4" stroke-width="1"/>
-    <text x="506" y="148" fill="#22d3ee" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="700">Laravel Blade Views (Super Admin)</text>
-    <text x="506" y="166" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Super Admin Portal (app.platform.com/admin)</text>
-    <text x="506" y="180" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Quản trị toàn bộ tenant, duyệt App Store, SaaS Plan</text>
+  <g transform="translate(44 415)" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 12h7l5-7h4"/>
+    <path d="M11 12l5 7h4"/>
+  </g>
+  <text x="72" y="434" fill="#93c5fd" font-size="17" font-weight="700">2 · CLOUDFLARE TUNNELS</text>
+
+  <g transform="translate(44 611)" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="5" width="16" height="6" rx="1.5"/>
+    <rect x="4" y="14" width="16" height="6" rx="1.5"/>
+    <path d="M8 8h.01M8 17h.01"/>
+  </g>
+  <text x="72" y="630" fill="#93c5fd" font-size="17" font-weight="700">3 · VPS — RUNTIME</text>
+
+  <g transform="translate(44 1262)" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.5 4.25 4.25 0 0 0 7 18z"/>
+    <path d="M12 12v5m-2.5-2.5L12 17l2.5-2.5"/>
+  </g>
+  <text x="72" y="1280" fill="#93c5fd" font-size="17" font-weight="700">4 · DỊCH VỤ NGOÀI</text>
+
+  <!-- Connectors (drawn before cards) -->
+  <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- DNS records -> tunnels -->
+    <path d="M340 376V452" stroke="#7c8da6" marker-end="url(#arrow-muted)"/>
+    <path d="M488 376V452" stroke="#7c8da6" marker-end="url(#arrow-muted)"/>
+    <path d="M776 376V452" stroke="#7c8da6" marker-end="url(#arrow-muted)"/>
+
+    <!-- Tunnels -> Nginx -->
+    <path d="M340 576V664" stroke="#60a5fa" marker-end="url(#arrow-blue)"/>
+    <path d="M488 576V664" stroke="#fbbf24" marker-end="url(#arrow-amber)"/>
+    <path d="M776 576V664" stroke="#f472b6" marker-end="url(#arrow-rose)"/>
+
+    <!-- Nginx -> Next.js / Laravel -->
+    <path d="M196 736V780" stroke="#60a5fa" marker-end="url(#arrow-blue)"/>
+    <path d="M520 736V780" stroke="#fbbf24" marker-end="url(#arrow-amber)"/>
+    <path d="M776 736V780" stroke="#f472b6" marker-end="url(#arrow-rose)"/>
+
+    <!-- Next.js -> Laravel REST API -->
+    <path d="M352 856H448" stroke="#60a5fa" marker-end="url(#arrow-blue)"/>
+
+    <!-- Laravel -> data, queue, SePay, R2 -->
+    <path d="M540 964V1020" stroke="#2dd4bf" marker-end="url(#arrow-teal)"/>
+    <path d="M464 964V978Q464 986 456 986H148Q140 986 140 994V1020" stroke="#c084fc" marker-end="url(#arrow-violet)"/>
+    <path d="M768 964V1230Q768 1238 760 1238H496Q488 1238 488 1246V1292" stroke="#f472b6" marker-end="url(#arrow-rose)"/>
+    <path d="M896 964V1292" stroke="#fb923c" marker-end="url(#arrow-orange)"/>
+
+    <!-- GitHub Actions deploy -> VPS (CI/CD, not runtime) -->
+    <path d="M288 1292V1224" stroke="#cbd5e1" stroke-dasharray="6,5" marker-end="url(#arrow-deploy)"/>
   </g>
 
-  <!-- Arrow 1 -> 2 -->
-  <path d="M 265 200 L 265 228" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
-  <text x="275" y="218" fill="#60a5fa" font-family="monospace" font-size="10">REST API (Host Header)</text>
+  <!-- Arrow labels (opaque masks on zone fill) -->
+  <g>
+    <rect x="204" y="746" width="50" height="20" rx="4" fill="#111a2c"/>
+    <text x="229" y="761" fill="#93c5fd" font-size="16" text-anchor="middle">HTTP</text>
 
-  <path d="M 695 200 L 695 228" stroke="#06b6d4" stroke-width="2" stroke-dasharray="4 3"/>
-  <text x="705" y="218" fill="#22d3ee" font-family="monospace" font-size="10">Server-Side Render</text>
+    <rect x="528" y="746" width="41" height="20" rx="4" fill="#111a2c"/>
+    <text x="548.5" y="761" fill="#fcd34d" font-size="16" text-anchor="middle">API</text>
 
-  <!-- 2. CONTROLLER LAYER -->
-  <g filter="url(#shadow)">
-    <rect x="40" y="230" width="880" height="120" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
-    <rect x="40" y="230" width="880" height="28" rx="12" fill="url(#grad-ctrl)"/>
-    <rect x="40" y="246" width="880" height="12" fill="url(#grad-ctrl)"/>
-    <text x="56" y="250" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">2. CONTROLLER LAYER (Request Pipeline &amp; Business Logic)</text>
+    <rect x="784" y="746" width="41" height="20" rx="4" fill="#111a2c"/>
+    <text x="804.5" y="761" fill="#f9a8d4" font-size="16" text-anchor="middle">IPN</text>
 
-    <!-- Sub Card: Middleware -->
-    <rect x="60" y="268" width="260" height="70" rx="8" fill="#111827" stroke="#8b5cf6" stroke-width="1"/>
-    <text x="72" y="288" fill="#c084fc" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Tenant Pipeline</text>
-    <text x="72" y="306" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Host -> Tenant Resolution</text>
-    <text x="72" y="322" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Switch Schema &amp; RBAC Guard</text>
+    <rect x="354" y="826" width="92" height="22" rx="4" fill="#111a2c"/>
+    <text x="400" y="842" fill="#dbeafe" font-size="16" font-weight="700" text-anchor="middle">REST API</text>
 
-    <!-- Sub Card: API Controllers -->
-    <rect x="335" y="268" width="280" height="70" rx="8" fill="#111827" stroke="#a855f7" stroke-width="1"/>
-    <text x="347" y="288" fill="#d8b4fe" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Tenant API Controllers</text>
-    <text x="347" y="306" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Catalog, Collections, Metafields</text>
-    <text x="347" y="322" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Checkout, Orders, Multi-Location</text>
+    <rect x="550" y="984" width="42" height="20" rx="4" fill="#111a2c"/>
+    <text x="556" y="999" fill="#99f6e4" font-size="16">SQL</text>
 
-    <!-- Sub Card: Central / Webhooks -->
-    <rect x="630" y="268" width="270" height="70" rx="8" fill="#111827" stroke="#ec4899" stroke-width="1"/>
-    <text x="642" y="288" fill="#f472b6" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Central &amp; Integration</text>
-    <text x="642" y="306" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Auth Sanctum &amp; App OAuth Bus</text>
-    <text x="642" y="322" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">• Webhook IPN (VNPay, GHN, Zalo)</text>
+    <rect x="280" y="994" width="80" height="20" rx="4" fill="#111a2c"/>
+    <text x="320" y="1009" fill="#d8b4fe" font-size="16" text-anchor="middle">job nền</text>
+
+    <rect x="778" y="1030" width="72" height="20" rx="4" fill="#111a2c"/>
+    <text x="784" y="1045" fill="#f9a8d4" font-size="16">tạo QR</text>
+
+    <rect x="778" y="1092" width="108" height="20" rx="4" fill="#111a2c"/>
+    <text x="783" y="1107" fill="#fdba74" font-size="16">upload ảnh</text>
+
+    <rect x="298" y="1258" width="110" height="20" rx="4" fill="#111a2c"/>
+    <text x="304" y="1273" fill="#cbd5e1" font-size="16">deploy VPS</text>
   </g>
 
-  <!-- Arrow 2 -> 3 -->
-  <path d="M 480 350 L 480 378" stroke="#a855f7" stroke-width="2" stroke-dasharray="4 3"/>
-  <text x="490" y="368" fill="#d8b4fe" font-family="monospace" font-size="10">Eloquent Models &amp; Domain Services</text>
+  <!-- DNS card -->
+  <rect x="32" y="144" width="896" height="232" rx="12" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+  <g transform="translate(48 156)" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 18h10a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7 9.5 4.25 4.25 0 0 0 7 18z"/>
+  </g>
+  <text x="82" y="176" fill="#eaf2ff" font-size="19" font-weight="700">Cloudflare DNS</text>
+  <text x="912" y="175" fill="#9fb0c9" font-size="16" text-anchor="end">Bản ghi DNS · 5 tên miền → 3 tunnel</text>
 
-  <!-- 3. MODEL LAYER -->
-  <g filter="url(#shadow)">
-    <rect x="40" y="380" width="880" height="105" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
-    <rect x="40" y="380" width="880" height="28" rx="12" fill="url(#grad-model)"/>
-    <rect x="40" y="396" width="880" height="12" fill="url(#grad-model)"/>
-    <text x="56" y="400" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">3. MODEL LAYER (Database Entities &amp; Relations)</text>
+  <!-- DNS record rows -->
+  <g>
+    <rect x="48" y="188" width="864" height="32" rx="6" fill="#0a1424" stroke="#1d2d4a"/>
+    <circle cx="64" cy="204" r="4.5" fill="#60a5fa"/>
+    <text x="82" y="210" fill="#e6f0ff" font-size="16" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">tenantify.id.vn</text>
+    <text x="372" y="210" fill="#b8c6dc" font-size="16">Marketing · Merchant Admin · Puck editor</text>
+    <rect x="792" y="192" width="108" height="24" rx="6" fill="#10233f" stroke="#2563eb"/>
+    <text x="846" y="209" fill="#93c5fd" font-size="16" text-anchor="middle">Frontend</text>
 
-    <!-- Central Domain -->
-    <rect x="60" y="418" width="410" height="55" rx="8" fill="#111827" stroke="#10b981" stroke-width="1"/>
-    <text x="76" y="438" fill="#34d399" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Central Models (public schema)</text>
-    <text x="76" y="456" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Tenant, Domain, User, Plan, Subscription, App, Webhook</text>
+    <rect x="48" y="224" width="864" height="32" rx="6" fill="#0a1424" stroke="#1d2d4a"/>
+    <circle cx="64" cy="240" r="4.5" fill="#60a5fa"/>
+    <text x="82" y="246" fill="#e6f0ff" font-size="16" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">platform.tenantify.id.vn</text>
+    <text x="372" y="246" fill="#b8c6dc" font-size="16">Super Admin</text>
+    <rect x="792" y="228" width="108" height="24" rx="6" fill="#10233f" stroke="#2563eb"/>
+    <text x="846" y="245" fill="#93c5fd" font-size="16" text-anchor="middle">Frontend</text>
 
-    <!-- Tenant Domain -->
-    <rect x="490" y="418" width="410" height="55" rx="8" fill="#111827" stroke="#14b8a6" stroke-width="1"/>
-    <text x="506" y="438" fill="#2dd4bf" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Tenant Models (tenant_* schemas)</text>
-    <text x="506" y="456" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Product, Collection, Metafield, Order, Location, Inventory, Invoice</text>
+    <rect x="48" y="260" width="864" height="32" rx="6" fill="#0a1424" stroke="#1d2d4a"/>
+    <circle cx="64" cy="276" r="4.5" fill="#60a5fa"/>
+    <text x="82" y="282" fill="#e6f0ff" font-size="16" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">*.tenantify.id.vn</text>
+    <text x="372" y="282" fill="#b8c6dc" font-size="16">Storefront theo từng shop</text>
+    <rect x="792" y="264" width="108" height="24" rx="6" fill="#10233f" stroke="#2563eb"/>
+    <text x="846" y="281" fill="#93c5fd" font-size="16" text-anchor="middle">Frontend</text>
+
+    <rect x="48" y="296" width="864" height="32" rx="6" fill="#0a1424" stroke="#1d2d4a"/>
+    <circle cx="64" cy="312" r="4.5" fill="#fbbf24"/>
+    <text x="82" y="318" fill="#e6f0ff" font-size="16" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">api.tenantify.id.vn</text>
+    <text x="372" y="318" fill="#b8c6dc" font-size="16">REST API cho mọi host</text>
+    <rect x="828" y="300" width="72" height="24" rx="6" fill="#2a2110" stroke="#b45309"/>
+    <text x="864" y="317" fill="#fcd34d" font-size="16" text-anchor="middle">API</text>
+
+    <rect x="48" y="332" width="864" height="32" rx="6" fill="#0a1424" stroke="#1d2d4a"/>
+    <circle cx="64" cy="348" r="4.5" fill="#f472b6"/>
+    <text x="82" y="354" fill="#e6f0ff" font-size="16" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">ipn-sandbox.tenantify.id.vn</text>
+    <text x="372" y="354" fill="#b8c6dc" font-size="16">SePay IPN sandbox (webhook xác nhận)</text>
+    <rect x="836" y="336" width="64" height="24" rx="6" fill="#2a1524" stroke="#be185d"/>
+    <text x="868" y="353" fill="#f9a8d4" font-size="16" text-anchor="middle">IPN</text>
   </g>
 
-  <!-- Arrow 3 -> 4 -->
-  <path d="M 265 485 L 265 512" stroke="#10b981" stroke-width="2" stroke-dasharray="4 3"/>
-  <path d="M 695 485 L 695 512" stroke="#14b8a6" stroke-width="2" stroke-dasharray="4 3"/>
+  <!-- Tunnel cards -->
+  <g>
+    <rect x="32" y="452" width="320" height="124" rx="10" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+    <rect x="40" y="468" width="4" height="92" rx="2" fill="#60a5fa"/>
+    <g transform="translate(52 468)" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 12h9a3 3 0 0 0 .4-5.97A4.5 4.5 0 0 0 6.6 7.2 3 3 0 0 0 6 12z"/>
+      <path d="M12 14v6m-3-3l3 3 3-3"/>
+    </g>
+    <text x="84" y="487" fill="#93c5fd" font-size="17" font-weight="700">Tunnel Frontend</text>
+    <text x="52" y="516" fill="#b8c6dc" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">tenantify.id.vn</text>
+    <text x="52" y="540" fill="#b8c6dc" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">platform.tenantify.id.vn</text>
+    <text x="52" y="564" fill="#b8c6dc" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">*.tenantify.id.vn</text>
 
-  <!-- 4. DATABASE & INFRASTRUCTURE -->
-  <g filter="url(#shadow)">
-    <rect x="40" y="515" width="880" height="85" rx="12" fill="#1f2937" stroke="#374151" stroke-width="1.5"/>
-    <rect x="40" y="515" width="880" height="24" rx="12" fill="url(#grad-db)"/>
-    <rect x="40" y="527" width="880" height="12" fill="url(#grad-db)"/>
-    <text x="56" y="532" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700">4. INFRASTRUCTURE &amp; DATA STORAGE</text>
+    <rect x="368" y="452" width="240" height="124" rx="10" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+    <rect x="376" y="468" width="4" height="92" rx="2" fill="#fbbf24"/>
+    <g transform="translate(388 468)" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 12h9a3 3 0 0 0 .4-5.97A4.5 4.5 0 0 0 6.6 7.2 3 3 0 0 0 6 12z"/>
+      <path d="M12 14v6m-3-3l3 3 3-3"/>
+    </g>
+    <text x="420" y="487" fill="#fcd34d" font-size="17" font-weight="700">Tunnel API</text>
+    <text x="388" y="522" fill="#fcd34d" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">datn-api</text>
+    <text x="388" y="550" fill="#b8c6dc" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">api.tenantify.id.vn</text>
 
-    <!-- PostgreSQL Schemas -->
-    <rect x="60" y="547" width="410" height="42" rx="6" fill="#111827" stroke="#f59e0b" stroke-width="1"/>
-    <text x="76" y="565" fill="#fbbf24" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">PostgreSQL (Aiven Cloud)</text>
-    <text x="76" y="579" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Schema-per-Tenant Isolation (`public`, `tenant_shop1`, `tenant_shop2`)</text>
-
-    <!-- Redis Cache / Queue -->
-    <rect x="490" y="547" width="410" height="42" rx="6" fill="#111827" stroke="#ef4444" stroke-width="1"/>
-    <text x="506" y="565" fill="#f87171" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">Redis / Valkey (Aiven Cloud)</text>
-    <text x="506" y="579" fill="#9ca3af" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11">Queue Jobs (Webhook, Zalo ZNS, Mail), Redis Caching, Session</text>
+    <rect x="624" y="452" width="304" height="124" rx="10" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+    <rect x="632" y="468" width="4" height="92" rx="2" fill="#f472b6"/>
+    <g transform="translate(644 468)" fill="none" stroke="#f472b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 12h9a3 3 0 0 0 .4-5.97A4.5 4.5 0 0 0 6.6 7.2 3 3 0 0 0 6 12z"/>
+      <path d="M12 14v6m-3-3l3 3 3-3"/>
+    </g>
+    <text x="676" y="487" fill="#f9a8d4" font-size="17" font-weight="700">Tunnel IPN sandbox</text>
+    <text x="644" y="522" fill="#f9a8d4" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">datn-ipn-sandbox</text>
+    <text x="644" y="550" fill="#b8c6dc" font-size="16" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">ipn-sandbox.tenantify.id.vn</text>
   </g>
+
+  <!-- Nginx -->
+  <rect x="48" y="664" width="864" height="72" rx="10" fill="#0d1729" stroke="#2a3b5a" stroke-width="1.2"/>
+  <g transform="translate(64 687)" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 12h7l5-7h4"/>
+    <path d="M11 12l5 7h4"/>
+  </g>
+  <text x="100" y="692" fill="#eaf2ff" font-size="19" font-weight="700">Nginx — điều phối HTTP theo Host</text>
+  <text x="896" y="692" fill="#9fb0c9" font-size="16" text-anchor="end">HTTPS tại Cloudflare · HTTP nội bộ</text>
+  <text x="100" y="718" fill="#b8c6dc" font-size="16">Frontend → Next.js · API &amp; IPN → Laravel</text>
+
+  <!-- Next.js -->
+  <rect x="48" y="780" width="304" height="184" rx="10" fill="#0d1729" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="56" y="796" width="4" height="152" rx="2" fill="#60a5fa"/>
+  <g transform="translate(72 796)" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="5" width="18" height="14" rx="2"/>
+    <path d="M3 10h18"/>
+    <path d="M6.5 7.5h.01M9.5 7.5h.01"/>
+  </g>
+  <text x="104" y="816" fill="#eaf2ff" font-size="17" font-weight="700">Next.js 16 · TypeScript</text>
+  <line x1="72" y1="830" x2="328" y2="830" stroke="#22324e"/>
+  <text x="72" y="856" fill="#b8c6dc" font-size="16">Marketing · Merchant Admin</text>
+  <text x="72" y="882" fill="#b8c6dc" font-size="16">Puck editor · Super Admin</text>
+  <text x="72" y="908" fill="#b8c6dc" font-size="16">Storefront theo host shop</text>
+  <text x="72" y="934" fill="#b8c6dc" font-size="16"><tspan fill="#93c5fd" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">X-Tenant-Host</tspan> · storefront</text>
+
+  <!-- Laravel API -->
+  <rect x="448" y="780" width="464" height="184" rx="10" fill="#0d1729" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="456" y="796" width="4" height="152" rx="2" fill="#fbbf24"/>
+  <g transform="translate(472 796)" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="4" width="16" height="6" rx="1.5"/>
+    <rect x="4" y="14" width="16" height="6" rx="1.5"/>
+    <path d="M8 7h.01M8 17h.01"/>
+  </g>
+  <text x="504" y="816" fill="#eaf2ff" font-size="17" font-weight="700">Laravel 13 · REST API · PHP-FPM</text>
+  <line x1="472" y1="830" x2="888" y2="830" stroke="#22324e"/>
+  <text x="472" y="856" fill="#b8c6dc" font-size="16">REST API · Sanctum · RBAC tenant/platform</text>
+  <text x="472" y="882" fill="#b8c6dc" font-size="16">X-Tenant-Host (storefront) → tenant</text>
+  <text x="472" y="908" fill="#b8c6dc" font-size="16">Xác thực IPN SePay trước khi xác nhận</text>
+  <text x="472" y="934" fill="#b8c6dc" font-size="16">Queue worker · scheduler · gửi mail</text>
+
+  <!-- Queue worker / Scheduler -->
+  <rect x="48" y="1020" width="184" height="188" rx="10" fill="#0d1729" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="56" y="1036" width="4" height="156" rx="2" fill="#c084fc"/>
+  <g transform="translate(68 1035)" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="8"/>
+    <path d="M12 7v5l3 2"/>
+  </g>
+  <text x="100" y="1053" fill="#eaf2ff" font-size="17" font-weight="700">Queue worker</text>
+  <text x="100" y="1077" fill="#d8b4fe" font-size="16" font-weight="600">Scheduler</text>
+  <line x1="68" y1="1096" x2="216" y2="1096" stroke="#22324e"/>
+  <text x="68" y="1122" fill="#b8c6dc" font-size="16">Chạy job nền</text>
+  <text x="68" y="1148" fill="#b8c6dc" font-size="16">và cron định kỳ</text>
+  <text x="68" y="1174" fill="#b8c6dc" font-size="16">webhook, mail</text>
+
+  <!-- Database: PgBouncer -> PostgreSQL -->
+  <rect x="448" y="1020" width="296" height="188" rx="10" fill="#0d1729" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="456" y="1036" width="4" height="156" rx="2" fill="#2dd4bf"/>
+  <g transform="translate(466 1035)" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="12" cy="6" rx="7" ry="3"/>
+    <path d="M5 6v12c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/>
+    <path d="M5 12c0 1.66 3.13 3 7 3s7-1.34 7-3"/>
+  </g>
+  <text x="498" y="1053" fill="#eaf2ff" font-size="17" font-weight="700">PgBouncer → PostgreSQL</text>
+  <line x1="464" y1="1066" x2="728" y2="1066" stroke="#22324e"/>
+  <rect x="464" y="1078" width="264" height="52" rx="6" fill="#0c1d33" stroke="#2563eb"/>
+  <text x="476" y="1100" fill="#cbd5e1" font-size="16"><tspan fill="#93c5fd" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">public</tspan> — central</text>
+  <text x="476" y="1122" fill="#9fb0c9" font-size="16">tenant · domain · user</text>
+  <rect x="636" y="1084" width="84" height="22" rx="4" fill="#0b2a38" stroke="#0e7490"/>
+  <text x="678" y="1100" fill="#67e8f9" font-size="16" text-anchor="middle">pgvector</text>
+  <rect x="464" y="1140" width="264" height="52" rx="6" fill="#0b201b" stroke="#059669"/>
+  <text x="476" y="1162" fill="#cbd5e1" font-size="16"><tspan fill="#6ee7b7" font-weight="600" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace">tenant&lt;id&gt;</tspan> — mỗi shop</text>
+  <text x="476" y="1184" fill="#9fb0c9" font-size="16">catalog, đơn, kho, Puck</text>
+
+  <!-- GitHub Actions -->
+  <rect x="32" y="1292" width="288" height="188" rx="10" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="40" y="1308" width="4" height="156" rx="2" fill="#4ade80"/>
+  <g transform="translate(52 1307)" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="5" cy="12" r="2.5"/>
+    <circle cx="19" cy="6.5" r="2.5"/>
+    <circle cx="19" cy="17.5" r="2.5"/>
+    <path d="M7.5 12l9-4M7.5 12l9 4"/>
+  </g>
+  <text x="84" y="1326" fill="#eaf2ff" font-size="17" font-weight="700">GitHub Actions</text>
+  <line x1="52" y1="1340" x2="300" y2="1340" stroke="#22324e"/>
+  <text x="52" y="1366" fill="#b8c6dc" font-size="16">CI: lint · test · build</text>
+  <text x="52" y="1392" fill="#b8c6dc" font-size="16">Deploy FE + API lên VPS</text>
+  <text x="52" y="1418" fill="#b8c6dc" font-size="16">qua SSH / PM2</text>
+  <text x="52" y="1444" fill="#9fb0c9" font-size="16">Tách khỏi runtime</text>
+
+  <!-- SePay Bank Hub -->
+  <rect x="336" y="1292" width="304" height="188" rx="10" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="344" y="1308" width="4" height="156" rx="2" fill="#f472b6"/>
+  <g transform="translate(356 1307)" fill="none" stroke="#f472b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="4" width="6" height="6" rx="1"/>
+    <rect x="14" y="4" width="6" height="6" rx="1"/>
+    <rect x="4" y="14" width="6" height="6" rx="1"/>
+    <rect x="14" y="14" width="2.5" height="2.5"/>
+    <rect x="17.5" y="17.5" width="2.5" height="2.5"/>
+    <path d="M14 18.5h2M19 14v2"/>
+  </g>
+  <text x="388" y="1326" fill="#eaf2ff" font-size="17" font-weight="700">SePay Bank Hub</text>
+  <rect x="544" y="1311" width="80" height="24" rx="6" fill="#2a1524" stroke="#be185d"/>
+  <text x="584" y="1328" fill="#f9a8d4" font-size="16" text-anchor="middle">sandbox</text>
+  <line x1="356" y1="1340" x2="620" y2="1340" stroke="#22324e"/>
+  <text x="356" y="1366" fill="#b8c6dc" font-size="16">QR thanh toán theo shop</text>
+  <text x="356" y="1392" fill="#b8c6dc" font-size="16">Tạo QR từ Laravel (sandbox)</text>
+  <text x="356" y="1418" fill="#b8c6dc" font-size="16">Webhook/IPN xác nhận</text>
+  <text x="356" y="1444" fill="#b8c6dc" font-size="16">qua Tunnel IPN → Nginx</text>
+
+  <!-- Cloudflare R2 -->
+  <rect x="656" y="1292" width="272" height="188" rx="10" fill="#0c1627" stroke="#2a3b5a" stroke-width="1.2"/>
+  <rect x="664" y="1308" width="4" height="156" rx="2" fill="#fb923c"/>
+  <g transform="translate(676 1307)" fill="none" stroke="#fb923c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="5" width="18" height="14" rx="2"/>
+    <circle cx="8.5" cy="10" r="1.5"/>
+    <path d="M21 15l-4.5-4.5L9 18"/>
+  </g>
+  <text x="708" y="1326" fill="#eaf2ff" font-size="17" font-weight="700">Cloudflare R2</text>
+  <line x1="676" y1="1340" x2="904" y2="1340" stroke="#22324e"/>
+  <text x="676" y="1366" fill="#b8c6dc" font-size="16">Upload ảnh từ Laravel</text>
+  <text x="676" y="1392" fill="#b8c6dc" font-size="16">Lưu object theo tenant</text>
+  <text x="676" y="1418" fill="#b8c6dc" font-size="16">Public URL trả ảnh</text>
+  <text x="676" y="1444" fill="#b8c6dc" font-size="16">cho storefront</text>
+
+  <!-- Footer / legend -->
+  <line x1="32" y1="1514" x2="928" y2="1514" stroke="#22324e"/>
+  <line x1="36" y1="1538" x2="72" y2="1538" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-muted)"/>
+  <text x="88" y="1544" fill="#cbd5e1" font-size="16">Luồng runtime</text>
+  <line x1="216" y1="1538" x2="264" y2="1538" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="6,5" marker-end="url(#arrow-deploy)"/>
+  <text x="280" y="1544" fill="#cbd5e1" font-size="16">Deploy CI/CD</text>
+  <text x="32" y="1574" fill="#94a3b8" font-size="16">DNS chỉ phân giải tên miền · Tunnel là ingress HTTPS · R2 lưu ảnh, không thuộc DNS.</text>
 </svg>
