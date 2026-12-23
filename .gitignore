@@ -5,10 +5,13 @@
 .env.production
 .phpactor.json
 .phpunit.result.cache
-/.codex
+/.agents/skills/
+/.claude/
+/.codex/
 /.cursor/
 /.idea
 /.nova
+/.opencode/
 /.phpunit.cache
 /.vscode
 /.zed
@@ -27,3 +30,11 @@ Homestead.yaml
 Thumbs.db
 /database/tenant*
 /storage/tenant*
+/AGENTS.md
+/CLAUDE.md
+/docs/BACKEND_REFACTOR_BASELINE.md
+/docs/BACKEND_REFACTOR_MAP.md
+/docs/BACKEND_REFACTOR_PLAN.md
+/docs/BACKEND_REFACTOR_RESULTS.md
+/docs/R5_ROUTES.md
+/docs/REFACTOR_TODO.md
