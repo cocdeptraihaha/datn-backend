@@ -136,16 +136,6 @@ class CodCollectionService
         });
     }
 
-    public function pendingRemittanceTotal(): int
-    {
-        return (int) Order::query()
-            ->where('payment_method', 'cod')
-            ->whereNotNull('cod_collected_at')
-            ->whereNull('cod_remitted_at')
-            ->get(['cod_collected_dong'])
-            ->sum(fn (Order $order): int => (int) $order->cod_collected_dong);
-    }
-
     public function expectedAmount(Order $order): int
     {
         return Money::centsToDong(Money::toCents((string) $order->grand_total));

@@ -556,23 +556,7 @@ class AfterSaleService
             }
 
             $amount = (int) $request->conversion_proposed_amount_dong;
-            $items = $request->items()->get();
-            $receivedMap = [];
-
-            foreach ($items as $item) {
-                $receivedMap[(int) $item->order_item_id] = (int) ($item->received_quantity ?? 0);
-            }
-
-            $maxReceived = $this->accounting->maxRefundForItemQuantities($order, $receivedMap);
-            $available = $this->accounting->availableRefundDong($order, $request->id);
-
-            if ($amount > $maxReceived) {
-                throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị hàng thực nhận.', ['max_selected_dong' => $maxReceived], 422);
-            }
-
-            if ($amount > $available) {
-                throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
-            }
+            $this->assertReceivedRefundLimit($order, $request, $amount);
 
             if ($request->hold_key !== null) {
                 $this->inventory->releaseAfterSale((string) $request->hold_key);
@@ -1007,21 +991,7 @@ class AfterSaleService
                 throw new CheckoutException('invalid_refund_amount', 'Số tiền hoàn phải lớn hơn 0.', [], 422);
             }
 
-            $receivedMap = [];
-            foreach ($request->items()->get() as $item) {
-                $receivedMap[(int) $item->order_item_id] = (int) ($item->received_quantity ?? 0);
-            }
-
-            $maxReceived = $this->accounting->maxRefundForItemQuantities($order, $receivedMap);
-            $available = $this->accounting->availableRefundDong($order, $request->id);
-
-            if ($amount > $maxReceived) {
-                throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị hàng thực nhận.', ['max_selected_dong' => $maxReceived], 422);
-            }
-
-            if ($amount > $available) {
-                throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
-            }
+            $this->assertReceivedRefundLimit($order, $request, $amount);
 
             $request->update([
                 'conversion_status' => 'pending',
@@ -1193,17 +1163,7 @@ class AfterSaleService
                 throw new CheckoutException('invalid_refund_amount', 'Số tiền hoàn phải lớn hơn 0.', [], 422);
             }
 
-            $quantities = $this->refundQuantityMap($request);
-            $maxSelected = $this->accounting->maxRefundForItemQuantities($order, $quantities);
-            $available = $this->accounting->availableRefundDong($order, $request->id);
-
-            if ($amount > $maxSelected) {
-                throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị sản phẩm đã chọn.', ['max_selected_dong' => $maxSelected], 422);
-            }
-
-            if ($amount > $available) {
-                throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
-            }
+            $this->assertSelectedRefundLimit($order, $request, $amount);
 
             $request->update(['approved_amount_dong' => $amount]);
 
@@ -1249,13 +1209,7 @@ class AfterSaleService
                 throw new CheckoutException('bank_account_missing', 'Yêu cầu chưa có đầy đủ thông tin tài khoản nhận tiền.', [], 422);
             }
 
-            $voucher = $request->refund_id === null
-                ? null
-                : OrderRefund::query()->lockForUpdate()->find($request->refund_id);
-
-            if ($voucher === null) {
-                throw new CheckoutException('refund_voucher_missing', 'Không tìm thấy phiếu hoàn tiền liên kết.', [], 422);
-            }
+            $voucher = $this->lockedRefundVoucher($request);
 
             if ($voucher->status !== OrderRefund::APPROVED) {
                 throw new CheckoutException('invalid_refund_state', 'Phiếu hoàn tiền không ở trạng thái chờ chuyển khoản.', [], 422);
@@ -1267,16 +1221,7 @@ class AfterSaleService
                 throw new CheckoutException('no_refundable_amount', 'Số tiền hoàn phải lớn hơn 0.', [], 422);
             }
 
-            $maxSelected = $this->accounting->maxRefundForItemQuantities($order, $this->refundQuantityMap($request));
-            $available = $this->accounting->availableRefundDong($order, $request->id);
-
-            if ($amount > $maxSelected) {
-                throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị sản phẩm đã chọn.', ['max_selected_dong' => $maxSelected], 422);
-            }
-
-            if ($amount > $available) {
-                throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
-            }
+            $this->assertSelectedRefundLimit($order, $request, $amount);
 
             if ((int) $voucher->amount_dong !== $amount) {
                 $voucher->update(['amount_dong' => $amount]);
@@ -1332,13 +1277,7 @@ class AfterSaleService
                     throw new CheckoutException('reconciliation_required', 'Cần đối soát kết quả chuyển khoản trước khi xác nhận.', [], 422);
                 }
 
-                $voucher = $request->refund_id === null
-                    ? null
-                    : OrderRefund::query()->lockForUpdate()->find($request->refund_id);
-
-                if ($voucher === null) {
-                    throw new CheckoutException('refund_voucher_missing', 'Không tìm thấy phiếu hoàn tiền liên kết.', [], 422);
-                }
+                $voucher = $this->lockedRefundVoucher($request);
 
                 if ($voucher->status !== OrderRefund::APPROVED) {
                     throw new CheckoutException('invalid_refund_state', 'Phiếu hoàn tiền không ở trạng thái có thể xác nhận.', [], 422);
@@ -1350,16 +1289,7 @@ class AfterSaleService
                     throw new CheckoutException('no_refundable_amount', 'Số tiền hoàn phải lớn hơn 0.', [], 422);
                 }
 
-                $maxSelected = $this->accounting->maxRefundForItemQuantities($order, $this->refundQuantityMap($request));
-                $available = $this->accounting->availableRefundDong($order, $request->id);
-
-                if ($amount > $maxSelected) {
-                    throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị sản phẩm đã chọn.', ['max_selected_dong' => $maxSelected], 422);
-                }
-
-                if ($amount > $available) {
-                    throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
-                }
+                $this->assertSelectedRefundLimit($order, $request, $amount);
 
                 $duplicate = OrderRefund::query()
                     ->where('reference', $code)
@@ -1835,5 +1765,52 @@ class AfterSaleService
         ];
 
         return hash_hmac('sha256', (string) json_encode($normalized), (string) config('app.key'));
+    }
+
+    private function assertReceivedRefundLimit(Order $order, AfterSaleRequest $request, int $amount): void
+    {
+        $receivedMap = [];
+        foreach ($request->items()->get() as $item) {
+            $receivedMap[(int) $item->order_item_id] = (int) ($item->received_quantity ?? 0);
+        }
+
+        $maxReceived = $this->accounting->maxRefundForItemQuantities($order, $receivedMap);
+        $available = $this->accounting->availableRefundDong($order, $request->id);
+
+        if ($amount > $maxReceived) {
+            throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị hàng thực nhận.', ['max_selected_dong' => $maxReceived], 422);
+        }
+
+        if ($amount > $available) {
+            throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
+        }
+    }
+
+    private function assertSelectedRefundLimit(Order $order, AfterSaleRequest $request, int $amount): void
+    {
+        $maxSelected = $this->accounting->maxRefundForItemQuantities($order, $this->refundQuantityMap($request));
+        $available = $this->accounting->availableRefundDong($order, $request->id);
+
+        if ($amount > $maxSelected) {
+            throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị sản phẩm đã chọn.', ['max_selected_dong' => $maxSelected], 422);
+        }
+
+        if ($amount > $available) {
+            throw new CheckoutException('refund_exceeds_paid', 'Số tiền hoàn vượt quá số tiền đã thu còn có thể hoàn.', ['available_dong' => $available], 422);
+        }
+    }
+
+    private function lockedRefundVoucher(AfterSaleRequest $request): OrderRefund
+    {
+        /** @var OrderRefund|null $voucher */
+        $voucher = $request->refund_id === null
+            ? null
+            : OrderRefund::query()->lockForUpdate()->find($request->refund_id);
+
+        if ($voucher === null) {
+            throw new CheckoutException('refund_voucher_missing', 'Không tìm thấy phiếu hoàn tiền liên kết.', [], 422);
+        }
+
+        return $voucher;
     }
 }

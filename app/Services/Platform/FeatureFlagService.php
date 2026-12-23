@@ -4,7 +4,6 @@ namespace App\Services\Platform;
 
 use App\Models\FeatureFlag;
 use App\Models\Plan;
-use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\TenantFeatureFlagOverride;
 use App\Models\User;
@@ -47,7 +46,7 @@ class FeatureFlagService
                 }
             }
 
-            $plan = $this->planForTenant($tenant);
+            $plan = TenantPlanResolver::current($tenant);
 
             if ($plan !== null && $this->planGrantsFeature($plan, $key)) {
                 return true;
@@ -88,7 +87,7 @@ class FeatureFlagService
         }
 
         if ($tenant !== null) {
-            $plan = $this->planForTenant($tenant);
+            $plan = TenantPlanResolver::current($tenant);
 
             if ($plan !== null && is_array($plan->features)) {
                 foreach ($plan->features as $featureKey => $featureValue) {
@@ -159,18 +158,6 @@ class FeatureFlagService
         });
 
         return $this->tenantOverrides($tenant);
-    }
-
-    private function planForTenant(Tenant $tenant): ?Plan
-    {
-        $subscription = Subscription::query()
-            ->with('plan')
-            ->where('tenant_id', $tenant->id)
-            ->whereIn('status', ['active', 'trialing'])
-            ->orderByDesc('id')
-            ->first();
-
-        return $subscription?->plan;
     }
 
     private function centralConnection(): string

@@ -80,11 +80,6 @@ class AuditLogger
         return $clean;
     }
 
-    public function mask(string $value): string
-    {
-        return self::REDACTED;
-    }
-
     public function redacted(): string
     {
         return self::REDACTED;

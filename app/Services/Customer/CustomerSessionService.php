@@ -58,9 +58,4 @@ class CustomerSessionService
             })
             ->update(['customer_id' => $customer->id]);
     }
-
-    public function issueToken(CustomerAccount $account): string
-    {
-        return $this->issueSession($account)['token'];
-    }
 }

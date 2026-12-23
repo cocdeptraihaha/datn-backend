@@ -8,12 +8,12 @@ use App\Models\PlatformInvoice;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Services\Platform\BillingService;
+use App\Support\PlatformInvoiceFields;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class SuperAdminPlatformInvoiceController extends Controller
@@ -235,21 +235,7 @@ class SuperAdminPlatformInvoiceController extends Controller
     private function invoiceRow(PlatformInvoice $invoice, bool $withTransactions = false): array
     {
         $row = [
-            'id' => $invoice->id,
-            'invoice_number' => $invoice->invoice_number,
-            'tenant_id' => $invoice->tenant_id,
-            'plan_id' => $invoice->plan_id,
-            'subscription_id' => $invoice->subscription_id,
-            'source_subscription_id' => $invoice->source_subscription_id,
-            'kind' => $invoice->kind ?? 'manual',
-            'subtotal' => $invoice->subtotal === null ? null : (string) $invoice->subtotal,
-            'discount_amount' => (string) $invoice->discount_amount,
-            'amount' => (string) $invoice->amount,
-            'refunded_amount' => (string) $invoice->refunded_amount,
-            'currency' => $invoice->currency ?: 'VND',
-            'coupon_code' => $invoice->coupon_code,
-            'status' => $invoice->status,
-            'payment_method' => $invoice->payment_method,
+            ...PlatformInvoiceFields::common($invoice),
             'transaction_id' => $invoice->transaction_id,
             'paid_at' => $invoice->paid_at?->toIso8601String(),
             'expires_at' => $invoice->expires_at?->toIso8601String(),
@@ -272,20 +258,7 @@ class SuperAdminPlatformInvoiceController extends Controller
             $row['transactions'] = $invoice->transactions->map(fn ($transaction) => $this->billing->transactionRow($transaction))->all();
             $row['reconciliation'] = $this->billing->reconcile($invoice);
 
-            if ($invoice->status === 'pending') {
-                try {
-                    $row['payment_instructions'] = $this->billing->paymentInstructions($invoice);
-                    $row['payment_instructions_available'] = true;
-                } catch (RuntimeException) {
-                    $row['payment_instructions'] = null;
-                    $row['payment_instructions_available'] = false;
-                    $row['payment_instructions_reason'] = 'unconfigured';
-                } catch (ValidationException) {
-                    $row['payment_instructions'] = null;
-                    $row['payment_instructions_available'] = false;
-                    $row['payment_instructions_reason'] = 'not_payable';
-                }
-            }
+            $row += PlatformInvoiceFields::payment($invoice, $this->billing);
         }
 
         return $row;

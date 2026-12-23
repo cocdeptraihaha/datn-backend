@@ -12,17 +12,6 @@ class FashionPageBuilder
         'nhip-daily' => 'NHỊP Daily',
     ];
 
-    private const GRID_SLOTS = ['column1', 'column2', 'column3', 'column4'];
-
-    private const GRID_PRESET_COUNTS = [
-        'one' => 1,
-        'halves' => 2,
-        'third-left' => 2,
-        'third-right' => 2,
-        'thirds' => 3,
-        'quarters' => 4,
-    ];
-
     /**
      * @param  array<string, array{mediaId: int, alt: string}>  $bannerMedia
      * @return array<int, array{slug: string, title: string, page_type: string, data: array<string, mixed>}>
@@ -184,11 +173,7 @@ class FashionPageBuilder
                 'title' => 'Ba bộ phối linen',
                 'layout' => 'grid',
                 'ratio' => 'portrait',
-                'images' => [
-                    $this->mediaRef($bannerMedia['look1']),
-                    $this->mediaRef($bannerMedia['look2']),
-                    $this->mediaRef($bannerMedia['look3']),
-                ],
+                'images' => $this->lookbookImages($bannerMedia),
             ]),
             $this->block('nep-home-promo2', 'PromoBanner', [
                 'title' => 'Chọn size vừa vặn',
@@ -292,11 +277,7 @@ class FashionPageBuilder
                 'title' => 'Ba bộ phối cho nhịp sống hằng ngày',
                 'layout' => 'featured',
                 'ratio' => 'portrait',
-                'images' => [
-                    $this->mediaRef($bannerMedia['look1']),
-                    $this->mediaRef($bannerMedia['look2']),
-                    $this->mediaRef($bannerMedia['look3']),
-                ],
+                'images' => $this->lookbookImages($bannerMedia),
             ]),
             $this->block('nhip-home-benefits', 'BenefitsSection', [
                 'title' => 'Mua sắm không ma sát',
@@ -763,7 +744,7 @@ class FashionPageBuilder
     {
         $slots = [];
 
-        foreach (self::GRID_SLOTS as $slot) {
+        foreach (FashionGrid::GRID_SLOTS as $slot) {
             $slots[$slot] = $columns[$slot] ?? [];
         }
 
@@ -782,9 +763,9 @@ class FashionPageBuilder
      */
     private function activeColumnCount(string $preset, array $slots): int
     {
-        $count = self::GRID_PRESET_COUNTS[$preset] ?? 1;
+        $count = FashionGrid::GRID_PRESET_COUNTS[$preset] ?? 1;
 
-        foreach (self::GRID_SLOTS as $index => $slot) {
+        foreach (FashionGrid::GRID_SLOTS as $index => $slot) {
             if (is_array($slots[$slot] ?? null) && $slots[$slot] !== []) {
                 $count = max($count, $index + 1);
             }
@@ -1045,5 +1026,14 @@ class FashionPageBuilder
         $slug = $context[$slot.'_category'] ?? null;
 
         return is_string($slug) && $slug !== '' ? '/collections/'.$slug : '/collections/all';
+    }
+
+    private function lookbookImages(array $bannerMedia): array
+    {
+        return [
+            $this->mediaRef($bannerMedia['look1']),
+            $this->mediaRef($bannerMedia['look2']),
+            $this->mediaRef($bannerMedia['look3']),
+        ];
     }
 }

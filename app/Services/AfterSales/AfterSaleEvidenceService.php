@@ -188,7 +188,15 @@ class AfterSaleEvidenceService
         return $evidence->after_sale_request_id !== null;
     }
 
-    public function present(AfterSaleEvidence $evidence, string $viewerType): array
+    public function uploadMetadata(AfterSaleEvidence $evidence): array
+    {
+        return [
+            ...$this->metadataFields($evidence),
+            'created_at' => $evidence->created_at?->toIso8601String(),
+        ];
+    }
+
+    private function metadataFields(AfterSaleEvidence $evidence): array
     {
         return [
             'id' => (int) $evidence->id,
@@ -196,6 +204,13 @@ class AfterSaleEvidenceService
             'mime_type' => (string) $evidence->mime_type,
             'size_bytes' => (int) $evidence->size_bytes,
             'original_name' => $evidence->original_name,
+        ];
+    }
+
+    public function present(AfterSaleEvidence $evidence, string $viewerType): array
+    {
+        return [
+            ...$this->metadataFields($evidence),
             'url' => $viewerType === 'customer'
                 ? '/api/customer/after-sales/evidence/'.$evidence->id
                 : '/api/admin/after-sales/evidence/'.$evidence->id,

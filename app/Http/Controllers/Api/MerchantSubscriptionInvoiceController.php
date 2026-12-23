@@ -13,6 +13,7 @@ use App\Services\Platform\BillingService;
 use App\Services\Platform\PlatformInvoicePdfService;
 use App\Services\Platform\SaasBankHubService;
 use App\Services\Subscription\SubscriptionManager;
+use App\Support\PlatformInvoiceFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -173,20 +174,7 @@ class MerchantSubscriptionInvoiceController extends Controller
         $invoice->load(['tenant:id,data', 'plan:id,name']);
         $row = $this->invoiceRow($invoice);
 
-        if ($invoice->status === 'pending') {
-            try {
-                $row['payment_instructions'] = $this->billing->paymentInstructions($invoice);
-                $row['payment_instructions_available'] = true;
-            } catch (RuntimeException) {
-                $row['payment_instructions'] = null;
-                $row['payment_instructions_available'] = false;
-                $row['payment_instructions_reason'] = 'unconfigured';
-            } catch (ValidationException) {
-                $row['payment_instructions'] = null;
-                $row['payment_instructions_available'] = false;
-                $row['payment_instructions_reason'] = 'not_payable';
-            }
-        }
+        $row += PlatformInvoiceFields::payment($invoice, $this->billing);
 
         $row['reconciliation'] = $this->billing->reconcile($invoice);
         $row['can_simulate'] = $this->saasBankHub->canSimulate($invoice, $request->user());
@@ -322,21 +310,7 @@ class MerchantSubscriptionInvoiceController extends Controller
     private function invoiceRow(PlatformInvoice $invoice): array
     {
         return [
-            'id' => $invoice->id,
-            'invoice_number' => $invoice->invoice_number,
-            'tenant_id' => $invoice->tenant_id,
-            'plan_id' => $invoice->plan_id,
-            'subscription_id' => $invoice->subscription_id,
-            'source_subscription_id' => $invoice->source_subscription_id,
-            'kind' => $invoice->kind ?? 'manual',
-            'subtotal' => $invoice->subtotal === null ? null : (string) $invoice->subtotal,
-            'discount_amount' => (string) $invoice->discount_amount,
-            'amount' => (string) $invoice->amount,
-            'refunded_amount' => (string) $invoice->refunded_amount,
-            'currency' => $invoice->currency ?: 'VND',
-            'coupon_code' => $invoice->coupon_code,
-            'status' => $invoice->status,
-            'payment_method' => $invoice->payment_method,
+            ...PlatformInvoiceFields::common($invoice),
             'paid_at' => $invoice->paid_at?->toIso8601String(),
             'expires_at' => $invoice->expires_at?->toIso8601String(),
             'billing_start' => $invoice->billing_start?->format('Y-m-d'),

@@ -26,17 +26,6 @@ class FashionPagePublisher
         'privacy-policy' => 'Chính sách bảo mật',
     ];
 
-    private const GRID_SLOTS = ['column1', 'column2', 'column3', 'column4'];
-
-    private const GRID_PRESET_COUNTS = [
-        'one' => 1,
-        'halves' => 2,
-        'third-left' => 2,
-        'third-right' => 2,
-        'thirds' => 3,
-        'quarters' => 4,
-    ];
-
     private bool $mediaUrlsChanged = false;
 
     public function __construct(private readonly SitePageService $pages) {}
@@ -323,7 +312,7 @@ class FashionPagePublisher
 
     private function normalizeGridProps(array $props): array
     {
-        foreach (self::GRID_SLOTS as $slot) {
+        foreach (FashionGrid::GRID_SLOTS as $slot) {
             if (! isset($props[$slot]) || ! is_array($props[$slot])) {
                 $props[$slot] = [];
             }
@@ -344,7 +333,7 @@ class FashionPagePublisher
             unset($props['activeColumns']);
         }
 
-        foreach (self::GRID_SLOTS as $slot) {
+        foreach (FashionGrid::GRID_SLOTS as $slot) {
             if (array_key_exists($slot, $props) && $props[$slot] === []) {
                 unset($props[$slot]);
             }
@@ -380,9 +369,9 @@ class FashionPagePublisher
     private function activeColumnCount(array $props): int
     {
         $preset = is_string($props['preset'] ?? null) ? $props['preset'] : 'one';
-        $count = self::GRID_PRESET_COUNTS[$preset] ?? 1;
+        $count = FashionGrid::GRID_PRESET_COUNTS[$preset] ?? 1;
 
-        foreach (self::GRID_SLOTS as $index => $slot) {
+        foreach (FashionGrid::GRID_SLOTS as $index => $slot) {
             if (is_array($props[$slot] ?? null) && $props[$slot] !== []) {
                 $count = max($count, $index + 1);
             }

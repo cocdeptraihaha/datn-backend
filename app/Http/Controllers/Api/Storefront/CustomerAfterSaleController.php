@@ -200,14 +200,7 @@ class CustomerAfterSaleController extends Controller
             return $this->exceptionResponse($exception);
         }
 
-        return ApiResponse::entity([
-            'id' => (int) $evidence->id,
-            'kind' => (string) $evidence->kind,
-            'mime_type' => (string) $evidence->mime_type,
-            'size_bytes' => (int) $evidence->size_bytes,
-            'original_name' => $evidence->original_name,
-            'created_at' => $evidence->created_at?->toIso8601String(),
-        ], 'Đã tải lên minh chứng.', [], 201);
+        return ApiResponse::entity($this->evidence->uploadMetadata($evidence), 'Đã tải lên minh chứng.', [], 201);
     }
 
     public function evidenceFile(Request $request, int $id): Response

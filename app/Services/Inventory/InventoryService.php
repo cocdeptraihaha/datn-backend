@@ -100,60 +100,7 @@ class InventoryService
         }
 
         return DB::transaction(function () use ($variantId, $quantity, $checkoutId) {
-            $this->ensureBaseLevelExists($variantId);
-
-            $levels = InventoryLevel::query()
-                ->where('variant_id', $variantId)
-                ->whereIn('location_id', $this->activeLocationIds())
-                ->orderBy('location_id')
-                ->lockForUpdate()
-                ->get();
-
-            $available = (int) $levels->sum(fn (InventoryLevel $level): int => $level->on_hand - $level->committed);
-
-            if ($available < $quantity) {
-                throw new RuntimeException('INSUFFICIENT_AVAILABLE');
-            }
-
-            $remaining = $quantity;
-            $reservations = [];
-
-            foreach ($levels as $level) {
-                if ($remaining === 0) {
-                    break;
-                }
-
-                $free = $level->on_hand - $level->committed;
-
-                if ($free <= 0) {
-                    continue;
-                }
-
-                $take = min($free, $remaining);
-
-                $level->committed += $take;
-                $level->available = $level->on_hand - $level->committed;
-                $level->save();
-
-                $reservations[] = InventoryReservation::create([
-                    'checkout_id' => $checkoutId,
-                    'location_id' => $level->location_id,
-                    'variant_id' => $variantId,
-                    'quantity' => $take,
-                    'status' => 'reserved',
-                    'expires_at' => now()->addDay(),
-                ]);
-
-                $remaining -= $take;
-            }
-
-            if ($remaining !== 0) {
-                throw new RuntimeException('INSUFFICIENT_AVAILABLE');
-            }
-
-            $this->syncVariantMirror($variantId);
-
-            return $reservations;
+            return $this->allocateReservation($variantId, $quantity, $checkoutId, false);
         });
     }
 
@@ -248,60 +195,7 @@ class InventoryService
                 throw new RuntimeException('ALREADY_RESERVED');
             }
 
-            $this->ensureBaseLevelExists($variantId);
-
-            $levels = InventoryLevel::query()
-                ->where('variant_id', $variantId)
-                ->whereIn('location_id', $this->activeLocationIds())
-                ->orderBy('location_id')
-                ->lockForUpdate()
-                ->get();
-
-            $available = (int) $levels->sum(fn (InventoryLevel $level): int => $level->on_hand - $level->committed);
-
-            if ($available < $quantity) {
-                throw new RuntimeException('INSUFFICIENT_AVAILABLE');
-            }
-
-            $remaining = $quantity;
-            $reservations = [];
-
-            foreach ($levels as $level) {
-                if ($remaining === 0) {
-                    break;
-                }
-
-                $free = $level->on_hand - $level->committed;
-
-                if ($free <= 0) {
-                    continue;
-                }
-
-                $take = min($free, $remaining);
-
-                $level->committed += $take;
-                $level->available = $level->on_hand - $level->committed;
-                $level->save();
-
-                $reservations[] = InventoryReservation::create([
-                    'checkout_id' => $holdKey,
-                    'location_id' => $level->location_id,
-                    'variant_id' => $variantId,
-                    'quantity' => $take,
-                    'status' => 'reserved',
-                    'expires_at' => now()->addYears(10),
-                ]);
-
-                $remaining -= $take;
-            }
-
-            if ($remaining !== 0) {
-                throw new RuntimeException('INSUFFICIENT_AVAILABLE');
-            }
-
-            $this->syncVariantMirror($variantId);
-
-            return $reservations;
+            return $this->allocateReservation($variantId, $quantity, $holdKey, true);
         });
     }
 
@@ -671,5 +565,63 @@ class InventoryService
             ->where('is_active', true)
             ->where('is_fulfillment', true)
             ->pluck('id');
+    }
+
+    private function allocateReservation(int $variantId, int $quantity, string $checkoutId, bool $afterSale): array
+    {
+        $this->ensureBaseLevelExists($variantId);
+
+        $levels = InventoryLevel::query()
+            ->where('variant_id', $variantId)
+            ->whereIn('location_id', $this->activeLocationIds())
+            ->orderBy('location_id')
+            ->lockForUpdate()
+            ->get();
+
+        $available = (int) $levels->sum(fn (InventoryLevel $level): int => $level->on_hand - $level->committed);
+
+        if ($available < $quantity) {
+            throw new RuntimeException('INSUFFICIENT_AVAILABLE');
+        }
+
+        $remaining = $quantity;
+        $reservations = [];
+
+        foreach ($levels as $level) {
+            if ($remaining === 0) {
+                break;
+            }
+
+            $free = $level->on_hand - $level->committed;
+
+            if ($free <= 0) {
+                continue;
+            }
+
+            $take = min($free, $remaining);
+
+            $level->committed += $take;
+            $level->available = $level->on_hand - $level->committed;
+            $level->save();
+
+            $reservations[] = InventoryReservation::create([
+                'checkout_id' => $checkoutId,
+                'location_id' => $level->location_id,
+                'variant_id' => $variantId,
+                'quantity' => $take,
+                'status' => 'reserved',
+                'expires_at' => $afterSale ? now()->addYears(10) : now()->addDay(),
+            ]);
+
+            $remaining -= $take;
+        }
+
+        if ($remaining !== 0) {
+            throw new RuntimeException('INSUFFICIENT_AVAILABLE');
+        }
+
+        $this->syncVariantMirror($variantId);
+
+        return $reservations;
     }
 }

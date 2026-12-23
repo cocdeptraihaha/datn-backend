@@ -3,10 +3,8 @@
 namespace App\Services\Platform;
 
 use App\Models\Media;
-use App\Models\Plan;
 use App\Models\Product;
 use App\Models\StaffInvitation;
-use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\TenantDomain;
 use App\Models\TenantResourceOverride;
@@ -34,7 +32,7 @@ class QuotaService
      */
     public function limitsForTenant(Tenant $tenant): array
     {
-        $plan = $this->planForTenant($tenant);
+        $plan = TenantPlanResolver::current($tenant);
         $planLimits = is_array($plan?->limits) ? $plan->limits : [];
         $limits = [];
 
@@ -274,18 +272,6 @@ class QuotaService
         $flipped = array_flip(self::RESOURCES);
 
         return $flipped[$key] ?? null;
-    }
-
-    private function planForTenant(Tenant $tenant): ?Plan
-    {
-        $subscription = Subscription::query()
-            ->with('plan')
-            ->where('tenant_id', $tenant->id)
-            ->whereIn('status', ['active', 'trialing'])
-            ->orderByDesc('id')
-            ->first();
-
-        return $subscription?->plan;
     }
 
     private function centralConnection(): string

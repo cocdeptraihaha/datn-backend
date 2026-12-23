@@ -57,17 +57,7 @@ class TemplateService
 
     public function seedDefaultForTenant(Tenant $tenant): bool
     {
-        $template = PuckTemplate::query()
-            ->where('is_default', true)
-            ->where('status', 'published')
-            ->orderByDesc('id')
-            ->first();
-
-        if ($template === null) {
-            return false;
-        }
-
-        return $this->applyTemplateToTenant($template, $tenant, true);
+        return $this->applyDefaultTemplate($tenant, true);
     }
 
     public function applyDefaultTemplate(Tenant $tenant, bool $overwrite = false): bool
