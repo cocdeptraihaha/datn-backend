@@ -4,128 +4,192 @@
     <meta charset="utf-8">
     <title>Invoice {{ $invoice->invoice_number }}</title>
     <style>
+        @page {
+            margin: 14mm;
+        }
         body {
             font-family: 'DejaVu Sans', sans-serif;
-            color: #555;
-            font-size: 14px;
-            line-height: 24px;
+            color: #1b2a41;
+            font-size: 11px;
+            line-height: 1.5;
+            margin: 0;
+            padding: 0;
         }
         .sandbox-banner {
-            margin-bottom: 20px;
-            padding: 12px;
-            border: 2px dashed #b45309;
+            margin-bottom: 14px;
+            padding: 8px 10px;
+            border: 1.5px dashed #b45309;
             background: #fffbeb;
             color: #92400e;
             font-weight: bold;
             text-align: center;
+            letter-spacing: 0.4px;
+            page-break-inside: avoid;
         }
         .invoice-box {
-            max-width: 800px;
-            margin: auto;
-            padding: 30px;
-            border: 1px solid #eee;
-            box-shadow: 0 0 10px rgba(0, 0, 0, .15);
+            width: 100%;
         }
         .invoice-box table {
             width: 100%;
-            line-height: inherit;
-            text-align: left;
             border-collapse: collapse;
+            text-align: left;
         }
-        .invoice-box table td {
-            padding: 5px;
+        .invoice-box td {
             vertical-align: top;
         }
-        .invoice-box table tr td:nth-child(2) {
+        .header-table {
+            border-bottom: 2px solid #0f766e;
+            margin-bottom: 16px;
+        }
+        .header-table td {
+            padding: 0 0 12px;
+            border: none;
+        }
+        .header-table td.title {
+            width: 48%;
+        }
+        .title {
+            font-size: 22px;
+            line-height: 1.2;
+            font-weight: bold;
+            color: #1b2a41;
+        }
+        .meta {
             text-align: right;
+            color: #5b6b82;
+            font-size: 10px;
+            line-height: 1.6;
         }
-        .invoice-box table tr.top table td {
-            padding-bottom: 20px;
+        .meta strong {
+            color: #1b2a41;
         }
-        .invoice-box table tr.top table td.title {
-            font-size: 45px;
-            line-height: 45px;
-            color: #333;
+        .info-table td {
+            width: 50%;
+            padding: 0 6px 16px 0;
         }
-        .invoice-box table tr.information table td {
-            padding-bottom: 40px;
-        }
-        .invoice-box table tr.heading td {
-            background: #eee;
-            border-bottom: 1px solid #ddd;
+        .box-title {
+            font-size: 11px;
             font-weight: bold;
+            color: #1b2a41;
+            border-left: 3px solid #0f766e;
+            padding-left: 7px;
+            margin-bottom: 6px;
+            page-break-after: avoid;
         }
-        .invoice-box table tr.details td {
-            padding-bottom: 20px;
+        .box {
+            border: 1px solid #d8dee9;
+            background: #f6f8fa;
+            padding: 9px 11px;
         }
-        .invoice-box table tr.item td{
-            border-bottom: 1px solid #eee;
-        }
-        .invoice-box table tr.item.last td {
-            border-bottom: none;
-        }
-        .invoice-box table tr.total td:nth-child(2) {
-            border-top: 2px solid #eee;
+        .items-table thead td {
+            background: #1b2a41;
+            color: #ffffff;
             font-weight: bold;
+            font-size: 10px;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+            padding: 6px 8px;
+            border-bottom: 2px solid #0f766e;
         }
-        .status-paid { color: green; font-weight: bold; }
-        .status-pending { color: orange; font-weight: bold; }
-        .status-failed { color: red; font-weight: bold; }
+        .items-table tbody td {
+            padding: 8px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .items-table td:last-child {
+            text-align: right;
+            white-space: nowrap;
+            width: 34%;
+        }
+        .items-table td small,
+        .muted {
+            color: #5b6b82;
+            font-size: 10px;
+        }
+        .total td {
+            padding: 9px 8px;
+            border-top: 2px solid #0f766e;
+            background: #f0f5f8;
+            font-size: 14px;
+            font-weight: bold;
+            color: #1b2a41;
+        }
+        .total td:last-child {
+            text-align: right;
+            white-space: nowrap;
+        }
+        .break {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+        .notes {
+            margin-top: 18px;
+            page-break-inside: avoid;
+        }
+        .notes-box {
+            border: 1px solid #d8dee9;
+            background: #f6f8fa;
+            padding: 9px 11px;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+        .status-paid { color: #15803d; font-weight: bold; }
+        .status-pending { color: #b45309; font-weight: bold; }
+        .status-failed { color: #b91c1c; font-weight: bold; }
+        tr { page-break-inside: avoid; }
     </style>
 </head>
 <body>
     @php
         $currency = $invoice->currency ?: 'VND';
         $environment = $invoice->environment ?: 'sandbox';
+        $tenant = $invoice->tenant;
+        $domain = $tenant && $tenant->domains->first() ? $tenant->domains->first()->domain : 'N/A';
     @endphp
     <div class="invoice-box">
         @if($environment === 'sandbox')
-            <div class="sandbox-banner">
-                HÓA ĐƠN MÔ PHỎNG / SIMULATED SANDBOX — Không phải chứng từ thanh toán thật
-            </div>
+            <div class="sandbox-banner">HÓA ĐƠN MÔ PHỎNG / SIMULATED SANDBOX — Không phải chứng từ thanh toán thật</div>
         @endif
-        <table cellpadding="0" cellspacing="0">
-            <tr class="top">
-                <td colspan="2">
-                    <table>
-                        <tr>
-                            <td class="title">
-                                <h2>SaaS Platform</h2>
-                            </td>
-                            <td>
-                                Invoice #: {{ $invoice->invoice_number }}<br>
-                                Created: {{ $invoice->created_at->format('F d, Y') }}<br>
-                                Status: <span class="status-{{ strtolower($invoice->status) }}">{{ strtoupper($invoice->status) }}</span>
-                            </td>
-                        </tr>
-                    </table>
+        <table class="header-table">
+            <tr>
+                <td class="title">SaaS Platform</td>
+                <td class="meta">
+                    <div>Invoice #: <strong class="break">{{ $invoice->invoice_number }}</strong></div>
+                    <div>Created: {{ $invoice->created_at->format('F d, Y') }}</div>
+                    <div>Status: <span class="status-{{ strtolower($invoice->status) }}">{{ strtoupper($invoice->status) }}</span></div>
                 </td>
             </tr>
-            <tr class="information">
-                <td colspan="2">
-                    <table>
-                        <tr>
-                            <td>
-                                <strong>Billed To:</strong><br>
-                                Tenant ID: {{ $invoice->tenant->id ?? 'N/A' }}<br>
-                                Domain: {{ $invoice->tenant->domains->first()->domain ?? 'N/A' }}
-                            </td>
-                            <td>
-                                <strong>Payment Info:</strong><br>
-                                Method: {{ $invoice->payment_method ?? 'N/A' }}<br>
-                                Transaction ID: {{ $invoice->transaction_id ?? 'N/A' }}<br>
-                                Paid At: {{ $invoice->paid_at ? $invoice->paid_at->format('F d, Y H:i:s') : 'N/A' }}<br>
-                                Environment: {{ strtoupper($environment) }}
-                            </td>
-                        </tr>
-                    </table>
+        </table>
+
+        <table class="info-table">
+            <tr>
+                <td>
+                    <div class="box-title">Billed To</div>
+                    <div class="box">
+                        Tenant ID: <span class="break">{{ $tenant->id ?? 'N/A' }}</span><br>
+                        Domain: <span class="break">{{ $domain }}</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="box-title">Payment Info</div>
+                    <div class="box">
+                        Method: <span class="break">{{ $invoice->payment_method ?? 'N/A' }}</span><br>
+                        Transaction ID: <span class="break">{{ $invoice->transaction_id ?? 'N/A' }}</span><br>
+                        Paid At: {{ $invoice->paid_at ? $invoice->paid_at->format('F d, Y H:i:s') : 'N/A' }}<br>
+                        Environment: {{ strtoupper($environment) }}
+                    </div>
                 </td>
             </tr>
-            <tr class="heading">
+        </table>
+
+        <table class="items-table">
+            <thead>
+            <tr>
                 <td>Description</td>
                 <td>Amount</td>
             </tr>
-            <tr class="item">
+            </thead>
+            <tbody>
+            <tr>
                 <td>
                     Plan: {{ $invoice->plan->name ?? 'N/A' }} Subscription<br>
                     <small>Billing Period: {{ $invoice->billing_start ? $invoice->billing_start->format('M d, Y') : 'N/A' }} - {{ $invoice->billing_end ? $invoice->billing_end->format('M d, Y') : 'N/A' }}</small>
@@ -133,15 +197,16 @@
                 <td>{{ $currency }} {{ number_format((float) $invoice->amount, 2) }}</td>
             </tr>
             <tr class="total">
-                <td></td>
-                <td>Total: {{ $currency }} {{ number_format((float) $invoice->amount, 2) }}</td>
+                <td>Total:</td>
+                <td>{{ $currency }} {{ number_format((float) $invoice->amount, 2) }}</td>
             </tr>
+            </tbody>
         </table>
 
         @if($invoice->notes)
-        <div style="margin-top: 40px;">
-            <h4>Notes:</h4>
-            <p>{{ $invoice->notes }}</p>
+        <div class="notes">
+            <div class="box-title">Notes:</div>
+            <div class="notes-box">{{ $invoice->notes }}</div>
         </div>
         @endif
     </div>

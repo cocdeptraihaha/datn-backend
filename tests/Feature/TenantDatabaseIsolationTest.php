@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Mail\CustomerLoginOtpMail;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\Order;
@@ -16,6 +17,7 @@ use App\Models\UserTenant;
 use App\Models\VariantAttributeValue;
 use App\Services\SitePage\SitePageService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
 use Tests\TestCase;
@@ -285,6 +287,48 @@ class TenantDatabaseIsolationTest extends TestCase
         $this->assertSame('TENANT-B-VARIANT', $tenantB->run(fn () => ProductVariant::findOrFail(900002)->sku));
         $this->assertSame(1, $tenantB->run(fn () => VariantAttributeValue::where('variant_id', 900002)->count()));
         $this->assertSame('200.00', $tenantB->run(fn () => ProductVariant::findOrFail(900002)->price));
+    }
+
+    public function test_customer_otp_login_only_associates_guest_orders_in_the_current_tenant_database(): void
+    {
+        $tenantA = $this->createTenant('store-claim-a');
+        $tenantB = $this->createTenant('store-claim-b');
+
+        $orderA = $tenantA->run(fn () => Order::create([
+            'order_number' => 'ORD-GUEST-CLAIM-A', 'customer_id' => null, 'customer_name' => 'Buyer A',
+            'customer_phone' => '0900000001', 'customer_email' => 'Buyer@Example.Test',
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]));
+        $orderB = $tenantB->run(fn () => Order::create([
+            'order_number' => 'ORD-GUEST-CLAIM-B', 'customer_id' => null, 'customer_name' => 'Buyer B',
+            'customer_phone' => '0900000001', 'customer_email' => 'Buyer@Example.Test',
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]));
+
+        Mail::fake();
+        $this->app['auth']->forgetGuards();
+        $this->postJson('http://store-claim-a.localhost/api/customer/otp/request', ['email' => 'buyer@example.test'])
+            ->assertOk();
+
+        $code = null;
+        Mail::assertSent(CustomerLoginOtpMail::class, function (CustomerLoginOtpMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $this->app['auth']->forgetGuards();
+        $session = $this->postJson('http://store-claim-a.localhost/api/customer/otp/verify', [
+            'email' => 'buyer@example.test',
+            'code' => $code,
+        ])->assertOk()->json();
+
+        if (tenancy()->initialized) {
+            tenancy()->end();
+        }
+
+        $this->assertSame($session['customer']['id'], $tenantA->run(fn () => Order::findOrFail($orderA->id)->customer_id));
+        $this->assertNull($tenantB->run(fn () => Order::findOrFail($orderB->id)->customer_id));
     }
 
     protected function setUp(): void

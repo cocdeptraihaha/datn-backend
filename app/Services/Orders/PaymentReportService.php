@@ -3,6 +3,7 @@
 namespace App\Services\Orders;
 
 use App\Models\PaymentEvent;
+use App\Support\LocalDateBounds;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -25,8 +26,8 @@ class PaymentReportService
             'status' => $this->stringOrNull($filters['status'] ?? null),
         ];
 
-        $from = $resolved['from'] !== null ? Carbon::parse($resolved['from'])->startOfDay() : null;
-        $to = $resolved['to'] !== null ? Carbon::parse($resolved['to'])->endOfDay() : null;
+        $from = $this->lowerBound($resolved['from']);
+        $to = $this->upperBoundExclusive($resolved['to']);
 
         $rows = array_merge(
             $this->codRemittedRows($resolved, $from, $to),
@@ -64,7 +65,7 @@ class PaymentReportService
         ];
     }
 
-    private function codRemittedRows(array $filters, ?Carbon $from, ?Carbon $to): array
+    private function codRemittedRows(array $filters, ?string $from, ?string $to): array
     {
         $query = DB::table('orders')
             ->select(['id', 'order_number', 'payment_method', 'financial_status', 'cod_remitted_at', 'cod_remitted_dong', 'cod_remittance_reference'])
@@ -86,7 +87,7 @@ class PaymentReportService
         ])->all();
     }
 
-    private function codAwaitingRows(array $filters, ?Carbon $from, ?Carbon $to): array
+    private function codAwaitingRows(array $filters, ?string $from, ?string $to): array
     {
         $query = DB::table('orders')
             ->select(['id', 'order_number', 'payment_method', 'financial_status', 'cod_collected_at', 'cod_collected_dong', 'cod_collection_reference'])
@@ -110,7 +111,7 @@ class PaymentReportService
         ])->all();
     }
 
-    private function bankEventRows(array $filters, ?Carbon $from, ?Carbon $to): array
+    private function bankEventRows(array $filters, ?string $from, ?string $to): array
     {
         $query = DB::table('payment_events')
             ->join('orders', 'orders.id', '=', 'payment_events.order_id')
@@ -146,7 +147,7 @@ class PaymentReportService
         })->all();
     }
 
-    private function refundRows(array $filters, ?Carbon $from, ?Carbon $to): array
+    private function refundRows(array $filters, ?string $from, ?string $to): array
     {
         if (! DB::getSchemaBuilder()->hasTable('order_refunds')) {
             return [];
@@ -198,15 +199,15 @@ class PaymentReportService
         $query,
         array $filters,
         string $timeColumn,
-        ?Carbon $from,
-        ?Carbon $to,
+        ?string $from,
+        ?string $to,
     ): void {
-        if ($from !== null && $to !== null) {
-            $query->whereBetween($timeColumn, [$from, $to]);
-        } elseif ($from !== null) {
+        if ($from !== null) {
             $query->where($timeColumn, '>=', $from);
-        } elseif ($to !== null) {
-            $query->where($timeColumn, '<=', $to);
+        }
+
+        if ($to !== null) {
+            $query->where($timeColumn, '<', $to);
         }
 
         if ($filters['method'] !== null) {
@@ -216,6 +217,32 @@ class PaymentReportService
         if ($filters['status'] !== null) {
             $query->where('orders.financial_status', $filters['status']);
         }
+    }
+
+    private function lowerBound(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (LocalDateBounds::isDateOnly($value)) {
+            return LocalDateBounds::startOfDayUtc($value);
+        }
+
+        return Carbon::parse($value)->startOfDay()->utc()->format('Y-m-d H:i:s');
+    }
+
+    private function upperBoundExclusive(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (LocalDateBounds::isDateOnly($value)) {
+            return LocalDateBounds::nextDayStartUtc($value);
+        }
+
+        return Carbon::parse($value)->endOfDay()->addSecond()->utc()->format('Y-m-d H:i:s');
     }
 
     /**

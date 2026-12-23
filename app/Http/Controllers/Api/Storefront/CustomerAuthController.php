@@ -113,6 +113,7 @@ class CustomerAuthController extends Controller
         }
 
         $customer = $this->sessions->tenantCustomerFor($account);
+        $this->sessions->attachGuestOrders($customer, $email);
 
         return response()->json($this->sessionPayload($account, $customer));
     }

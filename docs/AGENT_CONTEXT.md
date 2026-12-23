@@ -1,6 +1,23 @@
 # AGENT_CONTEXT — Backend handoff (2026-11-17)
 
+## 19/12/2026 · Bàn giao refactor backend do hết usage
+
+PO đã duyệt R0–R8, mỗi phase một commit. Lúc 22:30 PO yêu cầu dừng và bàn giao do hết usage. Đã dừng 4 worker CommandCode. Chưa push hay deploy. Deploy backend đang bật khi push main. Không reset hoặc stage toàn bộ. Giữ riêng WIP có sẵn trong backend/docs/AGENT_CONTEXT.md và frontend R12.
+
+- Backend main ahead 4 so với origin/main tại 42c45cd. R0 ffa5d00 kế hoạch và mốc so sánh, R1 56a61e9 sản phẩm, R2 b0f6676 SitePage, R3 bbfb7a4 callback VNPay và Bank Hub. Đọc backend/docs/BACKEND_REFACTOR_PLAN.md, BACKEND_REFACTOR_MAP.md, BACKEND_REFACTOR_BASELINE.md. Bảng 364 file phản ánh mốc cũ.
+- **Tiếp tục từ R4 chưa commit.** Đã chuyển BankHubService và VNPayService vào Payment, InventoryService vào Inventory, ReturnService vào Returns và sửa import, kể cả seeder và test. Rà git status cả file untracked, diff, xác nhận quyết định giữ/tách Billing, Backup, Template, Support, Embedding, Subscription trước khi commit. Worker dừng trước khi tự review xong. 74 test liên quan đạt, Codex kiểm lại 30 test đạt. R4-test.log kết thúc sau khi dừng worker, 574 đạt, 10 skip, 6802 assertion, lint đạt. Chưa có thay đổi R5–R7 trong repo lúc bàn giao.
+- R5 chuyển 25 controller Merchant, 11 Storefront và 4 request theo MAP. Giữ InvoiceController, PaymentNoticeController, TenantCategoryController dùng chung và TenantAdminController chưa có route. Chưa phát tín hiệu R4-ready.txt. Khi resume thay điều kiện chờ cũ bằng xác nhận R4 hoàn tất. Kiểm 292 route gồm middleware theo thứ tự, action đổi trong danh sách duyệt, route cache trên bản tạm.
+- R6 có bản nháp MODEL_SCHEMA_MAP.md trong thư mục tạm, chưa đưa vào repo. Cần nghiệm thu ca queue A rồi B cùng ID qua PostgresVectorTest, giữ namespace Model. R7 cập nhật README, GUIDE_DOC_CODE, database_schema và luồng đọc code. R8 chạy composer test/lint, git diff --check, 10 test PG và frontend npm run test:e2e, npm run test:e2e:journey trên môi trường cô lập. Chưa chạy E2E cho đợt này. Bảo toàn frontend WIP.
+- Thư mục tạm Windows %TEMP%\datn-backend-20261219-215329 chứa log, base.json, routes-R3.json, pg\bin (PostgreSQL 18.7 kèm pgvector 0.8.2 đã biên dịch riêng), check và indR2. Không dùng DB chung. Cụm tạm kiểm chứng đã dừng. R0 572 đạt, 10 skip. R1/R2 thêm 2 ca, 574 đạt. R3 574 đạt, chỉ 2 action VNPay đổi. PaymentPostgresTest và SuperAdminPostgresIsolationTest đạt 3/3 trên R0 và R3. PostgresVectorTest và PostgresBackupRestoreDrillIntegrationTest đạt 7/7 trên bản R2. Hai tiến trình tranh suất cuối ở check và indR2 trả 201 và 422, chỉ ghi một sản phẩm và một biến thể. Test tạm ProductQuotaRaceTest.php và ProductQuotaRaceWorker.php ở check/tests/Feature, không commit. SKU đã tồn tại trả 500 từ trước R1, chưa thay hành vi.
+- Phiên cmdc tại DATN có thể resume sau khi có usage. R4 41874475-b1a6-42d2-b35f-cc6513608a9e, R5 fd67107b-e6cc-495b-bc3e-3503cad0b3ac, R6 68b15f38-36a1-4cf6-8537-2c7069864ba6, R7 b7041aef-4111-4ec1-a079-bd6234659c05. Kiểm tra lại worktree trước khi giao tiếp.
+
 Tài liệu bàn giao cho phiên làm việc tiếp theo. Tổng quan dự án nằm ở `../context.md`; hướng dẫn vận hành nằm ở `../README.md`.
+
+## 19/12/2026 · Bàn giao sau tối ưu kiểm thử
+
+Backend main `ad9cf15` đã push, chỉ đổi kiểm thử. SQLite local đạt 565 test, 10 bỏ qua, 6.659 assertion và Pint đạt. [CI 50344482886](https://github.com/cocdeptraihaha/datn-backend/actions/runs/50344482886) lỗi tại `SuperAdminAnalyticsHealthBackupTest.php:88` (resolved_in_period nhận 0, mong đợi 1). Deploy bị bỏ qua. Bản deploy thành công gần nhất là `ba22640`, API /up trả 200.
+
+Ưu tiên phiên tới: tái hiện lỗi khi UTC và giờ Việt Nam khác ngày. Test dùng now() theo UTC, AnalyticsService hiểu ngày báo cáo theo Asia/Ho_Chi_Minh. Đây là giả thuyết. Kiểm tra ở hai phía nửa đêm với thời gian cố định, giữ kiểm tra KPI và chạy lại suite trước khi deploy.
 
 ## Hybrid Search ngày 2026-12-18
 

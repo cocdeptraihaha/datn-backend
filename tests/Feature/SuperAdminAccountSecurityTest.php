@@ -7,6 +7,7 @@ use App\Models\PlatformLoginAttempt;
 use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
@@ -295,5 +296,64 @@ class SuperAdminAccountSecurityTest extends TestCase
             ->assertJsonPath('data.0.outcome', 'failed');
 
         $this->assertSame(1, PlatformLoginAttempt::query()->where('email', 'multi@example.test')->where('outcome', 'failed')->count());
+    }
+
+    public function test_login_attempt_date_filters_use_vietnam_local_day_bounds_and_keep_explicit_datetimes(): void
+    {
+        Sanctum::actingAs(User::factory()->create([
+            'is_super_admin' => true,
+            'platform_role' => 'super_admin',
+        ]));
+
+        $email = 'date-filter@example.test';
+        $timestamps = [
+            'before' => '2026-12-21 16:59:59',
+            'start' => '2026-12-21 17:00:00',
+            'inside' => '2026-12-22 16:59:59',
+            'next' => '2026-12-22 17:00:00',
+        ];
+
+        foreach ($timestamps as $label => $utc) {
+            PlatformLoginAttempt::create([
+                'email' => $email,
+                'ip' => '203.0.113.10',
+                'outcome' => 'failed',
+                'failure_reason' => $label,
+                'created_at' => Carbon::parse($utc, 'UTC'),
+            ]);
+        }
+
+        $url = 'http://platform.localhost/api/superadmin/security/login-attempts?email='.urlencode($email);
+
+        $day = $this->getJson($url.'&from=2026-12-22&to=2026-12-22')->assertOk();
+        $day->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['start', 'inside'], array_column($day->json('data'), 'failure_reason'));
+
+        $fromOnly = $this->getJson($url.'&from=2026-12-22')->assertOk();
+        $fromOnly->assertJsonPath('meta.total', 3);
+        $this->assertEqualsCanonicalizing(['start', 'inside', 'next'], array_column($fromOnly->json('data'), 'failure_reason'));
+
+        $toOnly = $this->getJson($url.'&to=2026-12-22')->assertOk();
+        $toOnly->assertJsonPath('meta.total', 3);
+        $this->assertEqualsCanonicalizing(['before', 'start', 'inside'], array_column($toOnly->json('data'), 'failure_reason'));
+
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 4);
+
+        $explicitFrom = $this->getJson($url.'&from='.urlencode('2026-12-22 00:00:00'))->assertOk();
+        $explicitFrom->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['inside', 'next'], array_column($explicitFrom->json('data'), 'failure_reason'));
+
+        $explicitTo = $this->getJson($url.'&to='.urlencode('2026-12-21 17:00:00'))->assertOk();
+        $explicitTo->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['before', 'start'], array_column($explicitTo->json('data'), 'failure_reason'));
+
+        $offsetInstant = urlencode('2026-12-22T00:00:00+07:00');
+        $offsetFrom = $this->getJson($url.'&from='.$offsetInstant)->assertOk();
+        $offsetFrom->assertJsonPath('meta.total', 3);
+        $this->assertEqualsCanonicalizing(['start', 'inside', 'next'], array_column($offsetFrom->json('data'), 'failure_reason'));
+
+        $offsetTo = $this->getJson($url.'&to='.$offsetInstant)->assertOk();
+        $offsetTo->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing(['before', 'start'], array_column($offsetTo->json('data'), 'failure_reason'));
     }
 }

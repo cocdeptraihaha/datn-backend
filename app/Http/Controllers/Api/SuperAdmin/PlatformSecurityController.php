@@ -11,6 +11,7 @@ use App\Models\UserTenant;
 use App\Services\Platform\AccountSecurityService;
 use App\Services\Platform\AuditLogger;
 use App\Services\Platform\PlatformPermissionService;
+use App\Support\LocalDateBounds;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -143,12 +144,12 @@ class PlatformSecurityController extends Controller
         if (($validated['outcome'] ?? null) !== null) {
             $query->where('outcome', $validated['outcome']);
         }
-        if (($validated['from'] ?? null) !== null) {
-            $query->where('created_at', '>=', $validated['from']);
-        }
-        if (($validated['to'] ?? null) !== null) {
-            $query->where('created_at', '<=', $validated['to'].' 23:59:59');
-        }
+        LocalDateBounds::applyQueryBounds(
+            $query,
+            'created_at',
+            $validated['from'] ?? null,
+            $validated['to'] ?? null,
+        );
 
         $attempts = $query->paginate((int) ($validated['per_page'] ?? 15), ['*'], 'page', $validated['page'] ?? 1)
             ->withQueryString()

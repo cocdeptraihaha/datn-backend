@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Mail\CustomerLoginOtpMail;
+use App\Models\Customer;
+use App\Models\CustomerAccount;
 use App\Models\CustomerEmailOtp;
+use App\Models\Order;
 use App\Models\User;
 use Database\Factories\TenantFactory;
 use Illuminate\Support\Facades\Event;
@@ -179,6 +182,82 @@ class CustomerAuthFlowTest extends TenantApiTestCase
             ->withArgs(fn (string $message, array $context): bool => $message === 'CUSTOMER_OTP'
                 && $context['email'] === self::EMAIL
                 && $context['code'] === $code);
+    }
+
+    public function test_verified_email_otp_associates_only_matching_unowned_guest_orders(): void
+    {
+        [, $domain] = $this->makeTenant();
+        $otherAccount = CustomerAccount::create([
+            'name' => 'Other', 'email' => 'other@example.test', 'phone' => '0900000001', 'password' => 'password',
+        ]);
+        $other = Customer::create([
+            'customer_account_id' => $otherAccount->id, 'name' => 'Other',
+            'email' => 'other@example.test', 'phone' => '0900000001',
+        ]);
+
+        $matching = Order::create([
+            'order_number' => 'ORD-GUEST-MATCH', 'customer_id' => null, 'customer_name' => 'Buyer',
+            'customer_phone' => '0901234567', 'customer_email' => '  Buyer@Example.Test  ',
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]);
+        $owned = Order::create([
+            'order_number' => 'ORD-GUEST-OWNED', 'customer_id' => $other->id, 'customer_name' => 'Other',
+            'customer_phone' => '0900000001', 'customer_email' => self::EMAIL,
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]);
+        $phoneOnly = Order::create([
+            'order_number' => 'ORD-GUEST-PHONE', 'customer_id' => null, 'customer_name' => 'Other',
+            'customer_phone' => '0901234567', 'customer_email' => 'different@example.test',
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]);
+
+        $code = $this->requestOtp($domain);
+
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), ['email' => self::EMAIL, 'code' => '000000'])
+            ->assertUnprocessable();
+        $this->assertNull($matching->fresh()->customer_id);
+
+        $session = $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), ['email' => self::EMAIL, 'code' => $code])
+            ->assertOk()->json();
+
+        $this->assertSame($session['customer']['id'], $matching->fresh()->customer_id);
+        $this->assertSame($other->id, $owned->fresh()->customer_id);
+        $this->assertNull($phoneOnly->fresh()->customer_id);
+    }
+
+    public function test_verified_email_otp_associates_guest_customer_orders_without_touching_other_emails_or_registered_accounts(): void
+    {
+        [, $domain] = $this->makeTenant();
+        $guest = Customer::create(['name' => 'Buyer', 'email' => self::EMAIL, 'phone' => '0901234567']);
+        $registeredAccount = CustomerAccount::create([
+            'name' => 'Registered', 'email' => 'registered@example.test', 'phone' => '0900000002', 'password' => 'password',
+        ]);
+        $registered = Customer::create([
+            'customer_account_id' => $registeredAccount->id, 'name' => 'Registered',
+            'email' => 'registered@example.test', 'phone' => '0900000002',
+        ]);
+
+        $guestOwnedMatching = Order::create([
+            'order_number' => 'ORD-GUEST-OWN-MATCH', 'customer_id' => $guest->id, 'customer_name' => 'Buyer',
+            'customer_phone' => '0901234567', 'customer_email' => '  Buyer@Example.Test  ',
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]);
+        $guestOwnedOtherEmail = Order::create([
+            'order_number' => 'ORD-GUEST-OWN-OTHER', 'customer_id' => $guest->id, 'customer_name' => 'Buyer',
+            'customer_phone' => '0901234567', 'customer_email' => 'other@example.test',
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]);
+        $registeredOrder = Order::create([
+            'order_number' => 'ORD-GUEST-REGISTERED', 'customer_id' => $registered->id, 'customer_name' => 'Registered',
+            'customer_phone' => '0901234567', 'customer_email' => self::EMAIL,
+            'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+        ]);
+
+        $session = $this->loginWithOtp($domain);
+
+        $this->assertSame($session['customer']['id'], $guestOwnedMatching->fresh()->customer_id);
+        $this->assertSame($guest->id, $guestOwnedOtherEmail->fresh()->customer_id);
+        $this->assertSame($registered->id, $registeredOrder->fresh()->customer_id);
     }
 
     public function test_otp_email_is_case_insensitive(): void

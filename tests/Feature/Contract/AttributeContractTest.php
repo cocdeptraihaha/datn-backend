@@ -25,6 +25,7 @@ class AttributeContractTest extends TenantApiTestCase
         'value',
         'label',
         'color_code',
+        'products_count',
         'created_at',
         'updated_at',
     ];
@@ -119,6 +120,36 @@ class AttributeContractTest extends TenantApiTestCase
         $this->assertJsonKeys($response, self::VALUE_KEYS);
         $response->assertJsonPath('message', 'Thêm giá trị thuộc tính thành công');
         $response->assertJsonPath('data.attribute_id', $id);
+    }
+
+    public function test_update_value_returns_attribute_value_inside_data_with_products_count(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $id = $this->postJson($this->adminUrl('admin/attributes'), [
+            'name' => 'Màu sắc',
+            'code' => 'color',
+            'type' => 'color',
+        ])->json('data.id');
+
+        $valueId = $this->postJson($this->adminUrl("admin/attributes/{$id}/values"), [
+            'value' => 'red',
+        ])->assertCreated()->json('data.id');
+
+        $response = $this->putJson($this->adminUrl("admin/attributes/values/{$valueId}"), [
+            'value' => 'crimson',
+            'label' => 'Đỏ thắm',
+            'color_code' => '#DC143C',
+        ])->assertOk();
+
+        $this->assertJsonKeys($response, self::VALUE_KEYS);
+        $response->assertJsonPath('message', 'Cập nhật giá trị thuộc tính thành công');
+        $response->assertJsonPath('data.id', $valueId);
+        $response->assertJsonPath('data.attribute_id', $id);
+        $response->assertJsonPath('data.value', 'crimson');
+        $response->assertJsonPath('data.label', 'Đỏ thắm');
+        $response->assertJsonPath('data.color_code', '#DC143C');
+        $response->assertJsonPath('data.products_count', 0);
     }
 
     public function test_destroy_endpoints_keep_the_message_only_body(): void

@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Models\UserTenant;
 use App\Services\Orders\OrderLifecycleService;
 use Illuminate\Http\Request;
@@ -15,9 +16,18 @@ class OrderResource extends JsonResource
 {
     protected bool $adminDetail = false;
 
+    protected bool $includeAllowedActions = false;
+
     public function withAdminDetail(bool $enabled = true): self
     {
         $this->adminDetail = $enabled;
+
+        return $this;
+    }
+
+    public function withAllowedActions(bool $enabled = true): self
+    {
+        $this->includeAllowedActions = $enabled;
 
         return $this;
     }
@@ -47,7 +57,19 @@ class OrderResource extends JsonResource
                 array_key_exists('uses_bank_hub', $this->resource->getAttributes()),
                 fn () => (bool) $this->uses_bank_hub,
             ),
-            'items' => OrderItemResource::collection($this->whenLoaded('items')),
+            'items' => $this->whenLoaded('items', function () {
+                $returnable = $this->adminDetail ? $this->returnableQuantities() : [];
+
+                return $this->items->map(function ($item) use ($returnable) {
+                    $resource = OrderItemResource::make($item);
+
+                    if ($this->adminDetail) {
+                        $resource->withReturnableQuantity((int) ($returnable[$item->id] ?? 0));
+                    }
+
+                    return $resource->resolve();
+                })->all();
+            }),
             'returns' => OrderReturnResource::collection($this->whenLoaded('returns')),
             'customer' => $this->whenLoaded('customer', fn () => $this->customer
                 ? CustomerSummaryResource::make($this->customer)
@@ -71,7 +93,10 @@ class OrderResource extends JsonResource
                 'completed_at' => $this->completed_at?->toIso8601String(),
                 'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             ]),
-            'allowed_actions' => $this->when($this->adminDetail, fn () => $this->allowedActions()),
+            'allowed_actions' => $this->when(
+                $this->adminDetail || $this->includeAllowedActions,
+                fn () => $this->allowedActions(),
+            ),
             'payment_events' => $this->when(
                 $this->adminDetail && $this->relationLoaded('paymentEvents'),
                 fn () => $this->paymentEvents->map(fn ($event): array => [
@@ -150,7 +175,54 @@ class OrderResource extends JsonResource
             }
         }
 
+        if ($has('returns.process')
+            && $has('returns.restock')
+            && $this->fulfillment_status === 'delivered'
+            && $this->status !== 'cancelled'
+            && array_sum($this->returnableQuantities()) > 0) {
+            $actions[] = 'return_to_inventory';
+        }
+
         return $actions;
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function returnableQuantities(): array
+    {
+        $returns = $this->relationLoaded('returns') ? $this->returns : $this->returns()->get();
+        $items = $this->relationLoaded('items') ? $this->items : $this->items()->get();
+
+        $legacyFull = $returns->contains(fn (OrderReturn $return) => $return->items === null);
+        $returned = [];
+
+        if ($legacyFull) {
+            foreach ($items as $item) {
+                $returned[(int) $item->id] = (int) $item->quantity;
+            }
+        } else {
+            foreach ($returns as $return) {
+                foreach (($return->items ?? []) as $line) {
+                    $id = (int) ($line['order_item_id'] ?? 0);
+                    $returned[$id] = ($returned[$id] ?? 0) + (int) ($line['quantity'] ?? 0);
+                }
+            }
+        }
+
+        $result = [];
+
+        foreach ($items as $item) {
+            if (! $item->variant_id) {
+                $result[(int) $item->id] = 0;
+
+                continue;
+            }
+
+            $result[(int) $item->id] = max(0, (int) $item->quantity - ($returned[(int) $item->id] ?? 0));
+        }
+
+        return $result;
     }
 
     private function lifecycleAllows(string $axis, string $target): bool

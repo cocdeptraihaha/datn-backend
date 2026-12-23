@@ -4,6 +4,7 @@ namespace App\Services\Customer;
 
 use App\Models\Customer;
 use App\Models\CustomerAccount;
+use App\Models\Order;
 use App\Services\Auth\AccessTokenService;
 use Carbon\CarbonInterface;
 
@@ -34,6 +35,28 @@ class CustomerSessionService
             'customer',
             'tenant:'.$tenantId,
         ]);
+    }
+
+    public function attachGuestOrders(Customer $customer, string $verifiedEmail): int
+    {
+        $email = mb_strtolower(trim($verifiedEmail));
+
+        if ($email === '') {
+            return 0;
+        }
+
+        $guestCustomerIds = Customer::query()
+            ->select('id')
+            ->whereNull('customer_account_id');
+
+        return Order::query()
+            ->whereNotNull('customer_email')
+            ->whereRaw('LOWER(TRIM(customer_email)) = ?', [$email])
+            ->where(function ($query) use ($guestCustomerIds): void {
+                $query->whereNull('customer_id')
+                    ->orWhereIn('customer_id', $guestCustomerIds);
+            })
+            ->update(['customer_id' => $customer->id]);
     }
 
     public function issueToken(CustomerAccount $account): string

@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\Merchant\MediaController;
 use App\Http\Controllers\Api\Merchant\OrderController;
 use App\Http\Controllers\Api\Merchant\OrderNotificationController;
 use App\Http\Controllers\Api\Merchant\OrderRefundController;
+use App\Http\Controllers\Api\Merchant\OrderServiceRequestController;
 use App\Http\Controllers\Api\Merchant\PaymentReconciliationController;
 use App\Http\Controllers\Api\Merchant\PaymentReportController;
 use App\Http\Controllers\Api\Merchant\ProductController;
@@ -106,6 +107,7 @@ Route::middleware('tenant.permission:attributes.manage')->group(function () {
     Route::patch('/attributes/{attribute}', [AttributeController::class, 'update']);
     Route::delete('/attributes/{attribute}', [AttributeController::class, 'destroy']);
     Route::post('/attributes/{id}/values', [AttributeController::class, 'storeValue']);
+    Route::put('/attributes/values/{valueId}', [AttributeController::class, 'updateValue']);
     Route::delete('/attributes/values/{valueId}', [AttributeController::class, 'destroyValue']);
 });
 
@@ -140,11 +142,14 @@ Route::put('/reviews/{id}/status', [ReviewController::class, 'updateStatus'])->m
 Route::middleware('tenant.permission:orders.view')->group(function () {
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{id}', [OrderController::class, 'show']);
+    Route::get('/orders/{id}/requests', [OrderServiceRequestController::class, 'index'])->whereNumber('id');
     Route::get('/order-notifications', [OrderNotificationController::class, 'index']);
     Route::get('/order-notifications/{id}', [OrderNotificationController::class, 'show'])->whereNumber('id');
     Route::put('/order-notifications/{id}/read', [OrderNotificationController::class, 'read'])->whereNumber('id');
 });
 Route::put('/orders/{id}/status', [OrderController::class, 'updateStatus'])->middleware('tenant.permission:orders.update_status');
+Route::post('/orders/{id}/requests/{requestId}/decision', [OrderServiceRequestController::class, 'decide'])
+    ->middleware('tenant.permission:orders.update_status')->whereNumber('id')->whereNumber('requestId');
 
 // COD money events are separate from the order status: collection is staff
 // work, remittance is an owner/admin reconciliation step.
