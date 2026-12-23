@@ -68,7 +68,7 @@ Forbidden patterns (found during the 2026-11 test audit):
   (Exception: auth/host/permission boundaries, where the status code *is* the
   contract.)
 
-Before deleting a test, name the retained test that asserts the same contract
+Before deleting a permanent core test, name the retained test that asserts the same contract
 more completely. If no keeper exists, port the unique assertion first.
 
 Budget: keep net new test lines per change under ~400. Keep the test +
@@ -77,6 +77,14 @@ test-support lines below roughly half of all tracked lines
 
 Gate: `composer test` and `composer lint` must both pass.
 
+## DATN test retention
+
+Keep permanent tests only for core functions in the approved DATN metric (currently F-01 through F-21 in `tailieu/02-cam-ket-metric/Metric.docx`), including their failure paths, tenant isolation and permissions. Before adding a case, identify the distinct regression it would catch. Reuse or extend an existing case if it already exercises that behavior. Combine equivalent inputs in a parameterized test and keep only representative values and meaningful boundaries. Avoid repeating the same assertion across layers unless each layer catches a different failure. Explain any net increase in permanent cases in the handoff.
+
+For non-core changes, create temporary cases, run them and record the result. Once all temporary cases pass, remove those cases and their temporary fixtures before committing and rerun the affected permanent suite. If any case fails or cannot run, retain the reproducer locally and report the blocker. Never discard a failing test to obtain a green run.
+
 ## DATN shared project memory
+
+For DATN backend work, use OpenCode from the workspace root with `--model fpt/DeepSeek-V4.1-Flash-1214`. Follow the workspace role and approval rules.
 
 When this checkout is inside DATN, read the [vault handbook](../Obsidian/00-Bat-dau/Bo-nho-agent.md) and follow the workspace [AGENTS.md](../AGENTS.md); when cloning only this repo, read [docs/AGENT_CONTEXT.md](docs/AGENT_CONTEXT.md).
