@@ -99,6 +99,7 @@ Route::middleware('tenant.permission:attributes.manage')->group(function () {
     Route::patch('/attributes/{attribute}', [AttributeController::class, 'update']);
     Route::delete('/attributes/{attribute}', [AttributeController::class, 'destroy']);
     Route::post('/attributes/{id}/values', [AttributeController::class, 'storeValue']);
+    Route::put('/attributes/values/{valueId}', [AttributeController::class, 'updateValue']);
     Route::delete('/attributes/values/{valueId}', [AttributeController::class, 'destroyValue']);
 });
 
