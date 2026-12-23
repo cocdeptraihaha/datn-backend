@@ -12,8 +12,10 @@ use App\Models\TenantStatusHistory;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Platform\DomainService;
+use App\Services\Platform\PlatformSettingsService;
 use App\Services\Platform\PlatformStatsService;
 use Database\Factories\TenantFactory;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -242,12 +244,69 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $this->assertSame(100000.0, app(PlatformStatsService::class)->mrr());
     }
 
+    public function test_unchanged_settings_skip_history(): void
+    {
+        $actor = User::factory()->create();
+        $service = app(PlatformSettingsService::class);
+
+        $settings = [
+            'platform.support_email' => 'support@tenantify.local',
+            'platform.maintenance' => [
+                'enabled' => true,
+                'scopes' => ['storefront', 'merchant_admin'],
+                'message' => 'Test',
+            ],
+        ];
+
+        $service->update($settings, $actor);
+
+        $service->update([
+            'platform.support_email' => 'support@tenantify.local',
+            'platform.maintenance' => [
+                'enabled' => true,
+                'scopes' => ['merchant_admin', 'storefront'],
+                'message' => 'Test',
+            ],
+        ], $actor);
+
+        $history = $service->history();
+        $this->assertCount(1, $history);
+        $this->assertSame('platform.maintenance', $history[0]['key']);
+
+        $id = $history[0]['id'];
+        $service->restore($id, $actor);
+        $service->restore($id, $actor);
+
+        $this->assertCount(2, $service->history());
+    }
+
     public function test_superadmin_can_update_platform_settings(): void
     {
         $superadmin = User::factory()->create(['is_super_admin' => true]);
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'maint-shop', 'status' => 'active']));
         $tenant->domains()->create(['domain' => 'maint-shop.localhost']);
         Sanctum::actingAs($superadmin);
+
+        config(['broadcasting.default' => 'reverb']);
+
+        Broadcast::shouldReceive('connection')
+            ->with('reverb')
+            ->times(3)
+            ->andReturnSelf();
+
+        Broadcast::shouldReceive('broadcast')
+            ->with(['platform.maintenance'], 'maintenance.changed', [])
+            ->times(3);
+
+        $this->get('http://platform.localhost/api/maintenance-status/storefront')
+            ->assertOk()
+            ->assertExactJson([
+                'enabled' => false,
+                'message' => '',
+            ]);
+
+        $this->get('http://platform.localhost/api/maintenance-status/invalid')
+            ->assertNotFound();
 
         $updated = $this->putJson('http://platform.localhost/api/superadmin/settings', [
             'settings' => [
@@ -257,6 +316,20 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             'reason' => 'Cập nhật cấu hình demo',
         ])->assertOk()
             ->assertJsonPath('data.maintenance.enabled', true);
+
+        $this->get('http://platform.localhost/api/maintenance-status/storefront')
+            ->assertOk()
+            ->assertExactJson([
+                'enabled' => true,
+                'message' => 'Bảo trì thử nghiệm',
+            ]);
+
+        $this->get('http://platform.localhost/api/maintenance-status/merchant_admin')
+            ->assertOk()
+            ->assertExactJson([
+                'enabled' => false,
+                'message' => '',
+            ]);
 
         $settings = $updated->json('data.settings');
         $this->assertSame('help@example.test', $settings['platform.support_email']['value']);
@@ -283,6 +356,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             ->assertStatus(422);
         $emailEntry = collect($history->json('data'))->first(fn ($entry) => $entry['key'] === 'platform.support_email' && $entry['new_value'] === 'help@example.test');
         $this->assertNotNull($emailEntry);
+        $this->assertSame($superadmin->name, $emailEntry['actor_name']);
         $this->assertSame('support@tenantify.local', $emailEntry['old_value']);
 
         $restored = $this->postJson("http://platform.localhost/api/superadmin/settings/history/{$emailEntry['id']}/restore")
@@ -293,6 +367,30 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             'settings' => ['platform.maintenance' => ['enabled' => false, 'scopes' => ['storefront'], 'message' => 'Bảo trì']],
         ])->assertOk();
         $this->getJson('http://maint-shop.localhost/api/tenant-info')->assertOk();
+
+        $this->get('http://platform.localhost/api/maintenance-status/storefront')
+            ->assertOk()
+            ->assertExactJson([
+                'enabled' => false,
+                'message' => '',
+            ]);
+
+        $latestHistoryId = PlatformSettingHistory::query()
+            ->where('key', 'platform.maintenance')
+            ->latest('id')
+            ->value('id');
+
+        $this->assertNotNull($latestHistoryId);
+
+        $this->post("http://platform.localhost/api/superadmin/settings/history/{$latestHistoryId}/restore")
+            ->assertSuccessful();
+
+        $this->get('http://platform.localhost/api/maintenance-status/storefront')
+            ->assertOk()
+            ->assertExactJson([
+                'enabled' => true,
+                'message' => 'Bảo trì thử nghiệm',
+            ]);
 
         $this->postJson('http://platform.localhost/api/superadmin/settings/test-email', [
             'email' => 'help@example.test',

@@ -82,7 +82,25 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                'allowed_origins' => array_map('trim', explode(',', env('REVERB_ALLOWED_ORIGINS', 'localhost,127.0.0.1'))),
+                'allowed_origins' => (static function (): array {
+                    $origins = array_values(array_filter(
+                        array_map(
+                            static fn (string $origin): string => trim($origin),
+                            explode(',', (string) env('REVERB_ALLOWED_ORIGINS', 'localhost,127.0.0.1'))
+                        ),
+                        static fn (string $origin): bool => $origin !== ''
+                    ));
+
+                    $root = trim((string) env('TENANCY_ROOT_DOMAIN', 'localhost'));
+                    $isValidRoot = filter_var($root, FILTER_VALIDATE_IP) === false
+                        && filter_var($root, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+
+                    if ($isValidRoot && in_array($root, $origins, true)) {
+                        $origins[] = '*.'.$root;
+                    }
+
+                    return array_values(array_unique($origins));
+                })(),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
                 'max_connections' => env('REVERB_APP_MAX_CONNECTIONS'),

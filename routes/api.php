@@ -33,6 +33,9 @@ use App\Http\Controllers\Api\SuperAdmin\UnmatchedPaymentController;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/maintenance-status/{scope}', [PlatformSettingController::class, 'status'])
+    ->whereIn('scope', ['storefront', 'merchant_admin']);
+
 Route::post('/webhooks/sepay-bank-hub', BankHubIpnController::class);
 Route::middleware('host.scope:auth')->post('/webhooks/sepay-saas', SaasWebhookController::class);
 

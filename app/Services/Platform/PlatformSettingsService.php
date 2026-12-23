@@ -88,6 +88,9 @@ class PlatformSettingsService
             }
 
             $oldRaw = $this->get($key);
+            if ($this->sameValue($key, $oldRaw, $value)) {
+                continue;
+            }
             $oldEncoded = $this->encodeForStorage($definition, $oldRaw);
             $newEncoded = $this->encodeForStorage($definition, $value);
 
@@ -124,6 +127,12 @@ class PlatformSettingsService
     public function history(): array
     {
         return PlatformSettingHistory::query()
+            ->addSelect([
+                'actor_name' => User::query()
+                    ->select('name')
+                    ->whereColumn('users.id', 'platform_setting_histories.actor_id')
+                    ->limit(1),
+            ])
             ->whereIn('key', array_keys($this->definitions()))
             ->orderByDesc('id')
             ->get()
@@ -134,6 +143,7 @@ class PlatformSettingsService
                 'new_value' => $this->publicHistoryValue($entry->key, $entry->is_secret, $entry->new_value),
                 'is_secret' => $entry->is_secret,
                 'actor_id' => $entry->actor_id,
+                'actor_name' => $entry->actor_name,
                 'reason' => $entry->reason,
                 'created_at' => $entry->created_at?->toIso8601String(),
             ])
@@ -151,6 +161,10 @@ class PlatformSettingsService
 
         $target = $this->decodeValue($definition, $entry->old_value);
         $current = $this->get($entry->key);
+        if ($this->sameValue($entry->key, $current, $target)) {
+            return $this->publicSettings();
+        }
+
         $secret = (bool) ($definition['secret'] ?? false);
 
         $row = PlatformSetting::query()->firstOrNew(['key' => $entry->key]);
@@ -289,5 +303,25 @@ class PlatformSettingsService
         $definition = $this->definitions()[$key] ?? ['type' => 'string'];
 
         return $this->decodeValue($definition, $stored);
+    }
+
+    private function sameValue(string $key, mixed $a, mixed $b): bool
+    {
+        if ($key === 'platform.maintenance' && is_array($a) && is_array($b)) {
+            if (isset($a['scopes']) && is_array($a['scopes'])) {
+                $a['scopes'] = array_unique($a['scopes']);
+                sort($a['scopes']);
+            }
+
+            if (isset($b['scopes']) && is_array($b['scopes'])) {
+                $b['scopes'] = array_unique($b['scopes']);
+                sort($b['scopes']);
+            }
+
+            ksort($a);
+            ksort($b);
+        }
+
+        return $a === $b;
     }
 }
