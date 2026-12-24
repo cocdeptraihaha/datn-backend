@@ -3,6 +3,7 @@
 namespace Tests\Feature\Contract;
 
 use App\Models\InventoryLevel;
+use App\Models\InventoryMovement;
 use App\Models\Location;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -90,6 +91,184 @@ class ReturnContractTest extends TenantApiTestCase
             'on_hand' => 2,
             'available' => 2,
         ]);
+    }
+
+    public function test_restock_requires_existing_active_default_location_and_rolls_back_without_one(): void
+    {
+        $this->actingAsTenantRole('owner');
+        [$order, $variants, $items] = $this->makeDeliveredOrderWithoutLocation([['stock' => 0, 'quantity' => 2]]);
+        [$variant] = $variants;
+        [$item] = $items;
+
+        $this->assertSame(0, Location::query()->count());
+        $this->assertSame(0, InventoryLevel::query()->count());
+        $this->assertSame(0, InventoryMovement::query()->count());
+
+        $created = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
+            'reason' => 'Hàng về chờ nhập kho',
+            'status' => 'received',
+            'image_media_ids' => [],
+            'items' => [['order_item_id' => $item->id, 'quantity' => 1]],
+            'idempotency_key' => (string) Str::uuid(),
+        ])->assertCreated()->assertJsonPath('data.status', 'received');
+
+        $returnId = (int) $created->json('data.id');
+        $beforeReturn = OrderReturn::query()->findOrFail($returnId);
+        $orderBefore = $order->fresh()->only(['status', 'fulfillment_status', 'financial_status']);
+
+        $this->postJson($this->adminUrl('admin/returns/'.$returnId.'/restock'))
+            ->assertStatus(400)
+            ->assertJsonStructure(['error']);
+
+        $afterReturn = OrderReturn::query()->findOrFail($returnId);
+
+        $this->assertSame('received', $afterReturn->status);
+        $this->assertSame($beforeReturn->items, $afterReturn->items);
+        $this->assertSame($beforeReturn->reason, $afterReturn->reason);
+        $this->assertSame(1, OrderReturn::query()->where('order_id', $order->id)->count());
+        $this->assertSame($orderBefore, $order->fresh()->only(['status', 'fulfillment_status', 'financial_status']));
+        $this->assertSame(0, (int) $variant->fresh()->stock_quantity);
+        $this->assertSame(0, Location::query()->count());
+        $this->assertSame(0, InventoryLevel::query()->count());
+        $this->assertSame(0, InventoryMovement::query()->count());
+
+        $location = Location::create([
+            'name' => 'Kho mặc định',
+            'code' => 'DEF-'.uniqid(),
+            'is_default' => true,
+            'is_active' => true,
+            'is_fulfillment' => true,
+        ]);
+
+        $this->postJson($this->adminUrl('admin/returns/'.$returnId.'/restock'))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'restocked');
+
+        $this->assertSame('restocked', OrderReturn::query()->findOrFail($returnId)->status);
+        $this->assertSame(1, Location::query()->count());
+        $this->assertSame(1, InventoryLevel::query()->count());
+        $this->assertDatabaseHas('inventory_levels', [
+            'location_id' => $location->id,
+            'variant_id' => $variant->id,
+            'on_hand' => 1,
+            'available' => 1,
+        ]);
+        $this->assertDatabaseHas('inventory_movements', [
+            'location_id' => $location->id,
+            'variant_id' => $variant->id,
+            'quantity_delta' => 1,
+            'action_type' => 'return_restock',
+        ]);
+        $this->assertSame(1, (int) $variant->fresh()->stock_quantity);
+    }
+
+    public function test_inactive_default_and_active_nondefault_locations_do_not_substitute_for_restock(): void
+    {
+        $this->actingAsTenantRole('owner');
+
+        $inactiveDefault = Location::create([
+            'name' => 'Kho mặc định ngừng dùng',
+            'code' => 'INACTIVE-'.uniqid(),
+            'is_default' => true,
+            'is_active' => false,
+            'is_fulfillment' => true,
+        ]);
+        $activeNonDefault = Location::create([
+            'name' => 'Kho phụ đang hoạt động',
+            'code' => 'SECONDARY-'.uniqid(),
+            'is_default' => false,
+            'is_active' => true,
+            'is_fulfillment' => true,
+        ]);
+
+        [$order, $variants, $items] = $this->makeDeliveredOrderWithoutLocation([['stock' => 0, 'quantity' => 2]]);
+        [$variant] = $variants;
+        [$item] = $items;
+
+        $created = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/returns'), [
+            'reason' => 'Hàng về chờ nhập kho',
+            'status' => 'received',
+            'image_media_ids' => [],
+            'items' => [['order_item_id' => $item->id, 'quantity' => 1]],
+            'idempotency_key' => (string) Str::uuid(),
+        ])->assertCreated();
+
+        $returnId = (int) $created->json('data.id');
+
+        $this->postJson($this->adminUrl('admin/returns/'.$returnId.'/restock'))
+            ->assertStatus(400)
+            ->assertJsonStructure(['error']);
+
+        $this->assertSame('received', OrderReturn::query()->findOrFail($returnId)->status);
+        $this->assertSame(2, Location::query()->count());
+        $this->assertSame(0, Location::query()->where('is_default', true)->where('is_active', true)->count());
+        $this->assertTrue($inactiveDefault->fresh()->is_default);
+        $this->assertFalse($inactiveDefault->fresh()->is_active);
+        $this->assertFalse($activeNonDefault->fresh()->is_default);
+        $this->assertTrue($activeNonDefault->fresh()->is_active);
+        $this->assertSame(0, InventoryLevel::query()->count());
+        $this->assertSame(0, InventoryMovement::query()->count());
+        $this->assertSame(0, (int) $variant->fresh()->stock_quantity);
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'confirmed',
+            'fulfillment_status' => 'delivered',
+            'financial_status' => 'pending',
+        ]);
+
+        [$secondOrder, $secondVariants, $secondItems] = $this->makeDeliveredOrderWithoutLocation([['stock' => 0, 'quantity' => 2]]);
+        [$secondVariant] = $secondVariants;
+        [$secondItem] = $secondItems;
+
+        $this->postJson($this->adminUrl('admin/orders/'.$secondOrder->id.'/returns'), [
+            'reason' => 'Nhập kho ngay khi thiếu kho mặc định',
+            'status' => 'restocked',
+            'image_media_ids' => [],
+            'items' => [['order_item_id' => $secondItem->id, 'quantity' => 1]],
+            'idempotency_key' => (string) Str::uuid(),
+        ])->assertStatus(400)->assertJsonPath('code', 'default_warehouse_missing');
+
+        $this->assertSame(0, OrderReturn::query()->where('order_id', $secondOrder->id)->count());
+        $this->assertSame(0, (int) $secondVariant->fresh()->stock_quantity);
+        $this->assertSame(2, Location::query()->count());
+        $this->assertSame(0, InventoryLevel::query()->count());
+        $this->assertSame(0, InventoryMovement::query()->count());
+        $this->assertDatabaseHas('orders', [
+            'id' => $secondOrder->id,
+            'status' => 'confirmed',
+            'fulfillment_status' => 'delivered',
+            'financial_status' => 'pending',
+        ]);
+
+        $validDefault = Location::create([
+            'name' => 'Kho mặc định',
+            'code' => 'DEF-'.uniqid(),
+            'is_default' => true,
+            'is_active' => true,
+            'is_fulfillment' => true,
+        ]);
+
+        $this->postJson($this->adminUrl('admin/returns/'.$returnId.'/restock'))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'restocked');
+
+        $this->assertSame(1, InventoryLevel::query()->count());
+        $this->assertSame(1, InventoryMovement::query()->count());
+        $this->assertDatabaseHas('inventory_levels', [
+            'location_id' => $validDefault->id,
+            'variant_id' => $variant->id,
+            'on_hand' => 1,
+            'available' => 1,
+        ]);
+        $this->assertDatabaseMissing('inventory_levels', ['location_id' => $activeNonDefault->id]);
+        $this->assertDatabaseMissing('inventory_levels', ['location_id' => $inactiveDefault->id]);
+        $this->assertDatabaseHas('inventory_movements', [
+            'location_id' => $validDefault->id,
+            'variant_id' => $variant->id,
+            'quantity_delta' => 1,
+            'action_type' => 'return_restock',
+        ]);
+        $this->assertSame(1, (int) $variant->fresh()->stock_quantity);
     }
 
     public function test_process_return_keeps_the_error_key_on_failure(): void
@@ -227,6 +406,53 @@ class ReturnContractTest extends TenantApiTestCase
         }
 
         return [$order, $variants, $items, $location];
+    }
+
+    /**
+     * @param  array<int, array{stock:int, quantity:int}>  $lines
+     * @return array{0: Order, 1: array<int, ProductVariant>, 2: array<int, OrderItem>}
+     */
+    private function makeDeliveredOrderWithoutLocation(array $lines): array
+    {
+        $order = Order::create([
+            'order_number' => 'ORD-PART-'.fake()->unique()->numerify('#####'),
+            'customer_name' => 'Khách trả hàng',
+            'customer_phone' => '0900000002',
+            'status' => 'confirmed',
+            'financial_status' => 'pending',
+            'fulfillment_status' => 'delivered',
+            'grand_total' => 100,
+            'shipping_address' => ['city' => 'HCMC'],
+        ]);
+        $variants = [];
+        $items = [];
+
+        foreach ($lines as $line) {
+            $product = Product::create([
+                'name' => 'Return item '.uniqid(),
+                'slug' => 'return-item-'.uniqid(),
+            ]);
+
+            $variant = ProductVariant::create([
+                'product_id' => $product->id,
+                'sku' => 'RET-'.uniqid(),
+                'price' => 100,
+                'stock_quantity' => $line['stock'],
+            ]);
+
+            $variants[] = $variant;
+            $items[] = OrderItem::create([
+                'order_id' => $order->id,
+                'variant_id' => $variant->id,
+                'product_name' => 'Return item',
+                'sku' => $variant->sku,
+                'price' => 100,
+                'quantity' => $line['quantity'],
+                'total' => 100 * $line['quantity'],
+            ]);
+        }
+
+        return [$order, $variants, $items];
     }
 
     public function test_partial_return_restock_is_idempotent_and_tracks_remaining(): void

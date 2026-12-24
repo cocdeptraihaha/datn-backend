@@ -10,6 +10,7 @@ use App\Models\OrderRefund;
 use App\Models\OrderReturn;
 use App\Models\OrderServiceRequest;
 use App\Support\Money;
+use App\Support\OrderRequestData;
 use Illuminate\Support\Collection;
 
 class AfterSaleAccountingService
@@ -133,25 +134,8 @@ class AfterSaleAccountingService
     {
         $items = $this->orderItems($order);
         $returns = OrderReturn::query()->where('order_id', $order->id)->get();
-        $full = $returns->contains(fn (OrderReturn $return): bool => $return->items === null);
-        $returned = [];
 
-        if ($full) {
-            foreach ($items as $item) {
-                $returned[(int) $item->id] = (int) $item->quantity;
-            }
-
-            return $returned;
-        }
-
-        foreach ($returns as $return) {
-            foreach (($return->items ?? []) as $line) {
-                $id = (int) ($line['order_item_id'] ?? 0);
-                $returned[$id] = ($returned[$id] ?? 0) + (int) ($line['quantity'] ?? 0);
-            }
-        }
-
-        return $returned;
+        return OrderRequestData::returnedQuantities($items, $returns);
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Http\Requests\Tenant\RecordCodCollectionRequest;
 use App\Http\Requests\Tenant\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
+use App\Models\Fulfillment;
 use App\Models\Order;
 use App\Models\UserTenant;
 use App\Services\Inventory\InventoryService;
@@ -138,6 +139,8 @@ class OrderController extends Controller
                     $this->inventory->dispatchForOrder($order);
                 }
 
+                $this->syncFulfillmentRecord($order, $previousFulfillment);
+
                 DashboardCache::forgetAfterCommit();
 
                 return $order;
@@ -153,6 +156,35 @@ class OrderController extends Controller
             OrderResource::make($order->fresh(['items', 'customer']))->withAllowedActions(),
             'Cập nhật trạng thái đơn hàng thành công.',
         );
+    }
+
+    private function syncFulfillmentRecord(Order $order, ?string $previousFulfillment): void
+    {
+        if ($order->fulfillment_status === 'fulfilled' && $previousFulfillment === 'unfulfilled') {
+            $fulfillment = Fulfillment::query()
+                ->where('order_id', $order->id)
+                ->orderByDesc('id')
+                ->first();
+
+            if ($fulfillment === null) {
+                Fulfillment::create([
+                    'order_id' => $order->id,
+                    'status' => 'shipped',
+                ]);
+            } elseif ($fulfillment->status === 'pending') {
+                $fulfillment->update(['status' => 'shipped']);
+            }
+
+            return;
+        }
+
+        if ($order->fulfillment_status === 'delivered' && $previousFulfillment === 'fulfilled') {
+            Fulfillment::query()
+                ->where('order_id', $order->id)
+                ->orderByDesc('id')
+                ->first()
+                ?->update(['status' => 'delivered']);
+        }
     }
 
     /**

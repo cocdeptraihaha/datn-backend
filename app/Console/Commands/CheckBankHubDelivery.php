@@ -313,8 +313,8 @@ class CheckBankHubDelivery extends Command
             return (int) $value;
         }
 
-        if (is_string($value) && preg_match('/\A[0-9]{1,18}\z/', $value) === 1) {
-            return (int) $value;
+        if (is_string($value) && preg_match('/\A([0-9]{1,18})(?:\.0+)?\z/', $value, $matches) === 1) {
+            return (int) $matches[1];
         }
 
         return null;

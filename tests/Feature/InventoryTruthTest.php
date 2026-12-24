@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\InventoryLevel;
 use App\Models\Location;
 use App\Models\ProductVariant;
+use App\Services\Inventory\InventoryService;
 use Tests\TenantApiTestCase;
 
 class InventoryTruthTest extends TenantApiTestCase
@@ -118,6 +119,46 @@ class InventoryTruthTest extends TenantApiTestCase
 
         $this->assertSame(1, Location::count());
         $this->assertSame(3, $variant->fresh()->stock_quantity);
+    }
+
+    public function test_after_sale_hold_across_locations_is_released_once_and_cannot_be_committed_twice(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $primary = $this->makeLocation();
+        $secondary = Location::create([
+            'name' => 'Secondary', 'code' => 'SUB', 'is_default' => false,
+            'is_active' => true, 'is_fulfillment' => true,
+        ]);
+        $variant = $this->makeCheckoutVariant(price: '100000.00', stock: 0);
+        foreach ([$primary->id => 3, $secondary->id => 4] as $id => $quantity) {
+            InventoryLevel::create([
+                'location_id' => $id, 'variant_id' => $variant->id,
+                'on_hand' => $quantity, 'available' => $quantity, 'committed' => 0, 'incoming' => 0,
+            ]);
+        }
+
+        $inventory = app(InventoryService::class);
+        $available = fn () => InventoryLevel::where('variant_id', $variant->id)
+            ->orderBy('location_id')->pluck('available')->all();
+        $this->assertCount(2, $inventory->reserveAfterSale($variant->id, 5, 'hold-release'));
+        $this->assertSame([0, 2], $available());
+        $this->assertSame(2, $variant->fresh()->stock_quantity);
+        $this->assertSame(2, $inventory->releaseAfterSale('hold-release'));
+        $this->assertSame(0, $inventory->releaseAfterSale('hold-release'));
+        $this->assertSame([3, 4], $available());
+        $this->assertSame(7, $variant->fresh()->stock_quantity);
+
+        $inventory->reserveAfterSale($variant->id, 5, 'hold-commit');
+        $this->assertSame(2, $inventory->commitAfterSale('hold-commit'));
+        try {
+            $inventory->commitAfterSale('hold-commit');
+            $this->fail('A consumed hold must not be committed twice.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('RESERVATION_MISSING', $exception->getMessage());
+        }
+        $this->assertSame([0, 2], $available());
+        $this->assertSame(2, (int) InventoryLevel::where('variant_id', $variant->id)->sum('on_hand'));
+        $this->assertSame(2, $variant->fresh()->stock_quantity);
     }
 
     /**

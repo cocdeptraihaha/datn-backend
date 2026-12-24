@@ -4,6 +4,7 @@ namespace App\Services\Returns;
 
 use App\Exceptions\CheckoutException;
 use App\Models\AfterSaleRequest;
+use App\Models\Location;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderReturn;
@@ -228,6 +229,24 @@ class ReturnService
 
     private function restockItems(Order $order, ?array $items): void
     {
+        $location = Location::query()
+            ->where('is_default', true)
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first();
+
+        if ($location === null) {
+            throw new CheckoutException(
+                'default_warehouse_missing',
+                'Không tìm thấy kho mặc định đang hoạt động để nhập lại kho.',
+                [],
+                400,
+            );
+        }
+
+        $locationId = (int) $location->id;
+
         if ($items === null) {
             $items = $order->items
                 ->map(fn (OrderItem $item) => [
@@ -250,7 +269,7 @@ class ReturnService
                 continue;
             }
 
-            $this->inventoryService->restock((int) $item->variant_id, $quantity);
+            $this->inventoryService->restock((int) $item->variant_id, $quantity, $locationId);
         }
     }
 
