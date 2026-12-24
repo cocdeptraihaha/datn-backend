@@ -27,6 +27,7 @@ class OwnershipTransferController extends Controller
         $validated = $request->validate([
             'target_user_id' => 'required|integer|exists:users,id',
             'target_email' => 'required|email',
+            'expected_owner_id' => 'required|integer|min:1',
             'confirm' => 'required|boolean',
             'reason' => 'required|string|max:1000',
         ]);
@@ -39,6 +40,7 @@ class OwnershipTransferController extends Controller
             $validated['target_email'],
             (bool) $validated['confirm'],
             $validated['reason'],
+            (int) $validated['expected_owner_id'],
             $request->user(),
         );
 

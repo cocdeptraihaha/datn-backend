@@ -88,7 +88,7 @@ class OwnershipTransferService
             ],
             'confirmation' => [
                 'target_email' => $target->email,
-                'requires' => ['target_user_id', 'target_email', 'confirm=true', 'reason'],
+                'requires' => ['target_user_id', 'target_email', 'expected_owner_id', 'confirm=true', 'reason'],
             ],
         ];
     }
@@ -96,7 +96,7 @@ class OwnershipTransferService
     /**
      * @return array<string, mixed>
      */
-    public function execute(Tenant $tenant, int $targetUserId, string $targetEmail, bool $confirm, string $reason, User $actor): array
+    public function execute(Tenant $tenant, int $targetUserId, string $targetEmail, bool $confirm, string $reason, int $expectedOwnerId, User $actor): array
     {
         if (! $confirm) {
             throw ValidationException::withMessages(['confirm' => ['Cần xác nhận chuyển chủ sở hữu.']]);
@@ -121,7 +121,7 @@ class OwnershipTransferService
         $preview = $this->preview($tenant, $target->id);
         $currentOwnerId = (int) $preview['current_owner']['id'];
 
-        $transfer = DB::connection($this->centralConnection())->transaction(function () use ($tenant, $target, $actor, $reason, $currentOwnerId, $preview) {
+        $transfer = DB::connection($this->centralConnection())->transaction(function () use ($tenant, $target, $actor, $reason, $currentOwnerId, $expectedOwnerId, $preview) {
             $lockedTenant = Tenant::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
 
             $owners = UserTenant::query()
@@ -132,6 +132,10 @@ class OwnershipTransferService
 
             if ($owners->count() !== 1 || (int) $owners->first()->user_id !== $currentOwnerId) {
                 throw ValidationException::withMessages(['tenant' => ['Chủ sở hữu đã thay đổi trong lúc chuyển; tải lại trước khi xác nhận.']]);
+            }
+
+            if ((int) $owners->first()->user_id !== $expectedOwnerId) {
+                throw ValidationException::withMessages(['expected_owner_id' => ['Chủ sở hữu đã thay đổi kể từ lần xem trước; hãy tải lại xem trước rồi xác nhận lại.']]);
             }
 
             $oldMembership = UserTenant::query()
