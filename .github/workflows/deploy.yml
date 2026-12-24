@@ -729,3 +729,36 @@ jobs:
               fi
               echo "healthcheck_http: $code"
             fi
+
+      - name: Verify public API and storefront
+        shell: bash
+        env:
+          STOREFRONT_URL: ${{ vars.PUBLIC_TEST_STOREFRONT_URL }}
+        run: |
+          set -euo pipefail
+          check() {
+            local label="$1" url="$2" code=000 attempt timestamp
+            for attempt in 1 2 3; do
+              if code=$(curl --silent --connect-timeout 5 --max-time 15 --output /dev/null \
+                --write-out '%{http_code}' -- "$url") && [[ "$code" == 200 ]]; then
+                break
+              fi
+              if [[ "$code" == 200 || -z "$code" ]]; then code=000; fi
+              if [[ "$attempt" != 3 ]]; then sleep 3; fi
+            done
+            timestamp=$(date -u +%FT%TZ)
+            printf '%s sha=%s endpoint=%s http=%s attempt=%s\n' \
+              "$timestamp" "$GITHUB_SHA" "$label" "$code" "$attempt" | tee -a "$GITHUB_STEP_SUMMARY"
+            [[ "$code" == 200 ]]
+          }
+
+          failed=0
+          check api_up https://api.tenantify.id.vn/up || failed=1
+          if [[ "$STOREFRONT_URL" =~ ^https://[a-z0-9][a-z0-9-]*\.tenantify\.id\.vn/?$ ]] &&
+             [[ ! "$STOREFRONT_URL" =~ ^https://(api|platform|www)\. ]]; then
+            check storefront "$STOREFRONT_URL" || failed=1
+          else
+            echo "::error::Set PUBLIC_TEST_STOREFRONT_URL to a dedicated HTTPS test shop homepage."
+            failed=1
+          fi
+          exit "$failed"
