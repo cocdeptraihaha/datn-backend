@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\SuperAdmin;
 
+use App\Exceptions\RenewalPreviewConflict;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\PlatformInvoice;
@@ -133,14 +134,30 @@ class SuperAdminSubscriptionController extends Controller
         return ApiResponse::paginated($subscriptions);
     }
 
+    public function renewPreview(Request $request, Subscription $subscription): JsonResponse
+    {
+        return ApiResponse::entity($this->billing->renewalPreview($subscription));
+    }
+
     public function renew(Request $request, Subscription $subscription): JsonResponse
     {
         $validated = $request->validate([
             'idempotency_key' => 'nullable|string|max:120',
+            'preview_token' => 'nullable|string|max:255',
         ]);
 
         try {
-            $result = $this->billing->renewSubscription($subscription, $request->user(), $validated['idempotency_key'] ?? null);
+            $result = $this->billing->renewSubscription(
+                $subscription,
+                $request->user(),
+                $validated['idempotency_key'] ?? null,
+                $validated['preview_token'] ?? null,
+            );
+        } catch (RenewalPreviewConflict $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'code' => $exception->errorCode,
+            ], 409);
         } catch (\RuntimeException $exception) {
             return response()->json([
                 'message' => $exception->getMessage(),

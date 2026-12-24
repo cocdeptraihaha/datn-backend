@@ -29,6 +29,8 @@ class SitePageService
         'PromoBanner',
         'IconCard',
         'CampaignBanner',
+        'SplitHeroSection',
+        'CategoryShowcase',
         'ProductGallery',
         'ProductHeading',
         'ProductPrice',

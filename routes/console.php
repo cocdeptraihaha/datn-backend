@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CustomerEmailOtp;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -30,4 +31,9 @@ Schedule::command('metrics:aggregate-daily')
 
 Schedule::command('payments:expire-bank-hub')
     ->everyMinute()
+    ->withoutOverlapping();
+
+Schedule::command('model:prune', ['--model' => [CustomerEmailOtp::class]])
+    ->dailyAt('02:00')
+    ->timezone('Asia/Ho_Chi_Minh')
     ->withoutOverlapping();

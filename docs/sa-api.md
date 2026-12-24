@@ -105,7 +105,7 @@ Storefront (tenant host):
 
 Merchant admin (host root, auth merchant + tenant context):
 - `GET /api/admin/access-context` yêu cầu tài khoản là thành viên của cửa hàng.
-- `GET /api/admin/subscription` → gói hiệu lực của shop hiện tại `{subscription, status}`
+- `GET /api/admin/subscription` → gói hiệu lực của shop hiện tại `{subscription, status}` kèm trạng thái nhắc gia hạn (xem A4)
 - `GET /api/admin/feature-flags` → `{flags: {key: bool}}` theo thứ tự ưu tiên override > gói > mặc định
 - `GET /api/admin/announcements` → thông báo đã phát cho shop
 - `GET|POST /api/admin/support-tickets`, `GET /api/admin/support-tickets/{id}`,
@@ -121,8 +121,22 @@ Merchant admin (host root, auth merchant + tenant context):
 - `POST /tenants/{id}/subscription` `{plan_id, status?, ends_at?, trial_ends_at?, reason?, idempotency_key?}`
   → một gói hiệu lực trên mỗi shop; gửi lặp cùng `idempotency_key` trả lại bản cũ.
   Gói cũ bị `cancelled`; gói hiệu lực hết hạn bị coi là không hiệu lực.
-- `POST /subscriptions/{id}/renew` → gia hạn thêm 1 chu kỳ, phát hành hóa đơn pending
-  sandbox rồi thanh toán xác thực sandbox (có `idempotency_key`).
+- `GET /subscriptions/{id}/renew-preview` (quyền `subscriptions.manage`, chỉ đọc) → trả
+  `data: {billing_start, billing_end, amount, preview_token, invoices:[{id, invoice_number,
+  amount, billing_start, billing_end}]}`. Kỳ mới tính từ `max(now, ends_at)` và chu kỳ gói
+  (month/year không tràn). `invoices` là các hoá đơn `pending`, `kind=renewal`, cùng tenant,
+  subscription và plan, có đủ `billing_start`/`billing_end` với `start < end` và nằm trọn
+  trong kỳ mới (biên bao gồm), sắp theo `id`. `preview_token` là token xác nhận tất định
+  phủ subscription id/`ends_at`, ngày kỳ mới, giá và danh sách ứng viên.
+- `POST /subscriptions/{id}/renew` `{idempotency_key?, preview_token?}` → gia hạn thêm 1 chu kỳ,
+  phát hành hóa đơn pending sandbox rồi thanh toán xác thực sandbox. Khi có hoá đơn ứng viên
+  như trên, bắt buộc gửi đúng `preview_token`; thiếu token trả `409` `code:
+  renewal_preview_required`, token lệch trả `409` `code: renewal_preview_stale` (cần tải lại
+  preview và xác nhận lại), cả hai không ghi gì. Không có ứng viên thì giữ hành vi cũ khi
+  không gửi token. Replay idempotent được kiểm trước và kiểm lại sau khi khoá subscription.
+  Sau khi thanh toán thành công, trong cùng transaction, các hoá đơn ứng viên bị huỷ qua
+  `cancelInvoice` (audit `invoice.cancelled`) và ghi audit `subscription.renewed` kèm id
+  subscription, hoá đơn mới, giao dịch và các hoá đơn đã huỷ. Thiết lập `renewal_reminders_enabled` giữ nguyên.
 - `POST /subscriptions/{id}/cancel` `{reason?}`
 - `POST /subscriptions/{id}/expire` `{reason?}`
 
@@ -154,8 +168,15 @@ Merchant subscription / multi-shop:
   trong quản trị; thanh toán sandbox hợp lệ mới kích hoạt/gia hạn (kể cả cùng gói trước khi hết dùng thử).
   Gói trả phí hết kỳ: chuyển `expired`, **không tự gia hạn**, không tự tạo/đánh dấu hoá
   đơn đã trả. `php artisan subscriptions:process` xử lý theo thời gian.
-- `GET /api/admin/subscription` → `{subscription, status}` của đúng shop trong
-  `X-Tenant-Id` (gói hiệu lực; hết hạn/không có → `subscription: null, status: "none"`).
+- `GET /api/admin/subscription` → gói hiệu lực của đúng shop trong `X-Tenant-Id`:
+  `{subscription, status, renewal_reminders_enabled, can_manage_renewal_reminders, renewal_reminder}`
+  (hết hạn/không có → `subscription: null, status: "none"`, `renewal_reminders_enabled: false`).
+  `renewal_reminder` chỉ trả cho owner và gói hiệu lực: `{days_left, milestone_days, ends_at}` hoặc `null`.
+- `PATCH /api/admin/subscription/renewal-reminders` (middleware `tenant.role:owner`) body
+  `{renewal_reminders_enabled: bool, subscription_id: int}` → bật/tắt nhắc gia hạn cho đúng gói trả phí
+  đang hoạt động của shop hiện tại; trả lại cùng shape state của `GET /api/admin/subscription`.
+  `subscription_id` không thuộc shop hoặc gói không đủ điều kiện (không phải gói active trả phí hiệu lực
+  của shop, interval month/year, giá > 0, chưa có gói mới hơn) trả 422 `subscription_id`.
 
 ### A5 Dashboard
 - `GET /dashboard` (shape cũ giữ nguyên khi không có query mở rộng)
@@ -183,6 +204,7 @@ Merchant subscription / multi-shop:
   `environment=sandbox`, mặc định `amount=invoice.amount`, `reference=invoice.invoice_number`,
   `environment=sandbox`), `POST /invoices/{id}/refund` `{amount, reason?, idempotency_key?}`,
   `GET /invoices/{id}/reconcile`, `GET /invoices/{id}/payment-instructions`
+- `POST /invoices/{id}/cancel` (body rỗng, quyền `billing.manage`): chỉ hoá đơn `pending` (kể cả hoá đơn đã bị superseded) được huỷ sang `cancelled`; hoá đơn khác trả 422. Không xoá hoá đơn, không đổi subscription, ghi audit `invoice.cancelled`. Danh sách merchant/Super Admin lọc được `status=cancelled`; hoá đơn `cancelled` không có hướng dẫn thanh toán, không thanh toán/mô phỏng và không được ghi nhận thanh toán đến muộn.
 - `POST /invoices` `{tenant_id, plan_id?, amount?, coupon_code?, subscription_id?, notes?, billing_start?, billing_end?, expires_at?}`
   → tạo hóa đơn pending (`expires_at` mặc định now + `platform.billing.invoice_expiry_days`),
   áp coupon (kiểm hạn mức, hiệu lực, tăng redeemed_count).
@@ -231,11 +253,22 @@ Hướng dẫn thanh toán sandbox VietQR:
   `payment_instructions_available` true/false, không fake khi chưa cấu hình.
 
 Merchant invoice endpoints (host root, auth merchant; `/api/subscription/invoices`):
-- `GET /api/subscription/invoices?tenant_id&status&page&per_page` → hoá đơn các shop user là owner/admin.
-- `POST /api/subscription/invoices` `{tenant_id?, plan_id, coupon_code?, notes?, idempotency_key?}`:
+- `GET /api/subscription/invoices?tenant_id&status&page&per_page` (`status`: paid|pending|failed|cancelled|expired|active)
+  → hoá đơn các shop user là owner/admin, scope theo tenant user quản lý (`tenant_id` ngoài quyền bị bỏ qua),
+  mới nhất trước (`id` giảm dần), `meta.total` theo bộ lọc; không truyền `status` trả tất cả (giữ tương thích).
+  Bộ lọc và trường `status` trả về dùng chung `invoiceStatus` (chỉ tính khi đọc, không ghi lại cột `status` lưu):
+  `status=active` gồm hoá đơn `paid` (kể cả đã quá `expires_at`) và hoá đơn `pending` chưa quá hạn
+  (`expires_at` null hoặc `> now`); `status=expired` gồm hoá đơn lưu `status=expired` và hoá đơn `pending`
+  có `expires_at <= now` (mọi `kind`, kể cả legacy `manual`/`plan_change`); `status=pending` gồm hoá đơn
+  `pending` có `expires_at` null hoặc `> now`; `paid|failed|cancelled` lọc theo cột `status` lưu.
+  Hoá đơn `pending` đã quá hạn hiển thị `status=expired` trong danh sách/chi tiết nhưng dữ liệu lưu vẫn `pending`.
+- `POST /api/subscription/invoices` `{tenant_id?, plan_id, renewal_subscription_id?, coupon_code?, notes?, idempotency_key?}`:
   - `plan_id` **bắt buộc** và phải là gói `is_active=1`, chưa xoá. Giá, `subtotal`, chu kỳ
-    (`billing_start`/`billing_end` theo `interval` month|year) và `expires_at` (server + `platform.billing.invoice_expiry_days`)
-    do server suy ra từ gói; client gửi `amount` hoặc `expires_at` bị **422** (`prohibited`).
+    (`billing_start`/`billing_end` theo `interval` month|year) và `expires_at` do server suy ra từ gói;
+    client gửi `amount` hoặc `expires_at` bị **422** (`prohibited`). `expires_at` là now +
+    `platform.billing.invoice_expiry_days` cho `plan_change` và now + 15 phút cho hoá đơn `renewal` mới.
+  - `renewal_subscription_id?`: id gói hiệu lực (active/trialing còn hạn) đúng `plan_id` của tenant;
+    sai hoặc không còn là gói hiệu lực trả 422 `renewal_subscription_id`.
   - Tenant phải do user làm owner và đang `assigned` (active/suspended); nếu không 403/404.
   - Coupon phải khớp `plan_id`, `billing_interval`, còn hạn/lượt dùng (global + per-tenant
     `max_redemptions_per_tenant`); sai trả 422 `coupon_code`.
@@ -246,7 +279,11 @@ Merchant invoice endpoints (host root, auth merchant; `/api/subscription/invoice
       = gói hiệu lực`, billing period bắt đầu từ `ends_at` (hoặc now).
     * `plan_change`: mua gói mới/khác; `subscription_id = null`, `source_subscription_id = id
       subscription mới nhất của shop lúc tạo.
-  - Trả 201 hoá đơn pending sandbox (chưa ghi nhận thanh toán).
+  - Gửi lại yêu cầu renewal khi đã có hoá đơn `pending`, `kind=renewal` dùng lại được (cùng tenant,
+    plan, subscription và kỳ `billing_start`/`billing_end`, `expires_at > now`) trả **HTTP 200** đúng hoá
+    đơn cũ, không tạo trùng và **không cộng thêm hạn/gia hạn subscription** (`ends_at` giữ nguyên).
+    Không có hoá đơn dùng lại được thì trả **HTTP 201** hoá đơn pending sandbox mới với `expires_at` =
+    now + 15 phút (chưa ghi nhận thanh toán).
 - `GET /api/subscription/invoices/{invoice}` → trạng thái + `kind`, `subscription_id`,
   `source_subscription_id`, `payment_instructions`/`payment_instructions_available`/
   `payment_instructions_reason` (`unconfigured`|`not_payable`) + `reconciliation`.

@@ -2,6 +2,7 @@
 
 namespace App\Services\Platform;
 
+use App\Exceptions\RenewalPreviewConflict;
 use App\Models\Coupon;
 use App\Models\CouponRedemption;
 use App\Models\Plan;
@@ -179,19 +180,34 @@ class BillingService
         });
     }
 
+    public function cancelInvoice(PlatformInvoice $invoice, User $actor): PlatformInvoice
+    {
+        return DB::connection($this->centralConnection())->transaction(function () use ($invoice, $actor) {
+            $locked = PlatformInvoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['invoice' => ['Chỉ hoá đơn đang chờ thanh toán mới có thể hủy.']]);
+            }
+
+            $before = $locked->only(['status']);
+
+            $locked->forceFill(['status' => 'cancelled'])->save();
+
+            $this->audit->record($actor, 'invoice.cancelled', 'platform_invoice', $locked->id, 'success', null, [
+                'before' => $before,
+                'after' => ['status' => 'cancelled'],
+            ]);
+
+            return $locked->fresh();
+        });
+    }
+
     /**
      * @return array<string, mixed>
      */
     public function paymentInstructions(PlatformInvoice $invoice): array
     {
         $this->assertSandboxEnvironment();
-        $bank = (array) config('platform.billing.vietqr', []);
-
-        foreach (['bank_bin', 'account_number', 'account_holder'] as $field) {
-            if (empty($bank[$field])) {
-                throw new RuntimeException('Tài khoản ngân hàng sandbox cho VietQR chưa được cấu hình.');
-            }
-        }
 
         if ($invoice->status !== 'pending') {
             throw ValidationException::withMessages(['invoice' => ['Chỉ hoá đơn đang chờ mới có hướng dẫn thanh toán.']]);
@@ -203,6 +219,14 @@ class BillingService
 
         if ($invoice->expires_at->lessThanOrEqualTo(now())) {
             throw ValidationException::withMessages(['invoice' => ['Hoá đơn đã hết hạn thanh toán.']]);
+        }
+
+        $bank = (array) config('platform.billing.vietqr', []);
+
+        foreach (['bank_bin', 'account_number', 'account_holder'] as $field) {
+            if (empty($bank[$field])) {
+                throw new RuntimeException('Tài khoản ngân hàng sandbox cho VietQR chưa được cấu hình.');
+            }
         }
 
         $reference = (string) $invoice->invoice_number;
@@ -358,19 +382,44 @@ class BillingService
         });
     }
 
-    public function renewSubscription(Subscription $subscription, User $actor, ?string $idempotencyKey = null): array
+    public function renewalPreview(Subscription $subscription): array
     {
-        return DB::connection($this->centralConnection())->transaction(function () use ($subscription, $actor, $idempotencyKey) {
-            if ($idempotencyKey !== null) {
-                $existing = SaasTransaction::query()->where('idempotency_key', $idempotencyKey)->first();
-                if ($existing !== null && $existing->platform_invoice_id !== null) {
-                    $invoice = PlatformInvoice::query()->findOrFail($existing->platform_invoice_id);
+        $current = Subscription::query()->with('plan')->findOrFail($subscription->id);
+        $context = $this->renewalContext($current, false);
 
-                    return ['invoice' => $invoice, 'transaction' => $existing, 'subscription' => $subscription->fresh('plan')];
-                }
+        return [
+            'billing_start' => $context['billing_start'],
+            'billing_end' => $context['billing_end'],
+            'amount' => $context['amount'],
+            'preview_token' => $context['preview_token'],
+            'invoices' => array_map(fn (PlatformInvoice $invoice) => [
+                'id' => (int) $invoice->id,
+                'invoice_number' => $invoice->invoice_number,
+                'amount' => (string) $invoice->amount,
+                'billing_start' => $invoice->billing_start?->toDateString(),
+                'billing_end' => $invoice->billing_end?->toDateString(),
+            ], $context['invoices']),
+        ];
+    }
+
+    public function renewSubscription(
+        Subscription $subscription,
+        User $actor,
+        ?string $idempotencyKey = null,
+        ?string $previewToken = null,
+    ): array {
+        return DB::connection($this->centralConnection())->transaction(function () use ($subscription, $actor, $idempotencyKey, $previewToken) {
+            $replay = $this->idempotentRenewalReplay($subscription, $idempotencyKey);
+            if ($replay !== null) {
+                return $replay;
             }
 
             $locked = Subscription::query()->with('plan')->whereKey($subscription->id)->lockForUpdate()->firstOrFail();
+
+            $replay = $this->idempotentRenewalReplay($locked, $idempotencyKey);
+            if ($replay !== null) {
+                return $replay;
+            }
 
             if ($locked->status === 'cancelled') {
                 throw ValidationException::withMessages(['subscription' => ['Không thể gia hạn gói đã hủy.']]);
@@ -380,11 +429,9 @@ class BillingService
                 throw ValidationException::withMessages(['subscription' => ['Gói của đăng ký không còn tồn tại.']]);
             }
 
+            $context = $this->renewalContext($locked, true);
+            $this->assertRenewalPreviewToken($context, $previewToken);
             $tenant = Tenant::query()->findOrFail($locked->tenant_id);
-            $start = $locked->ends_at !== null && $locked->ends_at->isFuture()
-                ? $locked->ends_at->copy()
-                : now();
-            $end = $this->subscriptions->periodEnd($start, $locked->plan->interval);
 
             $invoice = $this->createInvoice(
                 $tenant,
@@ -393,8 +440,8 @@ class BillingService
                 null,
                 $locked->id,
                 'Gia hạn gói '.$locked->plan->name,
-                $start->toDateString(),
-                $end->toDateString(),
+                $context['billing_start'],
+                $context['billing_end'],
                 $actor,
             );
 
@@ -405,12 +452,194 @@ class BillingService
                 'environment' => 'sandbox',
             ]);
 
+            $paidInvoice = $paid['invoice'];
+            $paidTransaction = $paid['transaction'];
+
+            if ((int) $paidInvoice->id !== (int) $invoice->id
+                || $paidInvoice->status !== 'paid'
+                || $paidTransaction === null
+                || (int) $paidTransaction->platform_invoice_id !== (int) $invoice->id
+                || (string) $paidTransaction->tenant_id !== (string) $invoice->tenant_id
+                || (int) $paidTransaction->subscription_id !== (int) $invoice->subscription_id
+                || $paidTransaction->type !== 'payment'
+                || $paidTransaction->status !== 'succeeded') {
+                throw ValidationException::withMessages(['payment' => ['Không thể xác minh thanh toán gia hạn.']]);
+            }
+
+            $cancelledInvoiceIds = [];
+
+            foreach ($context['invoices'] as $candidate) {
+                $cancelledInvoiceIds[] = (int) $this->cancelInvoice($candidate, $actor)->id;
+            }
+
+            $this->audit->record($actor, 'subscription.renewed', 'subscription', $locked->id, 'success', null, [
+                'subscription_id' => (int) $locked->id,
+                'tenant_id' => (string) $locked->tenant_id,
+                'invoice_id' => (int) $paid['invoice']->id,
+                'transaction_id' => $paid['transaction']?->id,
+                'billing_start' => $context['billing_start'],
+                'billing_end' => $context['billing_end'],
+                'amount' => (string) $paid['invoice']->amount,
+                'cancelled_invoice_ids' => $cancelledInvoiceIds,
+            ]);
+
             return [
                 'invoice' => $paid['invoice'],
                 'transaction' => $paid['transaction'],
                 'subscription' => $subscription->fresh('plan'),
             ];
         });
+    }
+
+    /**
+     * @return array{invoice: PlatformInvoice, transaction: SaasTransaction, subscription: Subscription}|null
+     */
+    private function idempotentRenewalReplay(Subscription $subscription, ?string $idempotencyKey): ?array
+    {
+        if ($idempotencyKey === null) {
+            return null;
+        }
+
+        $existing = SaasTransaction::query()->where('idempotency_key', $idempotencyKey)->first();
+
+        if ($existing === null) {
+            return null;
+        }
+
+        $invoice = $existing->platform_invoice_id === null
+            ? null
+            : PlatformInvoice::query()->find($existing->platform_invoice_id);
+
+        $matches = $existing->type === 'payment'
+            && $existing->status === 'succeeded'
+            && (string) $existing->tenant_id === (string) $subscription->tenant_id
+            && (int) $existing->subscription_id === (int) $subscription->id
+            && ($existing->payload['source'] ?? null) === 'renewal'
+            && $invoice !== null
+            && $invoice->status === 'paid'
+            && (string) $invoice->tenant_id === (string) $subscription->tenant_id
+            && (int) $invoice->subscription_id === (int) $subscription->id;
+
+        if (! $matches) {
+            throw ValidationException::withMessages(['idempotency_key' => ['Idempotency key đã dùng cho giao dịch khác.']]);
+        }
+
+        return ['invoice' => $invoice, 'transaction' => $existing, 'subscription' => $subscription->fresh('plan')];
+    }
+
+    /**
+     * @param  array{billing_start: string, billing_end: string, amount: string, preview_token: string, invoices: array<int, PlatformInvoice>}  $context
+     */
+    private function assertRenewalPreviewToken(array $context, ?string $previewToken): void
+    {
+        if ($previewToken !== null && hash_equals($context['preview_token'], $previewToken)) {
+            return;
+        }
+
+        if ($context['invoices'] === []) {
+            if ($previewToken === null) {
+                return;
+            }
+
+            throw new RenewalPreviewConflict(
+                'Bản xem trước gia hạn đã thay đổi. Vui lòng tải lại xem trước và xác nhận lại.',
+                'renewal_preview_stale',
+            );
+        }
+
+        if ($previewToken === null) {
+            throw new RenewalPreviewConflict(
+                'Có hoá đơn gia hạn đang chờ trong chu kỳ mới. Vui lòng xem trước và xác nhận gia hạn.',
+                'renewal_preview_required',
+            );
+        }
+
+        throw new RenewalPreviewConflict(
+            'Bản xem trước gia hạn đã thay đổi. Vui lòng tải lại xem trước và xác nhận lại.',
+            'renewal_preview_stale',
+        );
+    }
+
+    /**
+     * @return array{billing_start: string, billing_end: string, amount: string, preview_token: string, invoices: array<int, PlatformInvoice>}
+     */
+    private function renewalContext(Subscription $subscription, bool $lockCandidates): array
+    {
+        $plan = $subscription->plan;
+
+        if ($plan === null) {
+            throw ValidationException::withMessages(['subscription' => ['Gói của đăng ký không còn tồn tại.']]);
+        }
+
+        $start = $subscription->ends_at !== null && $subscription->ends_at->isFuture()
+            ? $subscription->ends_at->copy()
+            : now();
+        $end = $this->subscriptions->periodEnd($start, $plan->interval);
+
+        $billingStart = $start->toDateString();
+        $billingEnd = $end->toDateString();
+        $amount = number_format((float) $plan->price, 2, '.', '');
+
+        $query = PlatformInvoice::query()
+            ->where('tenant_id', $subscription->tenant_id)
+            ->where('plan_id', $subscription->plan_id)
+            ->where('subscription_id', $subscription->id)
+            ->where('status', 'pending')
+            ->where('kind', 'renewal')
+            ->whereNotNull('billing_start')
+            ->whereNotNull('billing_end')
+            ->whereColumn('billing_start', '<', 'billing_end')
+            ->whereDate('billing_start', '>=', $billingStart)
+            ->whereDate('billing_end', '<=', $billingEnd)
+            ->orderBy('id');
+
+        if ($lockCandidates) {
+            $query->lockForUpdate();
+        }
+
+        $invoices = $query->get()->all();
+
+        return [
+            'billing_start' => $billingStart,
+            'billing_end' => $billingEnd,
+            'amount' => $amount,
+            'preview_token' => $this->renewalPreviewToken($subscription, $billingStart, $billingEnd, $amount, $invoices),
+            'invoices' => $invoices,
+        ];
+    }
+
+    /**
+     * @param  array<int, PlatformInvoice>  $invoices
+     */
+    private function renewalPreviewToken(
+        Subscription $subscription,
+        string $billingStart,
+        string $billingEnd,
+        string $amount,
+        array $invoices,
+    ): string {
+        $candidates = array_map(fn (PlatformInvoice $invoice) => [
+            'id' => (int) $invoice->id,
+            'invoice_number' => $invoice->invoice_number,
+            'billing_start' => $invoice->billing_start?->toDateString(),
+            'billing_end' => $invoice->billing_end?->toDateString(),
+            'amount' => (string) $invoice->amount,
+        ], $invoices);
+
+        usort($candidates, fn (array $a, array $b) => $a['id'] <=> $b['id']);
+
+        $payload = [
+            'subscription_id' => (int) $subscription->id,
+            'tenant_id' => (string) $subscription->tenant_id,
+            'plan_id' => $subscription->plan_id === null ? null : (int) $subscription->plan_id,
+            'ends_at' => $subscription->ends_at?->toDateTimeString(),
+            'billing_start' => $billingStart,
+            'billing_end' => $billingEnd,
+            'amount' => $amount,
+            'invoices' => $candidates,
+        ];
+
+        return hash_hmac('sha256', (string) json_encode($payload), (string) config('app.key'));
     }
 
     /**

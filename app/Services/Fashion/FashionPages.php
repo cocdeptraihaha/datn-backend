@@ -15,11 +15,21 @@ class FashionPages
         private readonly FashionPagePublisher $publisher,
     ) {}
 
-    public function build(string $shopSlug, array $bannerUrls): void
+    /**
+     * @param  array<int, string>  $bannerUrls
+     * @param  array<string, mixed>|null  $homepageTemplate  Finalized Puck published_data for the NHỊP Daily home page.
+     */
+    public function build(string $shopSlug, array $bannerUrls, ?array $homepageTemplate = null): void
     {
         if (! in_array($shopSlug, self::SHOP_SLUGS, true)) {
             throw new InvalidArgumentException(
                 'Unknown fashion demo shop ['.$shopSlug.']. Expected one of: '.implode(', ', self::SHOP_SLUGS).'.'
+            );
+        }
+
+        if ($homepageTemplate !== null && $shopSlug !== 'nhip-daily') {
+            throw new InvalidArgumentException(
+                'Storefront homepage templates are supported only for NHỊP Daily single-shop imports.'
             );
         }
 
@@ -41,6 +51,29 @@ class FashionPages
 
         $bannerMedia = $this->publisher->ensureBannerMedia($shopSlug, $urls);
         $definitions = $this->builder->definitions($shopSlug, $bannerMedia);
+
+        if ($homepageTemplate !== null) {
+            $replaced = false;
+
+            foreach ($definitions as $index => $definition) {
+                if (($definition['slug'] ?? null) !== 'home') {
+                    continue;
+                }
+
+                $templateTitle = $homepageTemplate['root']['props']['title'] ?? null;
+                $title = is_string($templateTitle) && trim($templateTitle) !== ''
+                    ? trim($templateTitle)
+                    : $definition['title'];
+
+                $definitions[$index]['title'] = $title;
+                $definitions[$index]['data'] = $homepageTemplate;
+                $replaced = true;
+            }
+
+            if (! $replaced) {
+                throw new InvalidArgumentException('FashionPages builder did not define the home page for the template.');
+            }
+        }
 
         $this->publisher->publishDefinitions($definitions);
     }

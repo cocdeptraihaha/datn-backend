@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\Storefront\AiStorefrontController;
 use App\Http\Controllers\Api\Storefront\BankHubCheckoutController;
 use App\Http\Controllers\Api\Storefront\CartController;
 use App\Http\Controllers\Api\Storefront\CheckoutController;
@@ -32,6 +33,8 @@ Route::middleware([
     Route::get('/tenant-info', [InfoController::class, 'show']);
     Route::get('/shop-info', [InfoController::class, 'show']);
     Route::get('/storefront-status', [InfoController::class, 'status']);
+    Route::get('/ai/storefront/status', [AiStorefrontController::class, 'status']);
+    Route::post('/ai/storefront/chat', [AiStorefrontController::class, 'chat'])->middleware('throttle:ai');
     Route::get('/site-pages/{slug}', [SitePageController::class, 'show']);
     Route::get('/product-layout/{identifier}', [SitePageController::class, 'productLayout']);
     Route::get('/storefront-theme', [SitePageController::class, 'theme']);

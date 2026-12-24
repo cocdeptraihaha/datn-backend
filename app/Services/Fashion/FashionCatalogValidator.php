@@ -9,7 +9,7 @@ class FashionCatalogValidator
 {
     public const SHOP_SLUGS = ['nep-studio', 'nhip-daily'];
 
-    public const PRODUCT_COUNT = 75;
+    public const SINGLE_SHOP_SLUGS = ['nhip-daily'];
 
     public const PARENT_CATEGORY_COUNT = 5;
 
@@ -55,15 +55,20 @@ class FashionCatalogValidator
         $files = [];
         $categories = $this->validateCategories($data['categories'] ?? null, $assetRoot, $files);
         $products = $this->validateProducts($data['products'] ?? null, $categories, $assetRoot, $files);
-        $banners = $this->validateBanners($data['banners'] ?? null, $assetRoot, $files);
+        [$banners, $shops] = $this->validateBanners($data['banners'] ?? null, $assetRoot, $files);
+        $storefront = $shops === self::SINGLE_SHOP_SLUGS
+            ? $this->validateStorefrontTemplate($assetRoot, $files)
+            : null;
         $stats = $this->buildStats($categories, $products, $files);
 
         return [
             'catalog_file' => realpath($catalogPath) ?: $catalogPath,
             'asset_root' => $assetRoot,
+            'shops' => $shops,
             'categories' => array_merge($categories['roots'], $categories['children']),
             'products' => $products,
             'banners' => $banners,
+            'storefront' => $storefront,
             'files' => $files,
             'stats' => $stats,
         ];
@@ -194,10 +199,8 @@ class FashionCatalogValidator
             throw new RuntimeException('Fashion catalog [products] must be an array.');
         }
 
-        if (count($input) !== self::PRODUCT_COUNT) {
-            throw new RuntimeException(
-                'Fashion catalog must contain exactly '.self::PRODUCT_COUNT.' products, got '.count($input).'.'
-            );
+        if ($input === []) {
+            throw new RuntimeException('Fashion catalog must contain at least one product.');
         }
 
         $products = [];
@@ -338,8 +341,8 @@ class FashionCatalogValidator
         }
 
         foreach ($productCountsByChild as $childSlug => $count) {
-            if ($count < 5) {
-                throw new RuntimeException("Child category [{$childSlug}] must have at least five products, got {$count}.");
+            if ($count < 1) {
+                throw new RuntimeException("Child category [{$childSlug}] must contain at least one product.");
             }
         }
 
@@ -348,7 +351,7 @@ class FashionCatalogValidator
 
     /**
      * @param  array<string, array<string, mixed>>  $files
-     * @return array<string, array<int, array<string, string>>>
+     * @return array{0: array<string, array<int, array<string, string>>>, 1: array<int, string>}
      */
     private function validateBanners(mixed $input, string $assetRoot, array &$files): array
     {
@@ -358,18 +361,26 @@ class FashionCatalogValidator
 
         $keys = array_keys($input);
         sort($keys);
-        $expected = self::SHOP_SLUGS;
-        sort($expected);
+        $single = self::SINGLE_SHOP_SLUGS;
+        sort($single);
+        $legacy = self::SHOP_SLUGS;
+        sort($legacy);
 
-        if ($keys !== $expected) {
+        if ($keys === $legacy) {
+            $shops = self::SHOP_SLUGS;
+        } elseif ($keys === $single) {
+            $shops = self::SINGLE_SHOP_SLUGS;
+        } else {
             throw new RuntimeException(
-                'Fashion catalog [banners] must contain exactly the shop keys: '.implode(', ', self::SHOP_SLUGS).'.'
+                'Fashion catalog [banners] must contain either both shop keys '
+                .implode(', ', self::SHOP_SLUGS)
+                .' or only '.implode(', ', self::SINGLE_SHOP_SLUGS).'.'
             );
         }
 
         $banners = [];
 
-        foreach (self::SHOP_SLUGS as $shop) {
+        foreach ($shops as $shop) {
             $rows = $input[$shop] ?? null;
 
             if (! is_array($rows) || ! array_is_list($rows) || count($rows) !== self::BANNER_COUNT) {
@@ -385,7 +396,57 @@ class FashionCatalogValidator
             }
         }
 
-        return $banners;
+        return [$banners, $shops];
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $files
+     * @return array{file: string, data: array<string, mixed>}|null
+     */
+    private function validateStorefrontTemplate(string $assetRoot, array $files): ?array
+    {
+        $path = $assetRoot.'/'.FashionStorefrontTemplate::FILE_NAME;
+
+        if (! is_file($path)) {
+            return null;
+        }
+
+        if (! is_readable($path)) {
+            throw new RuntimeException('Fashion storefront template is not readable: '.$path.'.');
+        }
+
+        $realPath = realpath($path);
+
+        if ($realPath === false || stripos(str_replace('\\', '/', $realPath), rtrim(str_replace('\\', '/', $assetRoot), '/').'/') !== 0) {
+            throw new RuntimeException('Fashion storefront template resolves outside the catalog directory.');
+        }
+
+        $raw = file_get_contents($realPath);
+
+        if ($raw === false) {
+            throw new RuntimeException('Could not read fashion storefront template: '.$realPath.'.');
+        }
+
+        try {
+            $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new RuntimeException('Fashion storefront template is not valid JSON: '.$exception->getMessage(), 0, $exception);
+        }
+
+        if (! is_array($data) || array_is_list($data)) {
+            throw new RuntimeException('Fashion storefront template must be a JSON object.');
+        }
+
+        try {
+            $normalized = (new FashionStorefrontTemplate)->normalize($data, $files);
+        } catch (RuntimeException $exception) {
+            throw new RuntimeException('Fashion storefront template is invalid: '.$exception->getMessage(), 0, $exception);
+        }
+
+        return [
+            'file' => $realPath,
+            'data' => $normalized,
+        ];
     }
 
     /**

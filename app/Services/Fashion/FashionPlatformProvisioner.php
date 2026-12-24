@@ -21,6 +21,8 @@ class FashionPlatformProvisioner
 {
     public const SHOP_SLUGS = ['nep-studio', 'nhip-daily'];
 
+    public const SINGLE_SHOP_SLUGS = ['nhip-daily'];
+
     public const SHOP_LABELS = [
         'nep-studio' => 'NẾP Studio',
         'nhip-daily' => 'NHỊP Daily',
@@ -87,32 +89,67 @@ class FashionPlatformProvisioner
     }
 
     /**
-     * Provision two isolated SQLite shops with domains and access.
+     * Provision isolated SQLite shops (legacy two-shop or single NHỊP Daily) with domains and access.
      *
+     * @param  array<int, string>  $shops
      * @return array<string, mixed>
      */
-    public function provision(string $directoryOption, string $password): array
+    public function provision(string $directoryOption, string $password, array $shops = self::SHOP_SLUGS): array
     {
+        $shops = $this->resolveShops($shops);
         $this->assertPassword($password);
-        $directory = $this->prepareDirectory($directoryOption);
+        $directory = $this->prepareDirectory($directoryOption, $shops);
         $this->configureDatabase($directory);
         $this->ensureCentralSchema();
 
         $plan = $this->seedPlan();
-        $tenants = $this->provisionTenants($directory);
-        $this->ensureTenantDatabases();
-        $users = $this->seedUsers(Hash::make($password));
-        $this->seedMemberships($tenants, $users);
-        $this->seedSubscriptions($tenants, $users, $plan);
+        $tenants = $this->provisionTenants($directory, $shops);
+        $this->ensureTenantDatabases($shops);
+        $users = $this->seedUsers(Hash::make($password), $shops);
+        $this->seedMemberships($tenants, $users, $shops);
+        $this->seedSubscriptions($tenants, $users, $plan, $shops);
         $this->seedDefaultSitePages($tenants);
 
         return [
             'directory' => $directory,
             'central_database' => $directory.'/central.sqlite',
             'tenants' => $tenants,
-            'users' => $this->accessList(),
+            'users' => $this->accessList($shops),
             'plan' => $plan->only(['id', 'slug', 'name']),
         ];
+    }
+
+    /**
+     * @param  array<int, string>  $shops
+     * @return array<int, string>
+     */
+    private function resolveShops(array $shops): array
+    {
+        $requested = array_values($shops);
+
+        foreach ($requested as $shop) {
+            if (! is_string($shop)) {
+                throw new RuntimeException('Fashion shop identifiers must be strings.');
+            }
+        }
+
+        $unique = array_values(array_unique($requested));
+        $legacy = self::SHOP_SLUGS;
+        sort($legacy);
+
+        if ($unique === self::SINGLE_SHOP_SLUGS) {
+            return self::SINGLE_SHOP_SLUGS;
+        }
+
+        sort($unique);
+
+        if ($unique === $legacy) {
+            return self::SHOP_SLUGS;
+        }
+
+        throw new RuntimeException(
+            'Unsupported fashion shop set ['.implode(', ', $requested).']. Allowed: both legacy shops or nhip-daily only.'
+        );
     }
 
     public function assertPassword(string $password): void
@@ -129,43 +166,58 @@ class FashionPlatformProvisioner
     }
 
     /**
+     * @param  array<int, string>  $shops
      * @return array<int, array{email: string, name: string, super_admin: bool}>
      */
-    private function userSpecs(): array
+    private function userSpecs(array $shops): array
     {
-        return [
+        $specs = [
             ['email' => self::SUPER_ADMIN_EMAIL, 'name' => 'Super Admin Fashion Demo', 'super_admin' => true],
-            ['email' => 'owner.nep-studio@fashion.example.invalid', 'name' => 'Chủ NẾP Studio', 'super_admin' => false],
-            ['email' => 'admin.nep-studio@fashion.example.invalid', 'name' => 'Quản trị NẾP Studio', 'super_admin' => false],
-            ['email' => 'owner.nhip-daily@fashion.example.invalid', 'name' => 'Chủ NHỊP Daily', 'super_admin' => false],
-            ['email' => 'admin.nhip-daily@fashion.example.invalid', 'name' => 'Quản trị NHỊP Daily', 'super_admin' => false],
-            ['email' => 'multi.shop@fashion.example.invalid', 'name' => 'Merchant đa shop', 'super_admin' => false],
         ];
+
+        foreach ($shops as $shop) {
+            $specs[] = ['email' => 'owner.'.$shop.'@fashion.example.invalid', 'name' => 'Chủ '.self::SHOP_LABELS[$shop], 'super_admin' => false];
+            $specs[] = ['email' => 'admin.'.$shop.'@fashion.example.invalid', 'name' => 'Quản trị '.self::SHOP_LABELS[$shop], 'super_admin' => false];
+        }
+
+        $specs[] = ['email' => 'multi.shop@fashion.example.invalid', 'name' => 'Merchant đa shop', 'super_admin' => false];
+
+        return $specs;
     }
 
     /**
+     * @param  array<int, string>  $shops
      * @return array<int, array{email: string, tenant: string, role: string}>
      */
-    private function membershipSpecs(): array
+    private function membershipSpecs(array $shops): array
     {
-        return [
-            ['email' => 'owner.nep-studio@fashion.example.invalid', 'tenant' => 'nep-studio', 'role' => 'owner'],
-            ['email' => 'admin.nep-studio@fashion.example.invalid', 'tenant' => 'nep-studio', 'role' => 'admin'],
-            ['email' => 'owner.nhip-daily@fashion.example.invalid', 'tenant' => 'nhip-daily', 'role' => 'owner'],
-            ['email' => 'admin.nhip-daily@fashion.example.invalid', 'tenant' => 'nhip-daily', 'role' => 'admin'],
-            ['email' => 'multi.shop@fashion.example.invalid', 'tenant' => 'nep-studio', 'role' => 'owner'],
-            ['email' => 'multi.shop@fashion.example.invalid', 'tenant' => 'nhip-daily', 'role' => 'admin'],
-        ];
+        $specs = [];
+
+        foreach ($shops as $shop) {
+            $specs[] = ['email' => 'owner.'.$shop.'@fashion.example.invalid', 'tenant' => $shop, 'role' => 'owner'];
+            $specs[] = ['email' => 'admin.'.$shop.'@fashion.example.invalid', 'tenant' => $shop, 'role' => 'admin'];
+        }
+
+        foreach ($shops as $shop) {
+            $specs[] = [
+                'email' => 'multi.shop@fashion.example.invalid',
+                'tenant' => $shop,
+                'role' => $shop === 'nep-studio' ? 'owner' : 'admin',
+            ];
+        }
+
+        return $specs;
     }
 
     /**
+     * @param  array<int, string>  $shops
      * @return array<int, array{email: string, shop: string|null, role: string}>
      */
-    private function accessList(): array
+    private function accessList(array $shops): array
     {
         $access = [['email' => self::SUPER_ADMIN_EMAIL, 'shop' => null, 'role' => 'super_admin']];
 
-        foreach ($this->membershipSpecs() as $spec) {
+        foreach ($this->membershipSpecs($shops) as $spec) {
             $access[] = ['email' => $spec['email'], 'shop' => $spec['tenant'], 'role' => $spec['role']];
         }
 
@@ -216,7 +268,10 @@ class FashionPlatformProvisioner
         return $path;
     }
 
-    private function prepareDirectory(string $directoryOption): string
+    /**
+     * @param  array<int, string>  $shops
+     */
+    private function prepareDirectory(string $directoryOption, array $shops): string
     {
         $path = $this->inspectDirectory($directoryOption);
 
@@ -231,12 +286,12 @@ class FashionPlatformProvisioner
         }
 
         $path = str_replace('\\', '/', $realPath);
-        $this->assertDirectoryState($path);
+        $this->assertDirectoryState($path, $shops);
 
         $markerPath = $path.'/'.self::MARKER_FILE;
 
         if (is_file($markerPath)) {
-            $this->assertMarker($markerPath);
+            $this->assertMarker($markerPath, $shops);
 
             return $path;
         }
@@ -244,7 +299,7 @@ class FashionPlatformProvisioner
         $payload = json_encode([
             'format' => self::MARKER_FORMAT,
             'version' => self::MARKER_VERSION,
-            'shops' => self::SHOP_SLUGS,
+            'shops' => $shops,
             'created_at' => now()->toIso8601String(),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 
@@ -255,12 +310,15 @@ class FashionPlatformProvisioner
         return $path;
     }
 
-    private function assertDirectoryState(string $directory): void
+    /**
+     * @param  array<int, string>|null  $requiredShops
+     */
+    private function assertDirectoryState(string $directory, ?array $requiredShops = null): void
     {
         $markerPath = $directory.'/'.self::MARKER_FILE;
 
         if (is_file($markerPath)) {
-            $this->assertMarker($markerPath);
+            $this->assertMarker($markerPath, $requiredShops);
 
             return;
         }
@@ -286,7 +344,10 @@ class FashionPlatformProvisioner
         }
     }
 
-    private function assertMarker(string $markerPath): void
+    /**
+     * @param  array<int, string>|null  $requiredShops
+     */
+    private function assertMarker(string $markerPath, ?array $requiredShops = null): void
     {
         try {
             $marker = json_decode(File::get($markerPath), true, 512, JSON_THROW_ON_ERROR);
@@ -294,13 +355,28 @@ class FashionPlatformProvisioner
             throw new RuntimeException("Fashion directory marker [{$markerPath}] is not valid JSON.", 0, $exception);
         }
 
+        $markerShops = is_array($marker) && is_array($marker['shops'] ?? null)
+            ? array_values($marker['shops'])
+            : [];
+
         if (! is_array($marker)
             || ($marker['format'] ?? null) !== self::MARKER_FORMAT
             || (int) ($marker['version'] ?? 0) !== self::MARKER_VERSION
-            || array_values($marker['shops'] ?? []) !== self::SHOP_SLUGS) {
+            || ! in_array($markerShops, [self::SHOP_SLUGS, self::SINGLE_SHOP_SLUGS], true)) {
             throw new RuntimeException(
                 "Directory [{$markerPath}] is not an owned DATN fashion directory. Choose a new or empty directory."
             );
+        }
+
+        if ($requiredShops !== null) {
+            $missing = array_values(array_diff($requiredShops, $markerShops));
+
+            if ($missing !== []) {
+                throw new RuntimeException(
+                    "Directory [{$markerPath}] was provisioned for [".implode(', ', $markerShops)
+                    .'] and does not include ['.implode(', ', $missing).']. Choose a new or empty directory.'
+                );
+            }
         }
     }
 
@@ -420,14 +496,15 @@ class FashionPlatformProvisioner
     }
 
     /**
+     * @param  array<int, string>  $shops
      * @return array<string, array{tenant: Tenant, domain: string, database: string}>
      */
-    private function provisionTenants(string $directory): array
+    private function provisionTenants(string $directory, array $shops): array
     {
         $rootDomain = (string) config('tenancy.root_domain', 'localhost');
         $tenants = [];
 
-        foreach (self::SHOP_SLUGS as $slug) {
+        foreach ($shops as $slug) {
             $domain = $slug.'.'.$rootDomain;
             $tenant = Tenant::query()->find($slug);
 
@@ -494,9 +571,12 @@ class FashionPlatformProvisioner
         return $tenants;
     }
 
-    private function ensureTenantDatabases(): void
+    /**
+     * @param  array<int, string>  $shops
+     */
+    private function ensureTenantDatabases(array $shops): void
     {
-        foreach (self::SHOP_SLUGS as $slug) {
+        foreach ($shops as $slug) {
             $tenant = Tenant::query()->findOrFail($slug);
             $databaseName = $tenant->database()->getName();
             $manager = $tenant->database()->manager();
@@ -511,7 +591,7 @@ class FashionPlatformProvisioner
         }
 
         $exitCode = Artisan::call('tenants:migrate', [
-            '--tenants' => self::SHOP_SLUGS,
+            '--tenants' => $shops,
             '--force' => true,
         ]);
 
@@ -521,13 +601,14 @@ class FashionPlatformProvisioner
     }
 
     /**
+     * @param  array<int, string>  $shops
      * @return array<string, User>
      */
-    private function seedUsers(string $passwordHash): array
+    private function seedUsers(string $passwordHash, array $shops): array
     {
         $users = [];
 
-        foreach ($this->userSpecs() as $spec) {
+        foreach ($this->userSpecs($shops) as $spec) {
             $user = User::query()->where('email', $spec['email'])->first();
 
             if ($user !== null) {
@@ -554,10 +635,11 @@ class FashionPlatformProvisioner
     /**
      * @param  array<string, array{tenant: Tenant, domain: string, database: string}>  $tenants
      * @param  array<string, User>  $users
+     * @param  array<int, string>  $shops
      */
-    private function seedMemberships(array $tenants, array $users): void
+    private function seedMemberships(array $tenants, array $users, array $shops): void
     {
-        foreach ($this->membershipSpecs() as $spec) {
+        foreach ($this->membershipSpecs($shops) as $spec) {
             $user = $users[$spec['email']];
             $tenantId = (string) $tenants[$spec['tenant']]['tenant']->id;
 
@@ -588,10 +670,11 @@ class FashionPlatformProvisioner
     /**
      * @param  array<string, array{tenant: Tenant, domain: string, database: string}>  $tenants
      * @param  array<string, User>  $users
+     * @param  array<int, string>  $shops
      */
-    private function seedSubscriptions(array $tenants, array $users, Plan $plan): void
+    private function seedSubscriptions(array $tenants, array $users, Plan $plan, array $shops): void
     {
-        foreach (self::SHOP_SLUGS as $slug) {
+        foreach ($shops as $slug) {
             $owner = $users['owner.'.$slug.'@fashion.example.invalid'];
 
             $existing = Subscription::query()

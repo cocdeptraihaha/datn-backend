@@ -6,13 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
 use App\Models\PlatformInvoice;
-use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\UserTenant;
 use App\Services\Platform\BillingService;
 use App\Services\Platform\PlatformInvoicePdfService;
 use App\Services\Platform\SaasBankHubService;
-use App\Services\Subscription\SubscriptionManager;
+use App\Services\Subscription\MerchantSubscriptionInvoiceService;
 use App\Support\PlatformInvoiceFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +26,7 @@ class MerchantSubscriptionInvoiceController extends Controller
 
     public function __construct(
         private readonly BillingService $billing,
-        private readonly SubscriptionManager $subscriptions,
+        private readonly MerchantSubscriptionInvoiceService $invoiceCreator,
         private readonly SaasBankHubService $saasBankHub,
         private readonly PlatformInvoicePdfService $invoicePdf,
     ) {}
@@ -36,7 +35,7 @@ class MerchantSubscriptionInvoiceController extends Controller
     {
         $validated = $request->validate([
             'tenant_id' => 'nullable|string|max:255',
-            'status' => 'nullable|string|in:paid,pending,failed',
+            'status' => 'nullable|string|in:paid,pending,failed,cancelled,expired,active',
             'page' => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1|max:100',
         ]);
@@ -47,8 +46,37 @@ class MerchantSubscriptionInvoiceController extends Controller
             ->whereIn('tenant_id', $tenantIds)
             ->orderByDesc('id');
 
-        if (! empty($validated['status'])) {
-            $query->where('status', $validated['status']);
+        $status = $validated['status'] ?? null;
+        $now = now();
+
+        if ($status === 'active') {
+            $query->where(function ($active) use ($now) {
+                $active->where('status', 'paid')
+                    ->orWhere(function ($pending) use ($now) {
+                        $pending->where('status', 'pending')
+                            ->where(function ($notExpired) use ($now) {
+                                $notExpired->whereNull('expires_at')
+                                    ->orWhere('expires_at', '>', $now);
+                            });
+                    });
+            });
+        } elseif ($status === 'expired') {
+            $query->where(function ($expired) use ($now) {
+                $expired->where('status', 'expired')
+                    ->orWhere(function ($pending) use ($now) {
+                        $pending->where('status', 'pending')
+                            ->whereNotNull('expires_at')
+                            ->where('expires_at', '<=', $now);
+                    });
+            });
+        } elseif ($status === 'pending') {
+            $query->where('status', 'pending')
+                ->where(function ($pending) use ($now) {
+                    $pending->whereNull('expires_at')
+                        ->orWhere('expires_at', '>', $now);
+                });
+        } elseif ($status !== null && $status !== '') {
+            $query->where('status', $status);
         }
 
         return ApiResponse::paginated(
@@ -67,6 +95,7 @@ class MerchantSubscriptionInvoiceController extends Controller
                 'integer',
                 Rule::exists('plans', 'id')->where(fn ($query) => $query->where('is_active', true)->whereNull('deleted_at')),
             ],
+            'renewal_subscription_id' => 'nullable|integer|min:1',
             'coupon_code' => 'nullable|string|max:80',
             'notes' => 'nullable|string|max:1000',
             'idempotency_key' => 'nullable|string|max:120',
@@ -93,76 +122,41 @@ class MerchantSubscriptionInvoiceController extends Controller
         }
 
         $tenant = Tenant::query()->assigned()->findOrFail($tenantId);
+
+        if ($tenant->status === 'suspended') {
+            return response()->json([
+                'message' => 'Cửa hàng đang tạm dừng. '.($tenant->suspension_reason ?: 'Vui lòng liên hệ hỗ trợ.'),
+                'code' => 'tenant_suspended',
+                'tenant_status' => 'suspended',
+                'reason' => $tenant->suspension_reason,
+            ], 423);
+        }
+
         $plan = Plan::query()->where('is_active', true)->findOrFail($validated['plan_id']);
         $idempotencyKey = isset($validated['idempotency_key']) ? trim((string) $validated['idempotency_key']) : null;
         $idempotencyKey = $idempotencyKey !== '' ? $idempotencyKey : null;
 
-        if ($idempotencyKey !== null) {
-            $existingInvoice = PlatformInvoice::query()->where('idempotency_key', $idempotencyKey)->first();
-
-            if ($existingInvoice !== null) {
-                if ((string) $existingInvoice->tenant_id !== (string) $tenant->id
-                    || (int) $existingInvoice->plan_id !== (int) $plan->id) {
-                    throw ValidationException::withMessages([
-                        'idempotency_key' => ['Idempotency key đã dùng cho hoá đơn khác.'],
-                    ]);
-                }
-
-                return ApiResponse::entity(
-                    $this->invoiceRow($existingInvoice->load(['tenant:id,data', 'plan:id,name'])),
-                    'Invoice already exists for this idempotency key.',
-                    [],
-                    200,
-                );
-            }
-        }
-
-        $effective = $this->subscriptions->effective($tenant);
-        $latest = Subscription::query()
-            ->where('tenant_id', $tenant->id)
-            ->orderByDesc('id')
-            ->first();
-        $sourceSubscriptionId = $latest?->id;
-
-        if ($effective !== null && (int) $effective->plan_id === (int) $plan->id) {
-            $kind = 'renewal';
-            $subscriptionId = $effective->id;
-            $start = $effective->ends_at !== null && $effective->ends_at->isFuture()
-                ? $effective->ends_at->copy()
-                : now();
-        } else {
-            $kind = 'plan_change';
-            $subscriptionId = null;
-            $start = now();
-        }
-
-        $end = $this->subscriptions->periodEnd($start, $plan->interval);
-
         try {
-            $invoice = $this->billing->createInvoice(
+            $result = $this->invoiceCreator->create(
                 $tenant,
-                $plan->id,
-                (float) $plan->price,
-                $validated['coupon_code'] ?? null,
-                $subscriptionId,
-                $validated['notes'] ?? null,
-                $start->toDateString(),
-                $end->toDateString(),
+                $plan,
                 $request->user(),
-                null,
-                $kind,
-                $sourceSubscriptionId,
+                isset($validated['renewal_subscription_id']) ? (int) $validated['renewal_subscription_id'] : null,
+                $validated['coupon_code'] ?? null,
+                $validated['notes'] ?? null,
                 $idempotencyKey,
             );
         } catch (RuntimeException $exception) {
             return $this->unconfiguredResponse($exception, 'billing_unconfigured');
         }
 
+        $invoice = $result['invoice']->fresh(['tenant:id,data', 'plan:id,name']);
+
         return ApiResponse::entity(
-            $this->invoiceRow($invoice->fresh(['tenant', 'plan'])),
-            'Invoice created in sandbox mode.',
+            $this->invoiceRow($invoice),
+            $result['message'],
             [],
-            201,
+            $result['status'],
         );
     }
 
@@ -300,6 +294,17 @@ class MerchantSubscriptionInvoiceController extends Controller
             ->exists();
     }
 
+    private function invoiceStatus(PlatformInvoice $invoice): string
+    {
+        if ($invoice->status === 'pending'
+            && $invoice->expires_at !== null
+            && $invoice->expires_at->lessThanOrEqualTo(now())) {
+            return 'expired';
+        }
+
+        return $invoice->status;
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -308,6 +313,7 @@ class MerchantSubscriptionInvoiceController extends Controller
         return [
             ...PlatformInvoiceFields::common($invoice),
             ...$this->invoiceCoreFields($invoice),
+            'status' => $this->invoiceStatus($invoice),
             'tenant' => $this->invoiceTenantSummary($invoice),
             'plan' => $this->invoicePlanSummary($invoice),
         ];

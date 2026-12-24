@@ -17,6 +17,7 @@ class Subscription extends Model
         'trial_ends_at',
         'request_key',
         'cancelled_at',
+        'renewal_reminders_enabled',
     ];
 
     protected $casts = [
@@ -24,6 +25,7 @@ class Subscription extends Model
         'ends_at' => 'datetime',
         'trial_ends_at' => 'datetime',
         'cancelled_at' => 'datetime',
+        'renewal_reminders_enabled' => 'boolean',
     ];
 
     public function getConnectionName()

@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\Merchant\AdminAccessController;
 use App\Http\Controllers\Api\Merchant\AfterSaleController;
+use App\Http\Controllers\Api\Merchant\AiAssistantController;
+use App\Http\Controllers\Api\Merchant\AiDescriptionController;
+use App\Http\Controllers\Api\Merchant\AiLayoutController;
+use App\Http\Controllers\Api\Merchant\AiSettingsController;
 use App\Http\Controllers\Api\Merchant\AnnouncementController;
 use App\Http\Controllers\Api\Merchant\AttributeController;
 use App\Http\Controllers\Api\Merchant\BankHubConnectionController;
@@ -39,6 +43,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/access-context', [AdminAccessController::class, 'show']);
 
+Route::get('/ai/settings', [AiSettingsController::class, 'show']);
+Route::put('/ai/settings', [AiSettingsController::class, 'update'])->middleware('tenant.role:owner');
+Route::post('/ai/chat', [AiAssistantController::class, 'chat'])->middleware('throttle:ai');
+Route::post('/ai/description', [AiDescriptionController::class, 'store'])->middleware('throttle:ai');
+Route::post('/ai/layout', [AiLayoutController::class, 'store'])->middleware('throttle:ai');
+
 Route::get('/feature-flags', [PlatformResourceController::class, 'adminFlags']);
 Route::get('realtime/announcements', [RealtimeController::class, '__invoke'])
     ->defaults('topic', 'announcements');
@@ -49,6 +59,8 @@ Route::get('realtime/orders', [RealtimeController::class, '__invoke'])
 
 Route::get('/announcements', [AnnouncementController::class, 'index']);
 Route::get('/subscription', [SubscriptionController::class, 'show']);
+Route::patch('/subscription/renewal-reminders', [SubscriptionController::class, 'updateRenewalReminders'])
+    ->middleware('tenant.role:owner');
 
 Route::middleware('tenant.permission:orders.view')->group(function () {
     Route::get('/support-tickets', [SupportTicketController::class, 'index']);

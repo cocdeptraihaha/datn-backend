@@ -52,10 +52,7 @@ class SitePageValidator
         $ids = SitePageMedia::collectIds($data);
 
         if ($ids !== []) {
-            $media = Media::query()
-                ->whereIn('id', array_values(array_unique($ids)))
-                ->get(['id', 'mime_type'])
-                ->keyBy('id');
+            $media = $this->mediaForValidation(array_values(array_unique($ids)));
 
             $missing = array_diff(array_unique($ids), $media->keys()->all());
 
@@ -226,6 +223,83 @@ class SitePageValidator
         $headingStyle = ['sans', 'serif'];
 
         switch ($type) {
+            case 'SplitHeroSection':
+                $this->assertSectionHeading($props, $type);
+                $this->assertPropString($props, 'buttonLabel', 80, $type);
+                $this->assertPropString($props, 'buttonHref', 500, $type);
+                $this->assertPropValue($props, 'buttonHref', $type, '', static function (mixed $value): ?string {
+                    if (! is_string($value) || $value === '') {
+                        return null;
+                    }
+
+                    $href = trim($value);
+
+                    if (
+                        $href === ''
+                        || preg_match('/[\x00-\x1F\x7F]/', $value) === 1
+                        || preg_match('~^(/(?!/)|https?://)~i', $href) !== 1
+                    ) {
+                        return 'Liên kết chỉ được là đường dẫn nội bộ hoặc http/https.';
+                    }
+
+                    return null;
+                });
+                $this->assertPropMediaRef($props, 'image', $type);
+                $this->assertPropEnum($props, 'imagePosition', ['left', 'right'], $type);
+                $this->assertPropEnum($props, 'imageRatio', ['portrait', 'square', 'landscape'], $type);
+                $this->assertPropValue($props, 'objectPosition', $type, '', static function (mixed $value): ?string {
+                    if (! is_string($value) || mb_strlen($value) > 120 || preg_match('/^[A-Za-z0-9%.,\s-]+$/', $value) !== 1) {
+                        return 'phải là chuỗi object-position hợp lệ tối đa 120 ký tự.';
+                    }
+
+                    return null;
+                });
+
+                return;
+
+            case 'CategoryShowcase':
+                $this->assertPropString($props, 'eyebrow', 120, $type);
+                $this->assertPropString($props, 'title', 180, $type);
+
+                if (array_key_exists('items', $props) && $props['items'] !== null) {
+                    $items = $props['items'];
+
+                    if (! is_array($items) || ! array_is_list($items)) {
+                        $this->failProp($type, 'items', 'phải là mảng object.');
+                    }
+
+                    foreach ($items as $index => $item) {
+                        $prefix = "items[{$index}]";
+
+                        if (! is_array($item) || ($item !== [] && array_is_list($item))) {
+                            $this->failProp($type, $prefix, 'phải là object.');
+                        }
+
+                        $this->assertPropString($item, 'title', 180, $type, $prefix);
+                        $this->assertPropString($item, 'href', 500, $type, $prefix);
+                        $this->assertPropValue($item, 'href', $type, $prefix, static function (mixed $value): ?string {
+                            if (! is_string($value) || $value === '') {
+                                return null;
+                            }
+
+                            $href = trim($value);
+
+                            if (
+                                $href === ''
+                                || preg_match('/[\x00-\x1F\x7F]/', $value) === 1
+                                || preg_match('~^(/(?!/)|https?://)~i', $href) !== 1
+                            ) {
+                                return 'Liên kết chỉ được là đường dẫn nội bộ hoặc http/https.';
+                            }
+
+                            return null;
+                        });
+                        $this->assertPropMediaRef($item, 'image', $type, $prefix);
+                    }
+                }
+
+                return;
+
             case 'ProductGallery':
                 $this->assertPropEnum($props, 'layout', ['main', 'grid', 'featured', 'carousel', 'stacked'], $type);
                 $this->assertPropEnum($props, 'ratio', ['square', 'portrait', 'landscape'], $type);
@@ -733,6 +807,18 @@ class SitePageValidator
 
             $this->validateLinks($item);
         }
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return Collection<int, mixed>
+     */
+    protected function mediaForValidation(array $ids): Collection
+    {
+        return Media::query()
+            ->whereIn('id', $ids)
+            ->get(['id', 'mime_type'])
+            ->keyBy('id');
     }
 
     private function depth(mixed $value): int

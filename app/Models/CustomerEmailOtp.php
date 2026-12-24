@@ -2,10 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 
 class CustomerEmailOtp extends Model
 {
+    use MassPrunable;
+
     protected $fillable = [
         'email',
         'code_hash',
@@ -23,5 +27,10 @@ class CustomerEmailOtp extends Model
     public function getConnectionName(): ?string
     {
         return config('tenancy.database.central_connection', config('database.default'));
+    }
+
+    public function prunable(): Builder
+    {
+        return static::query()->where('expires_at', '<', now()->subDay());
     }
 }

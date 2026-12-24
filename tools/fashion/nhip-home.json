@@ -1,0 +1,217 @@
+{
+  "content": [
+    {
+      "type": "SplitHeroSection",
+      "props": {
+        "id": "nhip-hero",
+        "eyebrow": "NHỊP DAILY",
+        "title": "Nhịp riêng,\nchất riêng",
+        "description": "Áo mềm cho sáng xuống phố, váy hoa cho chiều hẹn bạn. Chọn một bộ theo cách bạn thích.",
+        "buttonLabel": "Khám phá ngay",
+        "buttonHref": "/collections/all",
+        "image": {
+          "mediaId": 0,
+          "alt": "Áo thun cotton trắng phối ghế papasan cam quýt",
+          "media": {
+            "url": "__BASE__/banners/nhip-daily/hero.webp",
+            "alt_text": "Áo thun cotton trắng phối ghế papasan cam quýt",
+            "mime_type": "image/webp"
+          }
+        },
+        "imagePosition": "right",
+        "imageRatio": "portrait",
+        "objectPosition": "center 22%"
+      }
+    },
+    {
+      "type": "CategoryShowcase",
+      "props": {
+        "id": "nhip-categories",
+        "eyebrow": "BỘ SƯU TẬP",
+        "title": "Chọn theo danh mục",
+        "items": [
+          {
+            "title": "Váy & bộ liền thân",
+            "href": "/collections/dresses-one-pieces",
+            "image": {
+              "mediaId": 0,
+              "alt": "Váy quấn maxi kẻ sọc",
+              "media": {
+                "url": "__BASE__/images/categories/dresses-one-pieces.webp",
+                "alt_text": "Váy quấn maxi kẻ sọc",
+                "mime_type": "image/webp"
+              }
+            }
+          },
+          {
+            "title": "Áo",
+            "href": "/collections/tops",
+            "image": {
+              "mediaId": 0,
+              "alt": "Áo Henley tương phản màu",
+              "media": {
+                "url": "__BASE__/images/categories/tops.webp",
+                "alt_text": "Áo Henley tương phản màu",
+                "mime_type": "image/webp"
+              }
+            }
+          },
+          {
+            "title": "Áo khoác",
+            "href": "/collections/outerwear",
+            "image": {
+              "mediaId": 0,
+              "alt": "Áo khoác nỉ kẻ caro cài cúc",
+              "media": {
+                "url": "__BASE__/images/categories/outerwear.webp",
+                "alt_text": "Áo khoác nỉ kẻ caro cài cúc",
+                "mime_type": "image/webp"
+              }
+            }
+          },
+          {
+            "title": "Quần & chân váy",
+            "href": "/collections/bottoms",
+            "image": {
+              "mediaId": 0,
+              "alt": "Quần ống rộng kẻ caro",
+              "media": {
+                "url": "__BASE__/images/categories/bottoms.webp",
+                "alt_text": "Quần ống rộng kẻ caro",
+                "mime_type": "image/webp"
+              }
+            }
+          },
+          {
+            "title": "Mặc nhà, vận động & biển",
+            "href": "/collections/lounge-active-swim",
+            "image": {
+              "mediaId": 0,
+              "alt": "Kimono tua rua hoạ tiết",
+              "media": {
+                "url": "__BASE__/images/categories/lounge-active-swim.webp",
+                "alt_text": "Kimono tua rua hoạ tiết",
+                "mime_type": "image/webp"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "GridSection",
+      "props": {
+        "id": "nhip-promos",
+        "preset": "halves",
+        "gap": "md",
+        "padding": "none",
+        "align": "stretch",
+        "maxWidth": "full",
+        "column1": [
+          {
+            "type": "PromoBanner",
+            "props": {
+              "id": "nhip-promo-dress",
+              "title": "Váy hoa lệch vai",
+              "description": "Dáng maxi mềm rủ, họa tiết hoa nổi bật trên nền satin.",
+              "buttonLabel": "Xem váy",
+              "buttonHref": "/collections/dresses",
+              "image": {
+                "mediaId": 0,
+                "alt": "Váy maxi satin in hoa một vai",
+                "media": {
+                  "url": "__BASE__/images/products/one-shoulder-floral-print-satin-maxi-dress-plus-size.webp",
+                  "alt_text": "Váy maxi satin in hoa một vai",
+                  "mime_type": "image/webp"
+                }
+              },
+              "align": "left"
+            }
+          }
+        ],
+        "column2": [
+          {
+            "type": "PromoBanner",
+            "props": {
+              "id": "nhip-promo-beach",
+              "title": "Hẹn nhau bên biển",
+              "description": "Khoác nhẹ một lớp đan thoáng bên ngoài đồ bơi.",
+              "buttonLabel": "Xem đồ biển",
+              "buttonHref": "/collections/swim-coverups",
+              "image": {
+                "mediaId": 0,
+                "alt": "Váy choàng biển đục lỗ cổ tròn",
+                "media": {
+                  "url": "__BASE__/images/products/hollow-out-round-neck-sleeveless-cover-up-dress.webp",
+                  "alt_text": "Váy choàng biển đục lỗ cổ tròn",
+                  "mime_type": "image/webp"
+                }
+              },
+              "align": "left"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ProductGrid",
+      "props": {
+        "id": "nhip-products",
+        "title": "Váy cho ngày hẹn",
+        "source": "category",
+        "categorySlug": "dresses",
+        "limit": 4
+      }
+    },
+    {
+      "type": "ImageGallery",
+      "props": {
+        "id": "nhip-lookbook",
+        "title": "Ba cách phối",
+        "layout": "featured",
+        "ratio": "portrait",
+        "images": [
+          {
+            "mediaId": 0,
+            "alt": "Bộ blazer caro cùng chân váy cho ngày làm việc",
+            "media": {
+              "url": "__BASE__/images/products/single-breasted-plaid-blazer-and-skirt-set.webp",
+              "alt_text": "Bộ blazer caro cùng chân váy cho ngày làm việc",
+              "mime_type": "image/webp"
+            }
+          },
+          {
+            "mediaId": 0,
+            "alt": "Quần ống rộng in hoa mặc cùng áo trắng",
+            "media": {
+              "url": "__BASE__/images/products/flower-print-wide-leg-jeans.webp",
+              "alt_text": "Quần ống rộng in hoa mặc cùng áo trắng",
+              "mime_type": "image/webp"
+            }
+          },
+          {
+            "mediaId": 0,
+            "alt": "Kimono tua rua hoạ tiết cho kỳ nghỉ biển",
+            "media": {
+              "url": "__BASE__/images/products/tassel-printed-open-front-half-sleeve-cover-up.webp",
+              "alt_text": "Kimono tua rua hoạ tiết cho kỳ nghỉ biển",
+              "mime_type": "image/webp"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "root": {
+    "props": {
+      "title": "Nhịp riêng, chất riêng",
+      "theme": {
+        "primary": "#1b1611",
+        "accent": "#ee9426",
+        "background": "#f7f1e6",
+        "surface": "#fffdf9",
+        "foreground": "#191512"
+      }
+    }
+  }
+}

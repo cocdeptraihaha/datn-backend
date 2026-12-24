@@ -40,4 +40,16 @@ return [
         'gateway' => 'sepay_sandbox',
     ],
 
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'timeout' => 15,
+        'connect_timeout' => 5,
+        // Hard global cap shared by every shop and endpoint (outbound Gemini calls per day).
+        'daily_limit' => (int) env('GEMINI_DAILY_LIMIT', 100),
+        // Per-store and per-actor API limits enforced before any outbound call.
+        'storefront_per_minute' => 10,
+        'admin_per_minute' => 20,
+        'tenant_daily_limit' => (int) env('GEMINI_TENANT_DAILY_LIMIT', 30),
+    ],
+
 ];

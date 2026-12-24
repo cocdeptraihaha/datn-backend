@@ -133,6 +133,7 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
 
     Route::middleware('platform.permission:subscriptions.manage')->group(function () {
         Route::post('/tenants/{id}/subscription', [SuperAdminTenantController::class, 'updateSubscription']);
+        Route::get('/subscriptions/{subscription}/renew-preview', [SuperAdminSubscriptionController::class, 'renewPreview']);
         Route::post('/subscriptions/{subscription}/renew', [SuperAdminSubscriptionController::class, 'renew']);
         Route::post('/subscriptions/{subscription}/cancel', [SuperAdminSubscriptionController::class, 'cancel']);
         Route::post('/subscriptions/{subscription}/expire', [SuperAdminSubscriptionController::class, 'expire']);
@@ -158,6 +159,7 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     Route::middleware('platform.permission:billing.manage')->group(function () {
         Route::post('/invoices', [SuperAdminPlatformInvoiceController::class, 'store']);
         Route::post('/invoices/{invoice}/pay', [SuperAdminPlatformInvoiceController::class, 'pay']);
+        Route::post('/invoices/{invoice}/cancel', [SuperAdminPlatformInvoiceController::class, 'cancel']);
         Route::post('/invoices/{invoice}/refund', [SuperAdminPlatformInvoiceController::class, 'refund']);
         Route::post('/billing/sepay-sandbox/events', [SandboxBillingController::class, 'event']);
         Route::post('/coupons', [CouponController::class, 'store']);

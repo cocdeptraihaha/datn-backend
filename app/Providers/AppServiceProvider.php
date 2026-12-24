@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserTenant;
 use App\Observers\CategoryObserver;
 use App\Observers\OrderNotificationObserver;
 use App\Observers\OrderRefundNotificationObserver;
@@ -105,6 +106,42 @@ class AppServiceProvider extends ServiceProvider
             }
 
             return Limit::perMinute(60)->by('tenant:'.(tenant('id') ?? 'central').'|ip:'.$request->ip());
+        });
+
+        // One named limiter shared by every AI endpoint so the per-shop daily
+        // counter is combined across storefront chat, admin chat, description
+        // and layout calls. Throttle middleware runs before InitializeTenancyForAdmin,
+        // so the admin store key is resolved from the same membership rule.
+        RateLimiter::for('ai', static function (Request $request) {
+            $isStorefront = $request->is('api/ai/storefront/*');
+            $user = $request->user();
+            $tenant = null;
+
+            if ($isStorefront) {
+                $tenant = tenant('id');
+            } elseif ($user) {
+                $query = UserTenant::query()->where('user_id', $user->id);
+                $header = $request->header('X-Tenant-Id');
+
+                if (is_string($header) && $header !== '') {
+                    $query->where('tenant_id', $header);
+                }
+
+                $tenant = $query->orderBy('created_at')->value('tenant_id');
+            }
+
+            $tenant = (string) ($tenant ?? tenant('id') ?? 'central');
+            $scope = $isStorefront ? 'storefront' : 'admin';
+            $perMinute = $isStorefront
+                ? (int) config('services.gemini.storefront_per_minute', 10)
+                : (int) config('services.gemini.admin_per_minute', 20);
+            $actor = $user?->id ? 'user:'.$user->id : 'ip:'.$request->ip();
+
+            return [
+                Limit::perMinute($perMinute)->by('ai-actor|'.$scope.'|'.$tenant.'|'.$actor),
+                Limit::perDay((int) config('services.gemini.tenant_daily_limit', 30))
+                    ->by('ai-tenant-daily|'.$tenant),
+            ];
         });
 
         RateLimiter::for('checkout', function (Request $request) {

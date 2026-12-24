@@ -179,7 +179,8 @@ class FashionCatalogImporter
             $bannerUrls[] = $url;
         }
 
-        $this->buildPages($shopSlug, $bannerUrls);
+        $homepageTemplate = $this->homepageTemplate($shopSlug, $catalog, $mediaFor);
+        $this->buildPages($shopSlug, $bannerUrls, $homepageTemplate);
 
         $stats['banners'] = ['count' => count($bannerUrls), 'urls' => $bannerUrls];
         $stats['pages_built'] = true;
@@ -475,9 +476,41 @@ class FashionCatalogImporter
     }
 
     /**
-     * @param  array<int, string>  $bannerUrls
+     * @param  array<string, mixed>  $catalog
+     * @param  callable(string, string): Media  $mediaFor
+     * @return array<string, mixed>|null
      */
-    private function buildPages(string $shopSlug, array $bannerUrls): void
+    private function homepageTemplate(string $shopSlug, array $catalog, callable $mediaFor): ?array
+    {
+        $template = $catalog['storefront'] ?? null;
+
+        if (! is_array($template) || ! is_array($template['data'] ?? null)) {
+            return null;
+        }
+
+        if ($shopSlug !== 'nhip-daily' || ($catalog['shops'] ?? null) !== FashionCatalogValidator::SINGLE_SHOP_SLUGS) {
+            throw new RuntimeException('Storefront homepage templates are supported only for single-shop NHỊP Daily imports.');
+        }
+
+        return (new FashionStorefrontTemplate)->finalize(
+            $template['data'],
+            function (string $relative, string $alt) use ($mediaFor): array {
+                $fallbackAlt = $alt !== '' ? $alt : 'NHỊP Daily - '.basename($relative);
+                $media = $mediaFor($relative, $fallbackAlt);
+
+                return [
+                    'mediaId' => (int) $media->id,
+                    'alt' => $alt !== '' ? $alt : (string) ($media->alt_text ?? $fallbackAlt),
+                ];
+            },
+        );
+    }
+
+    /**
+     * @param  array<int, string>  $bannerUrls
+     * @param  array<string, mixed>|null  $homepageTemplate
+     */
+    private function buildPages(string $shopSlug, array $bannerUrls, ?array $homepageTemplate = null): void
     {
         if (count($bannerUrls) !== FashionCatalogValidator::BANNER_COUNT) {
             throw new RuntimeException(
@@ -496,6 +529,6 @@ class FashionCatalogImporter
             throw new RuntimeException('App\\Services\\Fashion\\FashionPages is unavailable to build storefront pages.');
         }
 
-        $builder->build($shopSlug, array_values($bannerUrls));
+        $builder->build($shopSlug, array_values($bannerUrls), $homepageTemplate);
     }
 }

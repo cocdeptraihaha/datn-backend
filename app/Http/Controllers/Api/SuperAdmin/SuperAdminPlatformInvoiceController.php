@@ -26,7 +26,7 @@ class SuperAdminPlatformInvoiceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['nullable', 'string', Rule::in(['paid', 'pending', 'failed'])],
+            'status' => ['nullable', 'string', Rule::in(['paid', 'pending', 'failed', 'cancelled'])],
             'tenant_id' => ['nullable', 'string', 'max:255'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
@@ -190,6 +190,13 @@ class SuperAdminPlatformInvoiceController extends Controller
         }
 
         return ApiResponse::item($instructions);
+    }
+
+    public function cancel(Request $request, PlatformInvoice $invoice): JsonResponse
+    {
+        $invoice = $this->billing->cancelInvoice($invoice, $request->user());
+
+        return ApiResponse::entity($this->invoiceRow($invoice), 'Invoice cancelled.');
     }
 
     public function refund(Request $request, PlatformInvoice $invoice): JsonResponse

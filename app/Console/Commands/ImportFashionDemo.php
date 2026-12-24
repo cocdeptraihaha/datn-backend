@@ -88,10 +88,11 @@ class ImportFashionDemo extends Command
         }
 
         try {
-            $provisioned = $provisioner->provision($directoryOption, $password);
+            $shops = $catalog['shops'];
+            $provisioned = $provisioner->provision($directoryOption, $password, $shops);
             $results = [];
 
-            foreach (FashionPlatformProvisioner::SHOP_SLUGS as $shopSlug) {
+            foreach ($shops as $shopSlug) {
                 $tenant = $provisioned['tenants'][$shopSlug]['tenant'];
                 tenancy()->initialize($tenant);
 
@@ -195,7 +196,11 @@ class ImportFashionDemo extends Command
         $this->line(sprintf('Products: %d; Variants: %d', $stats['products'], $stats['variants']));
         $this->line(sprintf('Unique catalog files: %d (%d bytes)', $stats['unique_files'], $stats['total_bytes']));
 
-        foreach (FashionPlatformProvisioner::SHOP_SLUGS as $shopSlug) {
+        if (is_array($catalog['storefront'] ?? null) && is_string($catalog['storefront']['file'] ?? null)) {
+            $this->line('Homepage template: '.$catalog['storefront']['file']);
+        }
+
+        foreach ($catalog['shops'] as $shopSlug) {
             $plan = $this->shopPlan($catalog, $shopSlug);
             $this->line(sprintf(
                 'Shop [%s]: provision isolated SQLite tenant, import %d products, %d media files (%d bytes), %d banners, then build Puck pages',
