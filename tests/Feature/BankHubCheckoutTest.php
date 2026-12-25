@@ -17,6 +17,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TenantApiTestCase;
 
@@ -41,7 +42,8 @@ class BankHubCheckoutTest extends TenantApiTestCase
         ]]);
     }
 
-    public function test_linked_shop_creates_a_qr_order_and_confirms_a_matching_deposit_once(): void
+    #[DataProvider('directQrBanks')]
+    public function test_linked_shop_creates_a_qr_order_and_confirms_a_matching_deposit_once(string $bankBin, string $bankName, string $type, string $prefix): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole();
         $companyId = Str::uuid()->toString();
@@ -58,8 +60,9 @@ class BankHubCheckoutTest extends TenantApiTestCase
             self::BASE_URL.'/bank-account?*' => Http::response(['data' => [[
                 'company_xid' => $companyId,
                 'xid' => $accountId,
-                'bank_bin' => '970422',
-                'brand_name' => 'MBBank',
+                'bank_bin' => $bankBin,
+                'brand_name' => $bankName,
+                'account_type' => $type,
                 'account_number' => '0123456789',
                 'account_holder_name' => 'NGUYEN VAN A',
                 'active' => '1',
@@ -68,7 +71,9 @@ class BankHubCheckoutTest extends TenantApiTestCase
         ]);
 
         $this->postJson($this->adminUrl(self::ADMIN_PATH.'/link'))->assertOk()->assertJsonPath('data.hosted_link_url', $hostedLink);
-        $this->getJson($this->adminUrl(self::ADMIN_PATH))->assertOk()->assertJsonPath('data.account.last_four', '6789');
+        $this->getJson($this->adminUrl(self::ADMIN_PATH))->assertOk()->assertJsonPath('data.account.last_four', '6789')
+            ->assertJsonPath('data.account.bank_name', $bankName)
+            ->assertJsonPath('data.account.qr_status', 'ready');
         $this->assertDatabaseHas('bank_hub_connections', ['tenant_id' => $tenant->id, 'account_xid' => $accountId]);
         Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE_URL.'/company/edit/'.$companyId
             && $request['transaction_amount'] === 'Unlimited');
@@ -108,9 +113,10 @@ class BankHubCheckoutTest extends TenantApiTestCase
         parse_str($qr['query'], $qrFields);
         $this->assertSame('vietqr.app', $qr['host']);
         $this->assertSame('0123456789', $qrFields['acc']);
-        $this->assertSame('970422', $qrFields['bank']);
+        $this->assertSame($bankBin, $qrFields['bank']);
         $this->assertSame('240000', $qrFields['amount']);
-        $this->assertSame($payment->transfer_code, $qrFields['des']);
+        $this->assertSame($prefix.$payment->transfer_code, $qrFields['des']);
+        $this->assertSame($qrFields['des'], $status->json('data.transfer_code'));
 
         $this->putJson($this->adminUrl('admin/orders/'.$orderId.'/status'), ['financial_status' => 'paid'])->assertUnprocessable();
         $ipn = [
@@ -119,7 +125,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'account_number' => '0123456789',
             'transaction_id' => 'sandbox-transaction-1',
             'amount' => 240000,
-            'content' => 'Thanh toan '.$payment->transfer_code,
+            'content' => $prefix.$payment->transfer_code,
         ];
 
         $this->postJson($this->adminUrl('webhooks/sepay-bank-hub'), $ipn)->assertUnauthorized();
@@ -142,6 +148,45 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->getJson($statusUrl, $statusHeaders)->assertOk()
             ->assertJsonPath('data.status', 'paid')->assertJsonPath('data.qr_url', null)
             ->assertJsonPath('data.can_simulate', false);
+    }
+
+    public static function directQrBanks(): array
+    {
+        return [
+            'MB personal' => ['970422', 'MBBank', 'individual', ''],
+            'ACB enterprise' => ['970416', 'ACB', 'enterprise', ''],
+            'TPBank personal' => ['970423', 'TPBank', 'individual', ''],
+            'TPBank household' => ['970423', 'TPBank', 'business_household', ''],
+            'TPBank enterprise' => ['970423', 'TPBank', 'enterprise', ''],
+            'Sacombank personal' => ['970403', 'Sacombank', 'individual', ''],
+            'Sacombank household' => ['970403', 'Sacombank', 'business_household', ''],
+            'VPBank personal' => ['970432', 'VPBank', 'individual', ''],
+            'VietinBank personal' => ['970415', 'VietinBank', 'individual', 'SEVQR '],
+            'VietinBank household' => ['970415', 'VietinBank', 'business_household', 'SEVQR '],
+        ];
+    }
+
+    public function test_linked_va_only_shop_cannot_create_banking_order(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->bankConnection($tenant->id);
+        $connection->update([
+            'bank_bin' => '970448',
+            'bank_name' => 'OCB',
+            'qr_status' => 'virtual_account_required',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([]);
+        $payload = $this->checkoutPayload();
+
+        $this->getJson($this->tenantUrl($domain, self::CHECKOUT_PATH))
+            ->assertOk()->assertJsonPath('data.available', false);
+        $this->postJson($this->tenantUrl($domain, 'checkout'), $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->assertDatabaseHas('carts', ['session_id' => $payload['session_id']]);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('bank_hub_payments', 0);
+        Http::assertNothingSent();
     }
 
     public function test_unlinked_shop_rejects_banking_and_unsupported_methods_without_consuming_the_cart(): void
@@ -181,6 +226,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => $accountId,
             'bank_bin' => '970422',
+            'qr_status' => 'ready',
             'bank_name' => 'MBBank',
             'account_number' => '0123456789',
             'account_holder' => 'NGUYEN VAN A',
@@ -203,7 +249,8 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->assertDatabaseHas('orders', ['id' => $id, 'status' => 'cancelled', 'financial_status' => 'pending']);
     }
 
-    public function test_sandbox_simulation_posts_the_persisted_payment_and_only_ipn_marks_it_paid(): void
+    #[DataProvider('simulationBanks')]
+    public function test_sandbox_simulation_posts_the_persisted_payment_and_only_ipn_marks_it_paid(string $bankBin, string $bankName, string $prefix): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole();
         $accountId = Str::uuid()->toString();
@@ -211,8 +258,9 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'tenant_id' => $tenant->id,
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => $accountId,
-            'bank_bin' => '970422',
-            'bank_name' => 'MBBank',
+            'bank_bin' => $bankBin,
+            'qr_status' => 'ready',
+            'bank_name' => $bankName,
             'account_number' => '0123456789',
             'account_holder' => 'NGUYEN VAN A',
             'accounts_checked_at' => now(),
@@ -258,7 +306,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             && $request['bank_account_xid'] === $accountId
             && $request['transfer_type'] === 'credit'
             && (int) $request['amount'] === 240000
-            && $request['transaction_content'] === $payment->transfer_code);
+            && $request['transaction_content'] === $prefix.$payment->transfer_code);
 
         $this->travel(31)->seconds();
         $this->postJson($url, $body, $headers)
@@ -280,7 +328,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'account_number' => '0123456789',
             'transaction_id' => 'sandbox-simulated-1',
             'amount' => 240000,
-            'content' => 'Thanh toan '.$payment->transfer_code,
+            'content' => $prefix.$payment->transfer_code,
         ]);
         $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'financial_status' => 'paid']);
         $this->assertDatabaseHas('payment_notices', [
@@ -291,6 +339,14 @@ class BankHubCheckoutTest extends TenantApiTestCase
         $this->postJson($url, $body, $headers)->assertNotFound();
     }
 
+    public static function simulationBanks(): array
+    {
+        return [
+            'MB' => ['970422', 'MBBank', ''],
+            'VietinBank' => ['970415', 'VietinBank', 'SEVQR '],
+        ];
+    }
+
     public function test_sandbox_simulation_gate_follows_the_config_flag_and_allows_retry(): void
     {
         [$tenant, , $domain] = $this->actingAsTenantRole();
@@ -299,6 +355,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => Str::uuid()->toString(),
             'bank_bin' => '970422',
+            'qr_status' => 'ready',
             'bank_name' => 'MBBank',
             'account_number' => '0123456789',
             'account_holder' => 'NGUYEN VAN A',
@@ -824,6 +881,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => Str::uuid()->toString(),
             'bank_bin' => '970422',
+            'qr_status' => 'ready',
             'bank_name' => 'MBBank',
             'account_number' => '0123456789',
             'account_holder' => 'NGUYEN VAN A',

@@ -15,16 +15,22 @@ class BankHubConnectionController extends Controller
         $enabled = $bankHub->enabled();
         $connection = $enabled ? $bankHub->connection() : null;
 
+        $activeAccountKeys = null;
         if ($connection?->company_xid) {
-            $connection = $bankHub->syncAccount($connection);
+            $status = $bankHub->syncAccountStatus($connection);
+            $connection = $status['connection'];
+            $activeAccountKeys = $status['active_account_keys'];
         }
 
         return ApiResponse::item([
             'enabled' => $enabled,
+            'active_account_keys' => $activeAccountKeys,
             'account' => $connection?->account_xid ? [
+                'account_key' => $bankHub->accountKey($connection, $connection->account_xid),
                 'bank_name' => $connection->bank_name,
                 'account_holder' => $connection->account_holder,
                 'last_four' => substr($connection->account_number, -4),
+                'qr_status' => $connection->qr_status,
             ] : null,
         ])->header('Cache-Control', 'no-store');
     }
@@ -41,8 +47,10 @@ class BankHubConnectionController extends Controller
     {
         abort_unless($bankHub->enabled(), 503, 'SePay Bank Hub sandbox chưa được cấu hình.');
 
-        // The owner may request a hosted flow, but cannot supply its target or purpose.
-        $request->validate([
+        // The owner must provide an opaque precondition to prevent unlinking a
+        // different account than the confirmed one; it never selects the target.
+        $validated = $request->validate([
+            'expected_account_key' => ['required', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
             'tenant_id' => ['prohibited'],
             'company_xid' => ['prohibited'],
             'bank_account_xid' => ['prohibited'],
@@ -52,7 +60,7 @@ class BankHubConnectionController extends Controller
             'completion_redirect_uri' => ['prohibited'],
         ]);
 
-        return ApiResponse::item(['hosted_link_url' => $bankHub->startUnlink()])
+        return ApiResponse::item($bankHub->startUnlink($validated['expected_account_key']))
             ->header('Cache-Control', 'no-store');
     }
 }

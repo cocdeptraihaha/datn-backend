@@ -668,13 +668,32 @@ jobs:
             fi
 
             current="$(git rev-parse HEAD)"
-            if [ "$current" != "$target" ]; then
-              if git merge-base --is-ancestor "$current" "$target"; then
-                git merge --ff-only "$target"
-              else
-                echo "local checkout is ahead of or diverged from the tested commit; refusing to deploy" >&2
-                exit 1
+            if [ "$current" != "$target" ] && ! git merge-base --is-ancestor "$current" "$target"; then
+              echo "local checkout is ahead of or diverged from the tested commit; refusing to deploy" >&2
+              exit 1
+            fi
+
+            # This checkout is served in place. Gate requests before changing
+            # code so new PHP cannot see the old database schema. Open the gate
+            # only after migrations, optimization, and process reloads succeed.
+            maintenance_gate=0
+            on_deploy_exit() {
+              rc=$?
+              if [ "$rc" -ne 0 ] && [ "$maintenance_gate" -eq 1 ]; then
+                if [ "$current" != "$target" ] && [ "$(git rev-parse HEAD)" = "$current" ] && [ -z "$(git status --porcelain --untracked-files=no)" ]; then
+                  # No new checkout was installed: the prior app is still safe.
+                  "${artisan_cmd[@]}" up || echo "Maintenance gate could not be reopened; deployment needs attention." >&2
+                else
+                  echo "Deployment interrupted after code update; maintenance gate remains closed. Fix forward; do not serve code against an uncertain schema." >&2
+                fi
               fi
+            }
+            trap on_deploy_exit EXIT
+            "${artisan_cmd[@]}" down --retry=60
+            maintenance_gate=1
+
+            if [ "$current" != "$target" ]; then
+              git merge --ff-only "$target"
             fi
 
             composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
@@ -707,6 +726,10 @@ jobs:
                 exit 1
               fi
             fi
+
+            "${artisan_cmd[@]}" up
+            maintenance_gate=0
+            trap - EXIT
 
             if [ -n "${VPS_HEALTHCHECK_URL:-}" ]; then
               attempts=3

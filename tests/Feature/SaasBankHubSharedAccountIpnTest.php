@@ -138,6 +138,7 @@ class SaasBankHubSharedAccountIpnTest extends TenantApiTestCase
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => self::PLATFORM_XID,
             'bank_bin' => '970422',
+            'qr_status' => 'ready',
             'bank_name' => 'MBBank',
             'account_number' => self::ACCOUNT_NUMBER,
             'account_holder' => 'TENANTIFY SANDBOX',

@@ -54,6 +54,15 @@ class BankHubPayment extends Model
         return $this->belongsTo(Order::class);
     }
 
+    /**
+     * Keep the immutable reference used by IPN routing, but apply the bank's
+     * required description to the actual QR, displayed copy text and simulation.
+     */
+    public function transferContent(): string
+    {
+        return ($this->bank_bin === '970415' ? 'SEVQR ' : '').$this->transfer_code;
+    }
+
     public function isExpired(): bool
     {
         return $this->expires_at !== null && $this->expires_at->isPast();

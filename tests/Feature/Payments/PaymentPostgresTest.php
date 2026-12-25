@@ -311,7 +311,7 @@ class PaymentPostgresTest extends TestCase
     {
         $connection = BankHubConnection::create([
             'tenant_id' => $tenant->id, 'company_xid' => Str::uuid()->toString(), 'account_xid' => Str::uuid()->toString(),
-            'bank_bin' => '970422', 'bank_name' => 'MBBank', 'account_number' => '0123456789', 'account_holder' => 'NGUYEN VAN A', 'accounts_checked_at' => now(),
+            'bank_bin' => '970422', 'bank_name' => 'MBBank', 'account_number' => '0123456789', 'account_holder' => 'NGUYEN VAN A', 'accounts_checked_at' => now(), 'qr_status' => 'ready',
         ]);
         $transferCode = 'BH'.$connection->id.'X'.strtoupper(substr(hash('sha256', $tenant->id), 0, 16));
         $tenant->run(function () use ($connection, $transferCode): void {

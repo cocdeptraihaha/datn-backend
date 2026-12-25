@@ -46,7 +46,7 @@ class BankHubCheckoutController extends Controller
             'bank_name' => $payment->bank_name,
             'account_number' => $payment->account_number,
             'account_holder' => $payment->account_holder,
-            'transfer_code' => $payment->transfer_code,
+            'transfer_code' => $payment->transferContent(),
             'expires_at' => $payment->expires_at?->toIso8601String(),
             'simulation_state' => $payment->simulationState(),
             'simulation_reference' => $payment->simulation_reference,
@@ -228,7 +228,7 @@ class BankHubCheckoutController extends Controller
             'acc' => $payment->account_number,
             'bank' => $payment->bank_bin,
             'amount' => $payment->amount_vnd,
-            'des' => $payment->transfer_code,
+            'des' => $payment->transferContent(),
             'template' => 'compact',
         ], '', '&', PHP_QUERY_RFC3986);
     }

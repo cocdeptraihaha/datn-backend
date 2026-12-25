@@ -155,6 +155,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => $accountId,
             'bank_bin' => '970422',
+            'qr_status' => 'ready',
             'bank_name' => 'MBBank',
             'account_number' => '0123456789',
             'account_holder' => 'NGUYEN VAN A',

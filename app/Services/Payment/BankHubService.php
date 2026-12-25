@@ -14,7 +14,23 @@ class BankHubService
 {
     private const BASE_URL = 'https://bankhub-api-sandbox.sepay.vn/v1';
 
-    private const BANKS = ['970422', '970416'];
+    // Bank Hub's supported banks, using the BINs from https://vietqr.app/banks.json.
+    // A linked account is not necessarily eligible for direct-account VietQR.
+    // https://developer.sepay.vn/vi/bankhub/tong-quan
+    private const BANKS = [
+        '970422' => 'MBBank',
+        '970416' => 'ACB',
+        '970432' => 'VPBank',
+        '970423' => 'TPBank',
+        '970415' => 'VietinBank',
+        '970418' => 'BIDV',
+        '970448' => 'OCB',
+        '970452' => 'KienLongBank',
+        '970426' => 'MSB',
+        '970403' => 'Sacombank',
+    ];
+
+    private const DIRECT_QR_BANKS = ['970422', '970416', '970432', '970423', '970415', '970403'];
 
     private ?string $accessToken = null;
 
@@ -128,7 +144,8 @@ class BankHubService
             && $connection->company_xid !== null
             && $connection->account_xid !== null
             && $connection->bank_name !== null
-            && in_array($connection->bank_bin, self::BANKS, true)
+            && $connection->qr_status === 'ready'
+            && in_array($connection->bank_bin, self::DIRECT_QR_BANKS, true)
             && preg_match('/\A[0-9]{1,34}\z/', (string) $connection->account_number) === 1
             && $connection->account_holder !== null;
     }
@@ -168,19 +185,37 @@ class BankHubService
         ]);
     }
 
-    public function startUnlink(): string
+    /**
+     * A stable, tenant- and company-scoped opaque identity; never reveal provider
+     * XIDs or rely on display names/last four digits to identify an account.
+     */
+    public function accountKey(BankHubConnection $connection, string $accountId): string
+    {
+        return hash_hmac('sha256', json_encode([
+            'bankhub-account-v1',
+            $connection->tenant_id,
+            strtolower((string) $connection->company_xid),
+            strtolower($accountId),
+        ], JSON_THROW_ON_ERROR), (string) config('app.key'));
+    }
+
+    /** @return array{hosted_link_url: string, verification_key: string} */
+    public function startUnlink(string $expectedAccountKey): array
     {
         $connection = $this->connection();
         abort_unless($connection !== null
             && Str::isUuid($connection->company_xid ?? '')
             && Str::isUuid($connection->account_xid ?? ''), 409, 'Cửa hàng chưa có tài khoản Bank Hub đang liên kết.');
 
+        $targetKey = $this->accountKey($connection, $connection->account_xid);
+        abort_unless(hash_equals($targetKey, $expectedAccountKey), 409, 'Liên kết đã thay đổi. Vui lòng tải lại.');
+
         $this->ensureNoPendingPayments($connection);
 
         // Never create a company or select a replacement account for an unlink.
         // Resolve the exact current tenant account against an authoritative list.
         $accounts = $this->providerAccounts($connection->company_xid);
-        abort_unless($this->eligibleProviderAccounts($accounts)->contains(
+        abort_unless($this->linkedProviderAccounts($accounts)->contains(
             fn (array $account): bool => $account['xid'] === $connection->account_xid
         ), 409, 'Tài khoản không còn hoạt động trên SePay. Vui lòng tải lại trạng thái liên kết.');
 
@@ -192,13 +227,16 @@ class BankHubService
 
         // Creating a one-use token does not perform an unlink. The hosted flow
         // must complete, then a successful provider status sync decides eligibility.
-        return $this->hostedLink([
-            'company_xid' => $connection->company_xid,
-            'purpose' => 'UNLINK_BANK_ACCOUNT',
-            'bank_account_xid' => $connection->account_xid,
-            'is_mobile_app' => 0,
-            'language' => 'vi',
-        ]);
+        return [
+            'hosted_link_url' => $this->hostedLink([
+                'company_xid' => $connection->company_xid,
+                'purpose' => 'UNLINK_BANK_ACCOUNT',
+                'bank_account_xid' => $connection->account_xid,
+                'is_mobile_app' => 0,
+                'language' => 'vi',
+            ]),
+            'verification_key' => $targetKey,
+        ];
     }
 
     private function ensureNoPendingPayments(BankHubConnection $connection): void
@@ -240,34 +278,59 @@ class BankHubService
 
     public function syncAccount(BankHubConnection $connection): BankHubConnection
     {
+        return $this->syncAccountStatus($connection)['connection'];
+    }
+
+    /**
+     * Provide the selected account together with the authoritative active
+     * membership, including other accounts and those not QR-ready. An unlink of
+     * one account is not an unlink of all accounts belonging to a company.
+     *
+     * @return array{connection: BankHubConnection, active_account_keys: list<string>|null}
+     */
+    public function syncAccountStatus(BankHubConnection $connection): array
+    {
         if ($connection->company_xid === null) {
-            return $connection;
+            return ['connection' => $connection, 'active_account_keys' => null];
         }
 
-        $eligible = $this->eligibleProviderAccounts($this->providerAccounts($connection->company_xid));
+        $accounts = $this->providerAccounts($connection->company_xid);
+        $linked = $this->linkedProviderAccounts($accounts);
+        $activeKeys = collect($accounts)
+            ->filter(fn (array $account): bool => $account['active'])
+            ->map(fn (array $account): string => $this->accountKey($connection, $account['xid']))
+            ->values()->all();
 
-        return $connection->getConnection()->transaction(function () use ($connection, $eligible) {
+        return $connection->getConnection()->transaction(function () use ($connection, $linked, $activeKeys) {
             $current = BankHubConnection::query()->lockForUpdate()->findOrFail($connection->id);
 
             // An older sync response must not overwrite a newer selection.
             if ($current->company_xid !== $connection->company_xid
                 || $current->account_xid !== $connection->account_xid
+                || $current->qr_status !== $connection->qr_status
                 || $current->getRawOriginal('accounts_checked_at') !== $connection->getRawOriginal('accounts_checked_at')) {
-                return $current;
+                // This provider response may predate the concurrent update. A
+                // caller must retry rather than infer unlink from stale absence.
+                return ['connection' => $current, 'active_account_keys' => null];
             }
 
-            $account = $eligible->firstWhere('xid', $connection->account_xid) ?? $eligible->sortBy('xid')->first();
+            // Keep the current linked account, even when it is not QR-ready.
+            // With no current account, prefer a QR-ready one, then use a stable XID.
+            $account = $linked->firstWhere('xid', $connection->account_xid)
+                ?? $linked->where('qr_status', 'ready')->sortBy('xid')->first()
+                ?? $linked->sortBy('xid')->first();
 
             $current->update([
                 'account_xid' => $account['xid'] ?? null,
                 'bank_bin' => $account['bank_bin'] ?? null,
-                'bank_name' => $account['brand_name'] ?? ($account['bank_code'] ?? $account['bank_bin'] ?? null),
+                'bank_name' => $account === null ? null : self::BANKS[$account['bank_bin']],
+                'qr_status' => $account['qr_status'] ?? 'not_linked',
                 'account_number' => $account['account_number'] ?? null,
                 'account_holder' => $account === null ? null : $account['account_holder_name'],
                 'accounts_checked_at' => now(),
             ]);
 
-            return $current;
+            return ['connection' => $current, 'active_account_keys' => $activeKeys];
         });
     }
 
@@ -353,16 +416,18 @@ class BankHubService
      * @param  list<array<string, mixed>>  $accounts
      * @return Collection<int, array<string, mixed>>
      */
-    private function eligibleProviderAccounts(array $accounts): Collection
+    private function linkedProviderAccounts(array $accounts): Collection
     {
         return collect($accounts)->filter(function (array $account): bool {
-            if (! $account['active'] || ! $account['bank_api_connected']) {
+            // Inactive entries include deactivated Bank Hub links; do not resurrect them.
+            if (! $account['active']) {
                 return false;
             }
 
             $bankBin = $account['bank_bin'] ?? null;
-            abort_unless(is_string($bankBin) || is_int($bankBin), 502, 'Mã ngân hàng SePay không hợp lệ.');
-            if (! in_array((string) $bankBin, self::BANKS, true)) {
+            abort_unless((is_string($bankBin) || is_int($bankBin))
+                && preg_match('/\A[0-9]{6}\z/', (string) $bankBin) === 1, 502, 'Mã ngân hàng SePay không hợp lệ.');
+            if (! isset(self::BANKS[(string) $bankBin])) {
                 return false;
             }
 
@@ -371,10 +436,53 @@ class BankHubService
                 && is_string($account['account_holder_name'] ?? null)
                 && trim($account['account_holder_name']) !== ''
                 && (! isset($account['brand_name']) || is_string($account['brand_name']))
-                && (! isset($account['bank_code']) || is_string($account['bank_code'])), 502, 'Thông tin tài khoản SePay không hợp lệ.');
+                && (! isset($account['bank_code']) || is_string($account['bank_code']))
+                && (! isset($account['account_type']) || is_string($account['account_type'])), 502, 'Thông tin tài khoản SePay không hợp lệ.');
 
             return true;
+        })->map(function (array $account): array {
+            $account['bank_bin'] = (string) $account['bank_bin'];
+            $account['qr_status'] = $this->providerQrStatus($account);
+
+            return $account;
         })->values();
+    }
+
+    private function providerQrStatus(array $account): string
+    {
+        if (! $account['bank_api_connected']) {
+            return 'bank_api_disconnected';
+        }
+
+        // These banks need a VA (not the main account) for automatic notification.
+        // The Bank Hub detail API does not distinguish official VA vs description-based
+        // VA, so we must not guess a receiving account or transfer description.
+        // https://developer.sepay.vn/vi/tien-ich-khac/tao-qr-code
+        if (! in_array($account['bank_bin'], self::DIRECT_QR_BANKS, true)) {
+            return 'virtual_account_required';
+        }
+
+        $type = $account['account_type'] ?? null;
+        if ($account['bank_bin'] === '970432') {
+            // VPBank NEO household accounts receive via VA only.
+            return match ($type) {
+                'individual' => 'ready',
+                'business_household' => 'virtual_account_required',
+                default => 'account_type_unverified',
+            };
+        }
+
+        if ($type !== null && ! in_array($type, ['individual', 'business_household', 'enterprise'], true)) {
+            return 'account_type_unverified';
+        }
+
+        // Require a documented direct-QR type for VietinBank and Sacombank.
+        if (in_array($account['bank_bin'], ['970415', '970403'], true)
+            && ! in_array($type, ['individual', 'business_household'], true)) {
+            return 'account_type_unverified';
+        }
+
+        return 'ready';
     }
 
     /**
@@ -385,7 +493,7 @@ class BankHubService
         return $this->simulateCreditTransaction(
             (string) $payment->account_xid,
             (int) $payment->amount_vnd,
-            (string) $payment->transfer_code,
+            $payment->transferContent(),
         );
     }
 

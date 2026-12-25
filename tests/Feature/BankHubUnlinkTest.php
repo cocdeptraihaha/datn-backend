@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\BankHubConnection;
 use App\Models\BankHubPayment;
 use App\Models\Order;
+use App\Services\Payment\BankHubService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TenantApiTestCase;
 
 class BankHubUnlinkTest extends TenantApiTestCase
@@ -53,10 +55,11 @@ class BankHubUnlinkTest extends TenantApiTestCase
         ]);
 
         $before = $connection->fresh()->getAttributes();
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])
+        $targetKey = app(BankHubService::class)->accountKey($connection, $connection->account_xid);
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), ['expected_account_key' => $targetKey])
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertExactJson(['data' => ['hosted_link_url' => self::URL]]);
+            ->assertExactJson(['data' => ['hosted_link_url' => self::URL, 'verification_key' => $targetKey]]);
         $this->assertSame($before, $connection->fresh()->getAttributes());
         Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE_URL.'/link-token/create'
             && $request->method() === 'POST'
@@ -78,7 +81,7 @@ class BankHubUnlinkTest extends TenantApiTestCase
 
         // Provider deactivation and subsequent absence are authoritative, idempotent.
         $this->getJson($this->adminUrl(self::PATH))->assertOk()->assertExactJson([
-            'data' => ['enabled' => true, 'account' => null],
+            'data' => ['enabled' => true, 'account' => null, 'active_account_keys' => []],
         ]);
         $this->getJson($this->adminUrl(self::PATH))->assertOk()
             ->assertJsonPath('data.account', null);
@@ -121,7 +124,7 @@ class BankHubUnlinkTest extends TenantApiTestCase
         $pending = $this->payment($connection, now()->addMinutes(10));
 
         Http::fake([]);
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertConflict();
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection))->assertConflict();
         Http::assertNothingSent();
         $this->assertSame($connection->account_xid, $connection->fresh()->account_xid);
         $this->assertNull($pending->fresh()->transaction_id);
@@ -166,9 +169,9 @@ class BankHubUnlinkTest extends TenantApiTestCase
                 ->push(['data' => [$foreignAccount]])->push(['data' => [$inactive]]),
         ]);
 
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertConflict();
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertStatus(502);
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertConflict();
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection))->assertConflict();
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection))->assertStatus(502);
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection))->assertConflict();
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/link-token/create'));
         $this->assertSame($connection->account_xid, $connection->fresh()->account_xid);
     }
@@ -189,7 +192,7 @@ class BankHubUnlinkTest extends TenantApiTestCase
         ]);
 
         foreach (range(1, 4) as $attempt) {
-            $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertStatus(502);
+            $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection))->assertStatus(502);
             $this->assertSame($connection->account_xid, $connection->fresh()->account_xid);
         }
     }
@@ -232,7 +235,7 @@ class BankHubUnlinkTest extends TenantApiTestCase
             self::BASE_URL.'/link-token/create' => Http::response(['hosted_link_url' => self::URL], 201),
         ]);
 
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertOk();
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection))->assertOk();
         Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE_URL.'/link-token/create'
             && $request['bank_account_xid'] === $connection->account_xid);
         $this->assertSame($connection->account_xid, $connection->fresh()->account_xid);
@@ -242,11 +245,229 @@ class BankHubUnlinkTest extends TenantApiTestCase
     {
         $this->actingAsTenantRole();
         Http::fake([]);
-        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertConflict();
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])
+            ->assertUnprocessable()->assertJsonValidationErrors('expected_account_key');
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), ['expected_account_key' => str_repeat('a', 64)])
+            ->assertConflict();
 
         config(['services.sepay_bank_hub.enabled' => false]);
         $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])->assertStatus(503);
         Http::assertNothingSent();
+    }
+
+    public function test_unlink_target_membership_is_verified_when_another_bank_account_remains(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        $connection = $this->connection($tenant->id);
+        $connection->update([
+            'bank_bin' => '970418',
+            'bank_name' => 'BIDV',
+            'qr_status' => 'virtual_account_required',
+        ]);
+        $record = $this->providerAccount($connection);
+        $otherId = Str::uuid()->toString();
+        $other = array_replace($record, [
+            'xid' => $otherId,
+            'account_number' => '0000000002',
+        ]);
+        $bankHub = app(BankHubService::class);
+        $targetKey = $bankHub->accountKey($connection, $connection->account_xid);
+        $otherKey = $bankHub->accountKey($connection, $otherId);
+
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'synthetic-token']),
+            self::BASE_URL.'/bank-account?*' => Http::sequence()
+                ->push(['data' => [$record, $other]])
+                ->push(['data' => [$record, $other]])
+                ->push(['data' => [$record, $other]])
+                ->push(['message' => 'provider temporarily unavailable'], 503)
+                ->push(['data' => [array_replace($record, ['active' => false]), $other]])
+                ->push(['data' => [$other]]),
+            self::BASE_URL.'/link-token/create' => Http::response(['hosted_link_url' => self::URL], 201),
+        ]);
+
+        $initial = $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.account_key', $targetKey);
+        $this->assertEqualsCanonicalizing([$targetKey, $otherKey], $initial->json('data.active_account_keys'));
+        $this->assertStringNotContainsString($connection->account_xid, $initial->getContent());
+        $this->assertStringNotContainsString($otherId, $initial->getContent());
+
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), ['expected_account_key' => $targetKey])
+            ->assertOk()->assertJsonPath('data.verification_key', $targetKey);
+        Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE_URL.'/link-token/create'
+            && $request['bank_account_xid'] === $connection->account_xid);
+
+        // A different selected account alone cannot prove the target was unlinked.
+        $connection->update(['account_xid' => $otherId, 'account_number' => $other['account_number']]);
+        $selectedOther = $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.account_key', $otherKey);
+        $this->assertContains($targetKey, $selectedOther->json('data.active_account_keys'));
+
+        $beforeError = $connection->fresh()->getAttributes();
+        $this->getJson($this->adminUrl(self::PATH))->assertStatus(502);
+        $this->assertSame($beforeError, $connection->fresh()->getAttributes());
+
+        // A deactivated target is no longer active, even while the other account remains.
+        $deactivated = $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.account_key', $otherKey);
+        $this->assertSame([$otherKey], $deactivated->json('data.active_account_keys'));
+        $removed = $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.account_key', $otherKey);
+        $this->assertSame([$otherKey], $removed->json('data.active_account_keys'));
+        $this->assertSame($otherId, $connection->fresh()->account_xid);
+    }
+
+    public function test_unlink_requires_the_confirmed_key_and_rejects_a_stale_selected_account(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        $connection = $this->connection($tenant->id);
+        $oldKey = $this->unlinkPrecondition($connection);
+        Http::fake([]);
+
+        // Old clients without a precondition must fail before any provider request.
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), [])
+            ->assertUnprocessable()->assertJsonValidationErrors('expected_account_key');
+
+        // The selected account changed while the confirmation dialog was open.
+        $newId = Str::uuid()->toString();
+        $connection->update(['account_xid' => $newId]);
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $oldKey)->assertConflict();
+        Http::assertNothingSent();
+        $this->assertSame($newId, $connection->fresh()->account_xid);
+    }
+
+    public function test_unlink_opaque_precondition_cannot_select_another_tenants_account(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        $first = $this->connection($tenant->id);
+        $firstKey = app(BankHubService::class)->accountKey($first, $first->account_xid);
+        [$otherTenant] = $this->actingAsTenantRole();
+        $second = $this->connection($otherTenant->id);
+        $this->assertNotSame($firstKey, app(BankHubService::class)->accountKey($second, $first->account_xid));
+
+        Http::fake([]);
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), ['expected_account_key' => $firstKey])
+            ->assertConflict();
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), ['expected_account_key' => 'not-a-key'])
+            ->assertUnprocessable()->assertJsonValidationErrors('expected_account_key');
+        Http::assertNothingSent();
+        $this->assertSame($second->account_xid, $second->fresh()->account_xid);
+    }
+
+    #[DataProvider('linkedButNotQrReady')]
+    public function test_non_direct_qr_account_remains_visible_and_can_be_unlinked_without_enabling_checkout(
+        string $bankBin,
+        string $bankName,
+        ?string $type,
+        string $expectedStatus,
+        bool $apiConnected = true,
+    ): void {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = BankHubConnection::create([
+            'tenant_id' => $tenant->id,
+            'company_xid' => Str::uuid()->toString(),
+        ]);
+        $accountId = Str::uuid()->toString();
+        $record = [
+            'company_xid' => $connection->company_xid,
+            'xid' => $accountId,
+            'bank_bin' => $bankBin,
+            'brand_name' => $bankName,
+            'account_number' => '0123456789',
+            'account_holder_name' => 'SYNTHETIC HOLDER',
+            'active' => '1',
+            'bank_api_connected' => $apiConnected ? '1' : '0',
+            'account_type' => $type,
+        ];
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'synthetic-token']),
+            self::BASE_URL.'/bank-account?*' => Http::response(['data' => [$record]]),
+            self::BASE_URL.'/link-token/create' => Http::response(['hosted_link_url' => self::URL], 201),
+        ]);
+
+        $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.bank_name', $bankName)
+            ->assertJsonPath('data.account.last_four', '6789')
+            ->assertJsonPath('data.account.qr_status', $expectedStatus);
+        $this->assertSame($accountId, $connection->fresh()->account_xid);
+        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub'))->assertOk()
+            ->assertJsonPath('data.available', false);
+        $this->postJson($this->adminUrl(self::PATH.'/unlink'), $this->unlinkPrecondition($connection->fresh()))->assertOk();
+        Http::assertSent(fn (Request $request): bool => $request->url() === self::BASE_URL.'/link-token/create'
+            && $request['bank_account_xid'] === $accountId
+            && $request['company_xid'] === $connection->company_xid
+            && $request['purpose'] === 'UNLINK_BANK_ACCOUNT');
+    }
+
+    public static function linkedButNotQrReady(): array
+    {
+        return [
+            'BIDV personal' => ['970418', 'BIDV', 'individual', 'virtual_account_required'],
+            'OCB personal' => ['970448', 'OCB', 'individual', 'virtual_account_required'],
+            'KienLongBank enterprise' => ['970452', 'KienLongBank', 'enterprise', 'virtual_account_required'],
+            'MSB household' => ['970426', 'MSB', 'business_household', 'virtual_account_required'],
+            'VPBank household' => ['970432', 'VPBank', 'business_household', 'virtual_account_required'],
+            'VPBank unknown account type' => ['970432', 'VPBank', null, 'account_type_unverified'],
+            'VietinBank enterprise' => ['970415', 'VietinBank', 'enterprise', 'account_type_unverified'],
+            'Sacombank unknown account type' => ['970403', 'Sacombank', null, 'account_type_unverified'],
+            'MB disconnected' => ['970422', 'MBBank', 'individual', 'bank_api_disconnected', false],
+        ];
+    }
+
+    public function test_refresh_retains_link_while_bank_api_is_disconnected_then_enables_qr_when_reconnected(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->connection($tenant->id);
+        $record = $this->providerAccount($connection);
+        $alternative = array_replace($record, [
+            'xid' => Str::uuid()->toString(),
+            'bank_bin' => '970416',
+            'brand_name' => 'ACB',
+        ]);
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'synthetic-token']),
+            self::BASE_URL.'/bank-account?*' => Http::sequence()
+                ->push(['data' => [array_replace($record, ['bank_api_connected' => false]), $alternative]])
+                ->push(['data' => [$record]])
+                ->push(['data' => [array_replace($record, ['active' => false])]]),
+        ]);
+
+        $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.qr_status', 'bank_api_disconnected');
+        $this->assertSame($connection->account_xid, $connection->fresh()->account_xid);
+        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub'))->assertOk()
+            ->assertJsonPath('data.available', false);
+        $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account.qr_status', 'ready');
+        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub'))->assertOk()
+            ->assertJsonPath('data.available', true);
+        $this->getJson($this->adminUrl(self::PATH))->assertOk()
+            ->assertJsonPath('data.account', null);
+        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub'))->assertOk()
+            ->assertJsonPath('data.available', false);
+    }
+
+    public function test_unknown_bank_is_not_selected_and_malformed_bin_does_not_clear_existing_link(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        $connection = $this->connection($tenant->id);
+        $record = $this->providerAccount($connection);
+        Http::fake([
+            self::BASE_URL.'/token' => Http::response(['access_token' => 'synthetic-token']),
+            self::BASE_URL.'/bank-account?*' => Http::sequence()
+                ->push(['data' => [array_replace($record, ['bank_bin' => 'not-a-bin'])]])
+                ->push(['data' => [array_replace($record, ['bank_bin' => '970436'])]]),
+        ]);
+        $this->getJson($this->adminUrl(self::PATH))->assertStatus(502);
+        $this->assertSame($connection->account_xid, $connection->fresh()->account_xid);
+        $this->getJson($this->adminUrl(self::PATH))->assertOk()->assertJsonPath('data.account', null);
+        $this->getJson($this->tenantUrl($domain, 'checkout/sepay-bank-hub'))->assertOk()
+            ->assertJsonPath('data.available', false);
+    }
+
+    private function unlinkPrecondition(BankHubConnection $connection): array
+    {
+        return ['expected_account_key' => app(BankHubService::class)->accountKey($connection, $connection->account_xid)];
     }
 
     private function connection(string $tenantId, string $accountNumber = '0123456789'): BankHubConnection
@@ -256,6 +477,7 @@ class BankHubUnlinkTest extends TenantApiTestCase
             'company_xid' => Str::uuid()->toString(),
             'account_xid' => Str::uuid()->toString(),
             'bank_bin' => '970422',
+            'qr_status' => 'ready',
             'bank_name' => 'MBBank',
             'account_number' => $accountNumber,
             'account_holder' => 'SYNTHETIC HOLDER',
