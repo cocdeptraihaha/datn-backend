@@ -432,7 +432,7 @@ class PaymentMonitoringService
 
             if (in_array('payment_reconciliations', $tables, true)) {
                 $issues = DB::select(
-                    "select issue, source, status, expected_dong, received_dong, created_at, "
+                    'select issue, source, status, expected_dong, received_dong, created_at, '
                     ."sum(case when status = 'open' then 1 else 0 end) over () as open_total, "
                     ."sum(case when status = 'resolved' then 1 else 0 end) over () as resolved_total "
                     .'from payment_reconciliations order by id desc limit 20'
@@ -455,7 +455,7 @@ class PaymentMonitoringService
 
             if (in_array('webhook_deliveries', $tables, true)) {
                 $failures = DB::select(
-                    "select id, status, response_code, created_at, count(*) over () as total_failures "
+                    'select id, status, response_code, created_at, count(*) over () as total_failures '
                     .'from webhook_deliveries '
                     ."where status in ('failed', 'error') or response_code >= 400 "
                     .'order by id desc limit 10'
