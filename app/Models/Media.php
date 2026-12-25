@@ -19,6 +19,9 @@ class Media extends Model
         'alt_text',
     ];
 
+    /**
+     * @return HasMany<ProductImage, $this>
+     */
     public function productImages(): HasMany
     {
         return $this->hasMany(ProductImage::class);

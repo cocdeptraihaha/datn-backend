@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\UsesCentralConnection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SaasTransaction extends Model
 {
@@ -29,7 +30,10 @@ class SaasTransaction extends Model
         'payload' => 'array',
     ];
 
-    public function invoice()
+    /**
+     * @return BelongsTo<PlatformInvoice, $this>
+     */
+    public function invoice(): BelongsTo
     {
         return $this->belongsTo(PlatformInvoice::class, 'platform_invoice_id');
     }

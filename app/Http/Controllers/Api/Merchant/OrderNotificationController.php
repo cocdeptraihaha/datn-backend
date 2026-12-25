@@ -68,6 +68,9 @@ class OrderNotificationController extends Controller
         return (int) (DB::table('order_notification_settings')->value('cutoff_order_id') ?? 0);
     }
 
+    /**
+     * @return Builder<Order>
+     */
     private function inboxQuery(int $userId): Builder
     {
         return Order::query()
@@ -78,14 +81,16 @@ class OrderNotificationController extends Controller
 
     private function notification(Order $order, int $cutoff): array
     {
+        $readAt = $order->getAttribute('read_at');
+
         return [
             'id' => (int) $order->id,
             'order_number' => $order->order_number,
             'customer_name' => $order->customer_name,
             'created_at' => $order->created_at?->toIso8601String(),
             'grand_total' => (string) $order->grand_total,
-            'read_at' => $order->read_at,
-            'is_unread' => $order->read_at === null && (int) $order->id > $cutoff,
+            'read_at' => $readAt,
+            'is_unread' => $readAt === null && (int) $order->id > $cutoff,
         ];
     }
 }

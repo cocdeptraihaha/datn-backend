@@ -12,6 +12,9 @@ class Webhook extends Model
         'target_url',
     ];
 
+    /**
+     * @return HasMany<WebhookDelivery, $this>
+     */
     public function deliveries(): HasMany
     {
         return $this->hasMany(WebhookDelivery::class);

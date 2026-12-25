@@ -170,36 +170,57 @@ class AfterSaleRequest extends Model
         'refund_id' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
     }
 
+    /**
+     * @return BelongsTo<Customer, $this>
+     */
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
     }
 
+    /**
+     * @return HasMany<AfterSaleRequestItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(AfterSaleRequestItem::class);
     }
 
+    /**
+     * @return HasMany<AfterSaleEvidence, $this>
+     */
     public function evidence(): HasMany
     {
         return $this->hasMany(AfterSaleEvidence::class);
     }
 
+    /**
+     * @return HasMany<AfterSaleRequestEvent, $this>
+     */
     public function events(): HasMany
     {
         return $this->hasMany(AfterSaleRequestEvent::class)->orderBy('id');
     }
 
+    /**
+     * @return BelongsTo<OrderRefund, $this>
+     */
     public function refund(): BelongsTo
     {
         return $this->belongsTo(OrderRefund::class, 'refund_id');
     }
 
+    /**
+     * @return HasOne<AfterSaleExchangeOrder, $this>
+     */
     public function exchangeOrder(): HasOne
     {
         return $this->hasOne(AfterSaleExchangeOrder::class);

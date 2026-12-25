@@ -319,7 +319,6 @@ class AfterSaleService
     /**
      * @param  array<string, mixed>  $filters
      * @param  array<string, mixed>  $viewer
-     * @param  array{status_counts?:array<string,mixed>}  $extraMeta
      * @return array{paginator: LengthAwarePaginator, meta: array<string, mixed>}
      */
     public function paginate(array $filters, array $viewer, ?int $customerId = null): array

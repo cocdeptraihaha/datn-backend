@@ -39,6 +39,9 @@ class AfterSaleEvidence extends Model
         'customer_id' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<AfterSaleRequest, $this>
+     */
     public function request(): BelongsTo
     {
         return $this->belongsTo(AfterSaleRequest::class, 'after_sale_request_id');

@@ -11,6 +11,9 @@ class CheckoutSubmission extends Model
         'scope_hash', 'request_hash', 'quote_id', 'order_id', 'status',
     ];
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

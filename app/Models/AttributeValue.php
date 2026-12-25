@@ -15,6 +15,9 @@ class AttributeValue extends Model
         'color_code',
     ];
 
+    /**
+     * @return BelongsTo<Attribute, $this>
+     */
     public function attribute(): BelongsTo
     {
         return $this->belongsTo(Attribute::class);

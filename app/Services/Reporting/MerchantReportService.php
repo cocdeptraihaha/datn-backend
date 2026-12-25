@@ -224,8 +224,8 @@ class MerchantReportService
 
         return $rows->map(fn ($row): array => [
             'product_name' => (string) $row->product_name,
-            'total_sold' => (int) $row->total_sold,
-            'revenue' => (float) $row->revenue,
+            'total_sold' => (int) $row->getAttribute('total_sold'),
+            'revenue' => (float) $row->getAttribute('revenue'),
         ])->all();
     }
 
@@ -253,7 +253,7 @@ class MerchantReportService
         $buckets = $this->emptyBuckets($from, $to, $groupBy);
 
         foreach ($rows as $row) {
-            $bucketDate = (string) $row->bucket_date;
+            $bucketDate = (string) $row->getAttribute('bucket_date');
 
             if ($bucketDate === '') {
                 continue;
@@ -265,8 +265,8 @@ class MerchantReportService
                 continue;
             }
 
-            $buckets[$key]['revenue'] += (float) $row->revenue;
-            $buckets[$key]['orders'] += (int) $row->orders;
+            $buckets[$key]['revenue'] += (float) $row->getAttribute('revenue');
+            $buckets[$key]['orders'] += (int) $row->getAttribute('orders');
         }
 
         return array_values($buckets);
@@ -301,7 +301,7 @@ class MerchantReportService
         }
 
         foreach ($rows as $row) {
-            $bucketDate = (string) $row->bucket_date;
+            $bucketDate = (string) $row->getAttribute('bucket_date');
 
             if ($bucketDate === '') {
                 continue;
@@ -310,7 +310,7 @@ class MerchantReportService
             $key = $this->bucketKey($bucketDate, $groupBy);
 
             if (isset($buckets[$key])) {
-                $buckets[$key]['total'] += (int) $row->total;
+                $buckets[$key]['total'] += (int) $row->getAttribute('total');
             }
         }
 

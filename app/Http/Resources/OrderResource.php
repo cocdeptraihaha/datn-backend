@@ -57,7 +57,7 @@ class OrderResource extends JsonResource
             'updated_at' => $this->updated_at,
             'uses_bank_hub' => $this->when(
                 array_key_exists('uses_bank_hub', $this->resource->getAttributes()),
-                fn () => (bool) $this->uses_bank_hub,
+                fn () => (bool) $this->resource->getAttribute('uses_bank_hub'),
             ),
             'items' => $this->whenLoaded('items', function () {
                 $returnable = $this->adminDetail ? $this->returnableQuantities() : [];

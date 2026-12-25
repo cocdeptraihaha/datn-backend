@@ -16,11 +16,17 @@ class Cart extends Model
         'session_id',
     ];
 
+    /**
+     * @return BelongsTo<Customer, $this>
+     */
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
     }
 
+    /**
+     * @return HasMany<CartItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(CartItem::class);

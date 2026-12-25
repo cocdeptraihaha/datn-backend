@@ -34,11 +34,17 @@ class AfterSaleRequestItem extends Model
         'replacement_variant_id' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<AfterSaleRequest, $this>
+     */
     public function request(): BelongsTo
     {
         return $this->belongsTo(AfterSaleRequest::class, 'after_sale_request_id');
     }
 
+    /**
+     * @return BelongsTo<OrderItem, $this>
+     */
     public function orderItem(): BelongsTo
     {
         return $this->belongsTo(OrderItem::class, 'order_item_id');

@@ -30,6 +30,9 @@ class Invoice extends Model
         'voided_by' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

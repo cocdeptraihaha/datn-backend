@@ -13,16 +13,25 @@ class VariantAttributeValue extends Model
         'attribute_value_id',
     ];
 
+    /**
+     * @return BelongsTo<ProductVariant, $this>
+     */
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class, 'variant_id');
     }
 
+    /**
+     * @return BelongsTo<Attribute, $this>
+     */
     public function attribute(): BelongsTo
     {
         return $this->belongsTo(Attribute::class);
     }
 
+    /**
+     * @return BelongsTo<AttributeValue, $this>
+     */
     public function attributeValue(): BelongsTo
     {
         return $this->belongsTo(AttributeValue::class);

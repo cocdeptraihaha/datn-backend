@@ -29,16 +29,25 @@ class Location extends Model
         'district_id' => 'integer',
     ];
 
+    /**
+     * @return HasMany<InventoryLevel, $this>
+     */
     public function inventoryLevels(): HasMany
     {
         return $this->hasMany(InventoryLevel::class);
     }
 
+    /**
+     * @return HasMany<InventoryReservation, $this>
+     */
     public function reservations(): HasMany
     {
         return $this->hasMany(InventoryReservation::class);
     }
 
+    /**
+     * @return HasMany<InventoryMovement, $this>
+     */
     public function movements(): HasMany
     {
         return $this->hasMany(InventoryMovement::class);

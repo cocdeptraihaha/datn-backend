@@ -13,11 +13,17 @@ class ReviewImage extends Model
         'sort_order',
     ];
 
+    /**
+     * @return BelongsTo<Review, $this>
+     */
     public function review(): BelongsTo
     {
         return $this->belongsTo(Review::class);
     }
 
+    /**
+     * @return BelongsTo<Media, $this>
+     */
     public function media(): BelongsTo
     {
         return $this->belongsTo(Media::class);

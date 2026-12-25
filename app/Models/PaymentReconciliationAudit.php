@@ -12,6 +12,9 @@ class PaymentReconciliationAudit extends Model
         'from_assignee_id', 'to_assignee_id', 'reason',
     ];
 
+    /**
+     * @return BelongsTo<PaymentReconciliation, $this>
+     */
     public function reconciliation(): BelongsTo
     {
         return $this->belongsTo(PaymentReconciliation::class, 'payment_reconciliation_id');

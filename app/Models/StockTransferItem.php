@@ -22,11 +22,17 @@ class StockTransferItem extends Model
         'quantity_received' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<StockTransfer, $this>
+     */
     public function transfer(): BelongsTo
     {
         return $this->belongsTo(StockTransfer::class, 'stock_transfer_id');
     }
 
+    /**
+     * @return BelongsTo<ProductVariant, $this>
+     */
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class, 'variant_id');

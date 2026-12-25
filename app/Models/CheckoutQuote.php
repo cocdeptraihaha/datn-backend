@@ -27,11 +27,17 @@ class CheckoutQuote extends Model
         'grand_total_dong' => 'integer',
     ];
 
+    /**
+     * @return HasMany<CheckoutQuoteLine, $this>
+     */
     public function lines(): HasMany
     {
         return $this->hasMany(CheckoutQuoteLine::class, 'quote_id');
     }
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

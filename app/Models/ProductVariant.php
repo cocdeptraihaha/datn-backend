@@ -28,16 +28,25 @@ class ProductVariant extends Model
         'is_active' => 'boolean',
     ];
 
+    /**
+     * @return BelongsTo<Product, $this>
+     */
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
     }
 
+    /**
+     * @return HasMany<VariantAttributeValue, $this>
+     */
     public function variantAttributeValues(): HasMany
     {
         return $this->hasMany(VariantAttributeValue::class, 'variant_id');
     }
 
+    /**
+     * @return BelongsToMany<AttributeValue, $this>
+     */
     public function attributeValues(): BelongsToMany
     {
         return $this->belongsToMany(AttributeValue::class, 'variant_attribute_values', 'variant_id', 'attribute_value_id')
@@ -45,16 +54,25 @@ class ProductVariant extends Model
             ->withTimestamps();
     }
 
+    /**
+     * @return HasMany<InventoryLevel, $this>
+     */
     public function inventoryLevels(): HasMany
     {
         return $this->hasMany(InventoryLevel::class, 'variant_id');
     }
 
+    /**
+     * @return HasMany<InventoryReservation, $this>
+     */
     public function reservations(): HasMany
     {
         return $this->hasMany(InventoryReservation::class, 'variant_id');
     }
 
+    /**
+     * @return HasMany<InventoryMovement, $this>
+     */
     public function movements(): HasMany
     {
         return $this->hasMany(InventoryMovement::class, 'variant_id');

@@ -20,16 +20,25 @@ class Review extends Model
         'status',
     ];
 
+    /**
+     * @return BelongsTo<Product, $this>
+     */
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
     }
 
+    /**
+     * @return BelongsTo<Customer, $this>
+     */
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
     }
 
+    /**
+     * @return HasMany<ReviewImage, $this>
+     */
     public function images(): HasMany
     {
         return $this->hasMany(ReviewImage::class)->orderBy('sort_order');

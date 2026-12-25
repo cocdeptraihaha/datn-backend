@@ -14,6 +14,9 @@ class Fulfillment extends Model
         'shipping_provider',
     ];
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

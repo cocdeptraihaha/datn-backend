@@ -34,6 +34,9 @@ class Plan extends Model
         return config('tenancy.database.central_connection', config('database.default'));
     }
 
+    /**
+     * @return HasMany<Subscription, $this>
+     */
     public function subscriptions(): HasMany
     {
         return $this->hasMany(Subscription::class);

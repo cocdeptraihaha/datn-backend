@@ -37,16 +37,25 @@ class StaffInvitation extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<Tenant, $this>
+     */
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function invitedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'invited_by');
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function acceptedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'accepted_user_id');

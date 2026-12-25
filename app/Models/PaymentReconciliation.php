@@ -33,11 +33,17 @@ class PaymentReconciliation extends Model
         'resolved_at' => 'datetime',
     ];
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
     }
 
+    /**
+     * @return HasMany<PaymentReconciliationAudit, $this>
+     */
     public function audits(): HasMany
     {
         return $this->hasMany(PaymentReconciliationAudit::class, 'payment_reconciliation_id')->orderBy('id');

@@ -23,6 +23,9 @@ class AfterSaleRequestEvent extends Model
         'meta' => 'array',
     ];
 
+    /**
+     * @return BelongsTo<AfterSaleRequest, $this>
+     */
     public function request(): BelongsTo
     {
         return $this->belongsTo(AfterSaleRequest::class, 'after_sale_request_id');

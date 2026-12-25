@@ -35,11 +35,17 @@ class AfterSaleExchangeOrder extends Model
         'delivered_at' => 'datetime',
     ];
 
+    /**
+     * @return BelongsTo<AfterSaleRequest, $this>
+     */
     public function request(): BelongsTo
     {
         return $this->belongsTo(AfterSaleRequest::class, 'after_sale_request_id');
     }
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function originalOrder(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'original_order_id');

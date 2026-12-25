@@ -632,7 +632,7 @@ class BackupService
     }
 
     /**
-     * @return array<int, string>
+     * @return array<string, int>
      */
     private function relationIssues(\PDO $pdo): array
     {

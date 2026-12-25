@@ -143,7 +143,7 @@ class PlatformSettingsService
                 'new_value' => $this->publicHistoryValue($entry->key, $entry->is_secret, $entry->new_value),
                 'is_secret' => $entry->is_secret,
                 'actor_id' => $entry->actor_id,
-                'actor_name' => $entry->actor_name,
+                'actor_name' => $entry->getAttribute('actor_name'),
                 'reason' => $entry->reason,
                 'created_at' => $entry->created_at?->toIso8601String(),
             ])

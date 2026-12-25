@@ -450,7 +450,7 @@ class FashionCatalogValidator
     }
 
     /**
-     * @param  array<string, array<string, mixed>>  $categories
+     * @param  array{roots: array<int, array<string, mixed>>, children: array<int, array<string, mixed>>, by_slug: array<string, array<string, mixed>>}  $categories
      * @param  array<int, array<string, mixed>>  $products
      * @param  array<string, array<string, mixed>>  $files
      * @return array<string, int>

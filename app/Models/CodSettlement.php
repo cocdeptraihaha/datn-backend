@@ -22,6 +22,9 @@ class CodSettlement extends Model
         'difference_dong' => 'integer',
     ];
 
+    /**
+     * @return HasMany<CodSettlementItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(CodSettlementItem::class);

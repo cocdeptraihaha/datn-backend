@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PlatformInvoice extends Model
@@ -52,22 +54,34 @@ class PlatformInvoice extends Model
         return config('tenancy.database.central_connection', config('database.default'));
     }
 
-    public function tenant()
+    /**
+     * @return BelongsTo<Tenant, $this>
+     */
+    public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
     }
 
-    public function plan()
+    /**
+     * @return BelongsTo<Plan, $this>
+     */
+    public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class)->withTrashed();
     }
 
-    public function subscription()
+    /**
+     * @return BelongsTo<Subscription, $this>
+     */
+    public function subscription(): BelongsTo
     {
         return $this->belongsTo(Subscription::class);
     }
 
-    public function transactions()
+    /**
+     * @return HasMany<SaasTransaction, $this>
+     */
+    public function transactions(): HasMany
     {
         return $this->hasMany(SaasTransaction::class, 'platform_invoice_id');
     }

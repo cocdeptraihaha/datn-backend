@@ -27,6 +27,9 @@ class SupportTicket extends Model
         'resolved_at' => 'datetime',
     ];
 
+    /**
+     * @return HasMany<SupportTicketMessage, $this>
+     */
     public function messages(): HasMany
     {
         return $this->hasMany(SupportTicketMessage::class, 'ticket_id');

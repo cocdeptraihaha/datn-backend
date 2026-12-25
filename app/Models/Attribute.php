@@ -13,6 +13,9 @@ class Attribute extends Model
         'type',
     ];
 
+    /**
+     * @return HasMany<AttributeValue, $this>
+     */
     public function values(): HasMany
     {
         return $this->hasMany(AttributeValue::class);

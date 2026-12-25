@@ -31,11 +31,17 @@ class OrderRefund extends Model
         'confirmed_at' => 'datetime',
     ];
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
     }
 
+    /**
+     * @return BelongsTo<OrderReturn, $this>
+     */
     public function orderReturn(): BelongsTo
     {
         return $this->belongsTo(OrderReturn::class, 'return_id');

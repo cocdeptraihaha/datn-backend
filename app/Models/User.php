@@ -45,16 +45,25 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * @return HasMany<UserTenant, $this>
+     */
     public function userTenants(): HasMany
     {
         return $this->hasMany(UserTenant::class);
     }
 
+    /**
+     * @return HasMany<Subscription, $this>
+     */
     public function subscriptions(): HasMany
     {
         return $this->hasMany(Subscription::class);
     }
 
+    /**
+     * @return BelongsToMany<Tenant, $this>
+     */
     public function tenants(): BelongsToMany
     {
         return $this->belongsToMany(Tenant::class, 'user_tenants', 'user_id', 'tenant_id')

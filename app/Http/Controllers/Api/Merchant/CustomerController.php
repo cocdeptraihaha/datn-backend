@@ -58,7 +58,7 @@ class CustomerController extends Controller
             ...CustomerResource::make($customer)->resolve(),
             'orders_count' => (int) ($customer->orders_count ?? 0),
             'total_spent' => (float) ($customer->total_spent ?? 0),
-            'last_order_at' => $customer->last_order_at,
+            'last_order_at' => $customer->getAttribute('last_order_at'),
         ])->all();
 
         return response()->json([

@@ -15,7 +15,7 @@ class StorefrontProductPresenter
     /**
      * Eager-load relations shared by every storefront product card.
      *
-     * @return array<string, mixed>
+     * @return array<int|string, string|\Closure>
      */
     public function relations(): array
     {

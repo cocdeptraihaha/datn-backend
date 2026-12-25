@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\UsesCentralConnection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AnnouncementDelivery extends Model
 {
@@ -24,7 +25,10 @@ class AnnouncementDelivery extends Model
         'simulated' => 'boolean',
     ];
 
-    public function announcement()
+    /**
+     * @return BelongsTo<Announcement, $this>
+     */
+    public function announcement(): BelongsTo
     {
         return $this->belongsTo(Announcement::class);
     }

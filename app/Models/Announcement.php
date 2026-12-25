@@ -30,6 +30,9 @@ class Announcement extends Model
         'revoked_at' => 'datetime',
     ];
 
+    /**
+     * @return HasMany<AnnouncementDelivery, $this>
+     */
     public function deliveries(): HasMany
     {
         return $this->hasMany(AnnouncementDelivery::class);

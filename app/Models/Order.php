@@ -73,36 +73,57 @@ class Order extends Model
         'cod_remitted_dong' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<Customer, $this>
+     */
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
     }
 
+    /**
+     * @return HasMany<OrderItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
     }
 
+    /**
+     * @return HasOne<BankHubPayment, $this>
+     */
     public function bankHubPayment(): HasOne
     {
         return $this->hasOne(BankHubPayment::class);
     }
 
+    /**
+     * @return HasMany<OrderReturn, $this>
+     */
     public function returns(): HasMany
     {
         return $this->hasMany(OrderReturn::class);
     }
 
+    /**
+     * @return HasMany<OrderRefund, $this>
+     */
     public function refunds(): HasMany
     {
         return $this->hasMany(OrderRefund::class);
     }
 
+    /**
+     * @return HasMany<PaymentEvent, $this>
+     */
     public function paymentEvents(): HasMany
     {
         return $this->hasMany(PaymentEvent::class);
     }
 
+    /**
+     * @return HasMany<DiscountRedemption, $this>
+     */
     public function redemptions(): HasMany
     {
         return $this->hasMany(DiscountRedemption::class);

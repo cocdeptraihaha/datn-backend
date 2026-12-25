@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\UsesCentralConnection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PuckTemplate extends Model
@@ -31,7 +32,10 @@ class PuckTemplate extends Model
         'published_at' => 'datetime',
     ];
 
-    public function versions()
+    /**
+     * @return HasMany<PuckTemplateVersion, $this>
+     */
+    public function versions(): HasMany
     {
         return $this->hasMany(PuckTemplateVersion::class, 'template_id');
     }

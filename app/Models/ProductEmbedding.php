@@ -19,6 +19,9 @@ class ProductEmbedding extends Model
         'embedded_at' => 'datetime',
     ];
 
+    /**
+     * @return BelongsTo<Product, $this>
+     */
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);

@@ -18,11 +18,17 @@ class CodSettlementItem extends Model
         'difference_dong' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<CodSettlement, $this>
+     */
     public function settlement(): BelongsTo
     {
         return $this->belongsTo(CodSettlement::class, 'cod_settlement_id');
     }
 
+    /**
+     * @return BelongsTo<Order, $this>
+     */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

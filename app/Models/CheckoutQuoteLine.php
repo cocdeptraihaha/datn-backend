@@ -23,6 +23,9 @@ class CheckoutQuoteLine extends Model
         'options_snapshot' => 'array',
     ];
 
+    /**
+     * @return BelongsTo<CheckoutQuote, $this>
+     */
     public function quote(): BelongsTo
     {
         return $this->belongsTo(CheckoutQuote::class, 'quote_id');

@@ -28,16 +28,25 @@ class StockTransfer extends Model
         'created_by' => 'integer',
     ];
 
+    /**
+     * @return BelongsTo<Location, $this>
+     */
     public function fromLocation(): BelongsTo
     {
         return $this->belongsTo(Location::class, 'from_location_id');
     }
 
+    /**
+     * @return BelongsTo<Location, $this>
+     */
     public function toLocation(): BelongsTo
     {
         return $this->belongsTo(Location::class, 'to_location_id');
     }
 
+    /**
+     * @return HasMany<StockTransferItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(StockTransferItem::class);
