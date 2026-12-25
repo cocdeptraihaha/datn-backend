@@ -74,7 +74,7 @@ class SeedFullDemo extends Command
 
     private function resolvePassword(): ?string
     {
-        $password = env('DATN_DEMO_PASSWORD');
+        $password = config('demo.password');
 
         if (! is_string($password) || $password === '') {
             if (! $this->input->isInteractive()) {

@@ -523,15 +523,6 @@ final class AiReportPeriod
         return $year >= 1900 && $year <= 2100;
     }
 
-    private static function isValidIsoDate(string $value): bool
-    {
-        if (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $value, $match) !== 1) {
-            return false;
-        }
-
-        return self::isValidDateParts((int) $match[3], (int) $match[2], (int) $match[1]);
-    }
-
     private static function toIsoDate(int $day, int $month, int $year): ?string
     {
         if (! self::isValidDateParts($day, $month, $year)) {

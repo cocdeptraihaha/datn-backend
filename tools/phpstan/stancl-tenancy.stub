@@ -1,0 +1,24 @@
+<?php
+namespace Stancl\Tenancy\Contracts {
+    interface Tenant {}
+}
+namespace Stancl\Tenancy\Database {
+    /**
+     * @template TModel of \Illuminate\Database\Eloquent\Model&\Stancl\Tenancy\Contracts\Tenant
+     * @extends \Illuminate\Database\Eloquent\Collection<int,TModel>
+     * @property array<int,TModel> $items
+     */
+    class TenantCollection extends \Illuminate\Database\Eloquent\Collection {}
+}
+namespace Stancl\Tenancy\Database\Models {
+    /**
+     * @method static \Stancl\Tenancy\Database\TenantCollection<static> all($columns = ['*'])
+     */
+    class Tenant extends \Illuminate\Database\Eloquent\Model implements \Stancl\Tenancy\Contracts\Tenant {
+        /**
+         * @param array<int,static> $models
+         * @return \Stancl\Tenancy\Database\TenantCollection<static>
+         */
+        public function newCollection(array $models = []): \Stancl\Tenancy\Database\TenantCollection {}
+    }
+}

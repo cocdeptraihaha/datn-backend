@@ -65,7 +65,7 @@ class SuperAdminDashboardController extends Controller
         $planBreakdown = Plan::query()->get(['id', 'name', 'slug', 'price']);
 
         $planBreakdown->each(function (Plan $plan) use ($activeSubscriptionCounts) {
-            $plan->subscriptions_count = (int) $activeSubscriptionCounts->get($plan->id, 0);
+            $plan->setAttribute('subscriptions_count', (int) $activeSubscriptionCounts->get($plan->id, 0));
         });
 
         $activeSubscriptions = (int) $planBreakdown->sum('subscriptions_count');

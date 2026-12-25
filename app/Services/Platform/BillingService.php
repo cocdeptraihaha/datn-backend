@@ -1220,7 +1220,6 @@ class BillingService
     private function systemActor(): User
     {
         $actor = new User;
-        $actor->id = null;
         $actor->email = 'system@sandbox.local';
         $actor->platform_role = 'super_admin';
         $actor->is_super_admin = true;

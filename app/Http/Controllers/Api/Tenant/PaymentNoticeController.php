@@ -51,6 +51,9 @@ class PaymentNoticeController extends Controller
         ]);
     }
 
+    /**
+     * @param  Builder<PaymentNotice>  $query
+     */
     private function applyFilters(Builder $query, array $filters): void
     {
         if (isset($filters['event'])) {
@@ -62,6 +65,9 @@ class PaymentNoticeController extends Controller
         }
     }
 
+    /**
+     * @param  Builder<PaymentNotice>  $query
+     */
     private function paginatedResponse(Builder $query, array $filters): JsonResponse
     {
         $notices = $query->orderByDesc('id')

@@ -14,6 +14,10 @@ class DatabaseTenancyBootstrapper extends BaseDatabaseTenancyBootstrapper
 {
     public function bootstrap(Tenant $tenant)
     {
+        if (! $tenant instanceof TenantWithDatabase) {
+            throw new \InvalidArgumentException('Database tenancy requires a tenant with a database.');
+        }
+
         if (! $this->shouldVerify($tenant)) {
             $this->database->connectToTenant($tenant);
 

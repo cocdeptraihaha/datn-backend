@@ -13,6 +13,9 @@ use Stancl\Tenancy\Database\Concerns\HasDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDomains;
 use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
 
+/**
+ * @property string|null $store_name Tenant display name stored in the virtual data column.
+ */
 class Tenant extends BaseTenant implements TenantWithDatabase
 {
     use HasDatabase, HasDomains;
@@ -76,7 +79,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     }
 
     /**
-     * @return Collection<int, object>
+     * @return Collection<int, covariant \Stancl\Tenancy\Contracts\Domain>
      */
     public function orderedDomains(): Collection
     {

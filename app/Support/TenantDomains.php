@@ -102,8 +102,10 @@ final class TenantDomains
     }
 
     /**
-     * @param  Collection<int, object>  $domains
-     * @return Collection<int, object>
+     * @template T
+     *
+     * @param  Collection<int, T>  $domains
+     * @return Collection<int, T>
      */
     public static function preferredFirst(Collection $domains): Collection
     {
