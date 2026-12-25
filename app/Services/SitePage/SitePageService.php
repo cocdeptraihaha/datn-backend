@@ -171,7 +171,14 @@ class SitePageService
                 throw new NotFoundHttpException('Phiên bản không tồn tại.');
             }
 
-            $locked->draft_data = $this->sanitizePayload(is_array($snapshot->data) ? $snapshot->data : []);
+            $snapshotData = $snapshot->getAttribute('data');
+            if (! is_array($snapshotData)) {
+                throw ValidationException::withMessages([
+                    'version' => ['Dữ liệu phiên bản không hợp lệ.'],
+                ]);
+            }
+
+            $locked->draft_data = $this->sanitizePayload($snapshotData);
             $locked->draft_version++;
             if (is_string($snapshot->title) && $snapshot->title !== '') {
                 $locked->title = $snapshot->title;

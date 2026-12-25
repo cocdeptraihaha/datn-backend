@@ -197,7 +197,7 @@ class AfterSaleFlowTest extends TenantApiTestCase
     {
         [$tenant, $owner, $domain] = $this->actingAsTenantRole('owner');
         [$customer, $token] = $this->customerToken($tenant->id, 'abuse@example.test');
-        [, $otherToken] = $this->customerToken($tenant->id, 'outsider@example.test');
+        [$otherCustomer, $otherToken] = $this->customerToken($tenant->id, 'outsider@example.test');
         $product = Product::create(['name' => 'Giày', 'slug' => 'giay-'.Str::random(4), 'base_price' => '100000.00']);
         $variant = $this->makeVariant($product, 'GIAY-1', 100000, 10);
         [$order, $items] = $this->deliveredOrder($customer->id, [['variant' => $variant, 'quantity' => 2, 'price' => 100000, 'net' => 200000]], 200000);
@@ -213,6 +213,18 @@ class AfterSaleFlowTest extends TenantApiTestCase
             ->assertCreated()->assertJsonPath('data.requested_amount_dong', 200000);
         $id = (int) $created->json('data.id');
         $this->asCustomer('get', $domain, 'customer/after-sales/'.$id, $otherToken)->assertNotFound();
+
+        [$otherOrder] = $this->deliveredOrder($otherCustomer->id, [['variant' => $variant, 'quantity' => 1, 'price' => 100000, 'net' => 100000]], 100000);
+        $this->asCustomer('get', $domain, 'customer/after-sales', $token)
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $id);
+        $this->asCustomer('get', $domain, 'customer/after-sales?order_number='.$order->order_number, $token)
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $id);
+
+        foreach (['ORD-NOT-FOUND', $otherOrder->order_number, '0'] as $unmatchedNumber) {
+            $this->asCustomer('get', $domain, 'customer/after-sales?order_number='.$unmatchedNumber, $token)
+                ->assertOk()->assertJsonCount(0, 'data')
+                ->assertJsonPath('meta.total', 0)->assertJsonPath('meta.status_counts.all', 0);
+        }
         $this->asCustomer('post', $domain, $url, $token, $this->refundPayload($one))
             ->assertStatus(422)->assertJsonPath('code', 'no_eligible_items');
         $this->asMerchant($tenant->id, $owner);

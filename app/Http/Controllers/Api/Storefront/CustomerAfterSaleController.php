@@ -46,9 +46,8 @@ class CustomerAfterSaleController extends Controller
         $customer = $this->customer($request);
         $filters = $validated;
 
-        if (! empty($validated['order_number'])) {
-            $order = $customer->orders()->where('order_number', $validated['order_number'])->first();
-            $filters['order_id'] = $order?->id ?? 0;
+        if (isset($validated['order_number']) && $validated['order_number'] !== '') {
+            $filters['order_id'] = (int) ($customer->orders()->where('order_number', $validated['order_number'])->value('id') ?? 0);
         }
 
         $result = $this->service->paginate($filters, $this->viewer($customer), (int) $customer->id);

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Platform\DomainService;
 use Database\Factories\TenantFactory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -87,6 +88,24 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $listed = app(DomainService::class)->listForTenant($tenant->fresh());
         $this->assertNotEmpty($listed);
         $this->assertDatabaseHas('tenant_domains', ['tenant_id' => $tenant->id, 'domain' => 'shopsuspend.localhost']);
+    }
+
+    public function test_storefront_fails_closed_if_cached_tenant_has_no_central_record(): void
+    {
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'stale-shop', 'status' => 'active']));
+        $tenant->domains()->create(['domain' => 'stale-shop.localhost']);
+
+        $this->getJson($this->tenantUrl('stale-shop.localhost', 'storefront-status'))
+            ->assertOk()->assertJsonPath('data.open_for_sales', true);
+
+        // Simulate an in-flight/stale resolver entry after the central record disappears.
+        // Only the isolated test database is touched; bypass model events to preserve the stale cache.
+        DB::table('tenants')->where('id', $tenant->id)->delete();
+        $this->assertDatabaseMissing('tenants', ['id' => $tenant->id]);
+
+        $this->getJson($this->tenantUrl('stale-shop.localhost', 'storefront-status'))->assertNotFound();
+        $this->getJson($this->tenantUrl('stale-shop.localhost', 'shop-info'))->assertNotFound();
+        $this->postJson($this->tenantUrl('stale-shop.localhost', 'checkout/quote'), [])->assertNotFound();
     }
 
     public function test_suspended_storefront_notice_and_old_payment_callback_are_preserved(): void
