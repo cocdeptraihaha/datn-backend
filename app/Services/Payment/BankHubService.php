@@ -6,6 +6,7 @@ use App\Models\BankHubConnection;
 use App\Models\BankHubPayment;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -159,16 +160,80 @@ class BankHubService
             'transaction_amount' => 'Unlimited',
         ]);
 
-        $link = $this->request('POST', '/link-token/create', [
+        return $this->hostedLink([
             'company_xid' => $companyId,
             'purpose' => 'LINK_BANK_ACCOUNT',
             'is_mobile_app' => 0,
             'language' => 'vi',
-        ])['hosted_link_url'] ?? '';
+        ]);
+    }
 
-        $host = parse_url($link, PHP_URL_HOST);
-        abort_unless(parse_url($link, PHP_URL_SCHEME) === 'https'
-            && is_string($host) && str_ends_with($host, '.sepay.vn'), 502, 'SePay không trả về đường dẫn liên kết hợp lệ.');
+    public function startUnlink(): string
+    {
+        $connection = $this->connection();
+        abort_unless($connection !== null
+            && Str::isUuid($connection->company_xid ?? '')
+            && Str::isUuid($connection->account_xid ?? ''), 409, 'Cửa hàng chưa có tài khoản Bank Hub đang liên kết.');
+
+        $this->ensureNoPendingPayments($connection);
+
+        // Never create a company or select a replacement account for an unlink.
+        // Resolve the exact current tenant account against an authoritative list.
+        $accounts = $this->providerAccounts($connection->company_xid);
+        abort_unless($this->eligibleProviderAccounts($accounts)->contains(
+            fn (array $account): bool => $account['xid'] === $connection->account_xid
+        ), 409, 'Tài khoản không còn hoạt động trên SePay. Vui lòng tải lại trạng thái liên kết.');
+
+        $current = $this->connection();
+        abort_unless($current?->id === $connection->id
+            && $current->company_xid === $connection->company_xid
+            && $current->account_xid === $connection->account_xid, 409, 'Liên kết đã thay đổi. Vui lòng tải lại.');
+        $this->ensureNoPendingPayments($connection);
+
+        // Creating a one-use token does not perform an unlink. The hosted flow
+        // must complete, then a successful provider status sync decides eligibility.
+        return $this->hostedLink([
+            'company_xid' => $connection->company_xid,
+            'purpose' => 'UNLINK_BANK_ACCOUNT',
+            'bank_account_xid' => $connection->account_xid,
+            'is_mobile_app' => 0,
+            'language' => 'vi',
+        ]);
+    }
+
+    private function ensureNoPendingPayments(BankHubConnection $connection): void
+    {
+        $pending = BankHubPayment::query()
+            ->where('account_xid', $connection->account_xid)
+            ->whereNull('transaction_id')
+            ->whereNull('paid_at')
+            ->where(function ($query) {
+                $query->whereNull('expires_at')->orWhere('expires_at', '>', now());
+            })
+            ->whereHas('order', function ($query) {
+                $query->where('payment_method', 'banking')
+                    ->where('status', '!=', 'cancelled')
+                    ->where('financial_status', 'pending');
+            })
+            ->exists();
+
+        abort_if($pending, 409, 'Còn mã QR thanh toán chưa hết hạn. Vui lòng đợi thanh toán hoặc hết hạn trước khi hủy liên kết.');
+    }
+
+    private function hostedLink(array $parameters): string
+    {
+        $response = $this->request('POST', '/link-token/create', $parameters);
+        $this->ensureProviderSuccess($response);
+        $link = $response['hosted_link_url'] ?? null;
+        $parts = is_string($link) && filter_var($link, FILTER_VALIDATE_URL) !== false ? parse_url($link) : false;
+        $host = is_array($parts) ? strtolower($parts['host'] ?? '') : '';
+
+        abort_unless(is_array($parts)
+            && ($parts['scheme'] ?? null) === 'https'
+            && str_ends_with($host, '.sepay.vn')
+            && ! isset($parts['user'])
+            && ! isset($parts['pass'])
+            && ($parts['port'] ?? 443) === 443, 502, 'SePay không trả về đường dẫn liên kết hợp lệ.');
 
         return $link;
     }
@@ -179,31 +244,137 @@ class BankHubService
             return $connection;
         }
 
-        $accounts = $this->request('GET', '/bank-account', [
-            'company_xid' => $connection->company_xid,
-            'per_page' => 100,
-        ])['data'] ?? null;
-        abort_unless(is_array($accounts), 502, 'SePay không trả về danh sách tài khoản hợp lệ.');
+        $eligible = $this->eligibleProviderAccounts($this->providerAccounts($connection->company_xid));
 
-        $eligible = collect($accounts)->filter(fn (array $account): bool => ($account['company_xid'] ?? null) === $connection->company_xid
-            && Str::isUuid($account['xid'] ?? '')
-            && in_array((string) ($account['bank_bin'] ?? ''), self::BANKS, true)
-            && filter_var($account['active'] ?? false, FILTER_VALIDATE_BOOLEAN)
-            && filter_var($account['bank_api_connected'] ?? false, FILTER_VALIDATE_BOOLEAN)
-            && preg_match('/\A[0-9]{1,34}\z/', (string) ($account['account_number'] ?? '')) === 1
-        );
-        $account = $eligible->firstWhere('xid', $connection->account_xid) ?? $eligible->sortBy('xid')->first();
+        return $connection->getConnection()->transaction(function () use ($connection, $eligible) {
+            $current = BankHubConnection::query()->lockForUpdate()->findOrFail($connection->id);
 
-        $connection->update([
-            'account_xid' => $account['xid'] ?? null,
-            'bank_bin' => $account['bank_bin'] ?? null,
-            'bank_name' => $account['brand_name'] ?? ($account['bank_code'] ?? $account['bank_bin'] ?? null),
-            'account_number' => $account['account_number'] ?? null,
-            'account_holder' => $account === null ? null : ($account['account_holder_name'] ?? ''),
-            'accounts_checked_at' => now(),
-        ]);
+            // An older sync response must not overwrite a newer selection.
+            if ($current->company_xid !== $connection->company_xid
+                || $current->account_xid !== $connection->account_xid
+                || $current->getRawOriginal('accounts_checked_at') !== $connection->getRawOriginal('accounts_checked_at')) {
+                return $current;
+            }
 
-        return $connection;
+            $account = $eligible->firstWhere('xid', $connection->account_xid) ?? $eligible->sortBy('xid')->first();
+
+            $current->update([
+                'account_xid' => $account['xid'] ?? null,
+                'bank_bin' => $account['bank_bin'] ?? null,
+                'bank_name' => $account['brand_name'] ?? ($account['bank_code'] ?? $account['bank_bin'] ?? null),
+                'account_number' => $account['account_number'] ?? null,
+                'account_holder' => $account === null ? null : $account['account_holder_name'],
+                'accounts_checked_at' => now(),
+            ]);
+
+            return $current;
+        });
+    }
+
+    /**
+     * Verify the complete company-scoped list before interpreting absence as an
+     * inactive/unlinked account. Malformed/foreign/truncated responses fail closed.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function providerAccounts(string $companyId): array
+    {
+        abort_unless(Str::isUuid($companyId), 502, 'Mã công ty SePay không hợp lệ.');
+
+        $accounts = [];
+        $total = null;
+        $hasMore = true;
+
+        for ($page = 1; $page <= 10 && $hasMore; $page++) {
+            $response = $this->request('GET', '/bank-account', [
+                'company_xid' => $companyId,
+                'per_page' => 100,
+                'page' => $page,
+            ]);
+            $this->ensureProviderSuccess($response);
+            $rows = $response['data'] ?? null;
+            abort_unless(is_array($rows) && array_is_list($rows), 502, 'SePay không trả về danh sách tài khoản hợp lệ.');
+
+            foreach ($rows as $account) {
+                abort_unless(is_array($account)
+                    && is_string($account['xid'] ?? null)
+                    && Str::isUuid($account['xid'])
+                    && ($account['company_xid'] ?? null) === $companyId
+                    && ! isset($accounts[$account['xid']]), 502, 'Danh sách tài khoản SePay không khớp công ty.');
+
+                $account['active'] = $this->providerBoolean($account['active'] ?? null);
+                $account['bank_api_connected'] = $this->providerBoolean($account['bank_api_connected'] ?? null);
+                abort_if($account['active'] === null || $account['bank_api_connected'] === null, 502, 'Trạng thái tài khoản SePay không hợp lệ.');
+
+                $accounts[$account['xid']] = $account;
+            }
+
+            $meta = $response['meta'] ?? null;
+            if ($meta === null) {
+                // Existing single-page responses may omit metadata, but a full
+                // page without pagination metadata cannot prove account absence.
+                abort_unless($page === 1 && count($rows) < 100, 502, 'Không xác minh được đầy đủ danh sách tài khoản SePay.');
+                $hasMore = false;
+            } else {
+                abort_unless(is_array($meta), 502, 'Thông tin phân trang SePay không hợp lệ.');
+                $hasMore = $this->providerBoolean($meta['has_more'] ?? null);
+                $pageTotal = filter_var($meta['total'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+                abort_unless($hasMore !== null
+                    && $pageTotal !== false
+                    && ($total === null || $total === $pageTotal)
+                    && (! $hasMore || $rows !== []), 502, 'Không xác minh được đầy đủ danh sách tài khoản SePay.');
+                $total = $pageTotal;
+            }
+        }
+
+        abort_if($hasMore || ($total !== null && $total !== count($accounts)), 502, 'Danh sách tài khoản SePay chưa đầy đủ.');
+
+        return array_values($accounts);
+    }
+
+    private function providerBoolean(mixed $value): ?bool
+    {
+        return match ($value) {
+            true, 1, '1', 'true' => true,
+            false, 0, '0', 'false' => false,
+            default => null,
+        };
+    }
+
+    private function ensureProviderSuccess(array $response): void
+    {
+        if (array_key_exists('code', $response)) {
+            $code = filter_var($response['code'], FILTER_VALIDATE_INT);
+            abort_unless($code !== false && $code >= 200 && $code < 300, 502, 'SePay không xử lý được yêu cầu.');
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $accounts
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function eligibleProviderAccounts(array $accounts): Collection
+    {
+        return collect($accounts)->filter(function (array $account): bool {
+            if (! $account['active'] || ! $account['bank_api_connected']) {
+                return false;
+            }
+
+            $bankBin = $account['bank_bin'] ?? null;
+            abort_unless(is_string($bankBin) || is_int($bankBin), 502, 'Mã ngân hàng SePay không hợp lệ.');
+            if (! in_array((string) $bankBin, self::BANKS, true)) {
+                return false;
+            }
+
+            abort_unless(is_string($account['account_number'] ?? null)
+                && preg_match('/\A[0-9]{1,34}\z/', $account['account_number']) === 1
+                && is_string($account['account_holder_name'] ?? null)
+                && trim($account['account_holder_name']) !== ''
+                && (! isset($account['brand_name']) || is_string($account['brand_name']))
+                && (! isset($account['bank_code']) || is_string($account['bank_code'])), 502, 'Thông tin tài khoản SePay không hợp lệ.');
+
+            return true;
+        })->values();
     }
 
     /**

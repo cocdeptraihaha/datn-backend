@@ -97,6 +97,7 @@ Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('ten
 Route::middleware('tenant.role:owner')->prefix('payments/sepay-bank-hub')->group(function () {
     Route::get('/', [BankHubConnectionController::class, 'show']);
     Route::post('/link', [BankHubConnectionController::class, 'link'])->middleware('throttle:5,1');
+    Route::post('/unlink', [BankHubConnectionController::class, 'unlink'])->middleware('throttle:5,1');
 });
 
 Route::middleware('tenant.permission:categories.view')->group(function () {
