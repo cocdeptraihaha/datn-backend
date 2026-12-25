@@ -6,6 +6,31 @@ final class HealthCheckDomains
 {
     public static function hostname(?string $value): ?string
     {
+        $host = self::syntacticHostname($value);
+
+        return $host === null || self::isNonPublicAlias($host) ? null : $host;
+    }
+
+    /**
+     * Classify legacy DNS aliases without granting permission to connect to them.
+     * The network allowlist in hostname() still excludes all nonpublic suffixes.
+     */
+    public static function legacyNonPublicAlias(?string $value): ?string
+    {
+        $host = self::syntacticHostname($value);
+
+        return $host !== null && self::isNonPublicAlias($host) ? $host : null;
+    }
+
+    public static function isUnderCurrentRoot(string $host): bool
+    {
+        $root = self::root();
+
+        return $root !== null && ($host === $root || str_ends_with($host, '.'.$root));
+    }
+
+    private static function syntacticHostname(?string $value): ?string
+    {
         if ($value === null || preg_match('/[\x00-\x20\x7f]/', $value) === 1) {
             return null;
         }
@@ -16,12 +41,16 @@ final class HealthCheckDomains
         }
 
         if (strlen($host) > 253 || filter_var($host, FILTER_VALIDATE_IP) !== false
-            || ! preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/', $host)
-            || preg_match('/\.(?:localhost|local|internal|invalid|test|example|onion|lan)\z/', $host)) {
+            || ! preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/', $host)) {
             return null;
         }
 
         return $host;
+    }
+
+    private static function isNonPublicAlias(string $host): bool
+    {
+        return preg_match('/\.(?:localhost|local|internal|invalid|test|example|onion|lan)\z/', $host) === 1;
     }
 
     public static function root(): ?string

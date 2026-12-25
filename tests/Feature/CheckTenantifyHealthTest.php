@@ -277,7 +277,7 @@ class CheckTenantifyHealthTest extends TestCase
         $this->fakeHealthy();
 
         [$exit, $summary] = $this->runHealth();
-        $this->assertSame(0, $exit);
+        $this->assertSame(1, $exit);
         $this->assertSame(1, $summary['custom_domains_unchecked']);
         $this->assertSame(1, $summary['active_without_eligible_managed_host']);
         $this->assertSame(0, $summary['healthy_hosts']);
@@ -319,6 +319,71 @@ class CheckTenantifyHealthTest extends TestCase
         $this->assertSame('deadline', $result['error']);
         Http::assertNothingSent();
         $this->assertSame([], $this->dnsQueries);
+    }
+
+    public function test_current_managed_store_with_syntactically_valid_legacy_aliases_is_partial_not_failed(): void
+    {
+        $managed = 'one.'.self::ROOT;
+        $tenant = $this->tenant('one', 'active', [$managed, 'one.localhost', 'old.test']);
+        TenantDomain::query()->create(['tenant_id' => $tenant->id, 'domain' => 'one.localhost', 'kind' => 'subdomain', 'status' => 'verified']);
+        TenantDomain::query()->create(['tenant_id' => $tenant->id, 'domain' => 'metadata-only.local', 'kind' => 'subdomain', 'status' => 'verified']);
+        $this->fakeHealthy();
+
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(0, $exit);
+        $this->assertSame(1, $summary['healthy_hosts']);
+        $this->assertSame(1, $summary['active_with_healthy_managed_host']);
+        $this->assertSame(3, $summary['legacy_nonpublic_aliases_unchecked']);
+        $this->assertSame(2, $summary['legacy_registered_aliases_unchecked']);
+        $this->assertSame(1, $summary['legacy_metadata_only_aliases_unchecked']);
+        $this->assertSame(0, $summary['invalid_registered_domains']);
+        $this->assertSame('required_probes_passed_with_incomplete_coverage', $summary['overall_status']);
+        $this->assertSame('incomplete', $summary['storefront_coverage']);
+        Http::assertSentCount(8);
+        foreach (['one.localhost', 'old.test', 'metadata-only.local'] as $legacy) {
+            $this->assertNotContains($legacy, $this->dnsQueries);
+            $this->assertNull(HealthCheckDomains::hostname($legacy));
+            $this->assertSame($legacy, HealthCheckDomains::legacyNonPublicAlias($legacy));
+            Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), $legacy) || $request->hasHeader('X-Tenant-Host', $legacy));
+        }
+    }
+
+    public function test_legacy_only_active_store_does_not_pass_required_managed_coverage(): void
+    {
+        $this->tenant('one', 'active', ['one.localhost']);
+        $this->fakeHealthy();
+
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(1, $exit);
+        $this->assertSame(1, $summary['legacy_registered_aliases_unchecked']);
+        $this->assertSame(1, $summary['active_without_eligible_managed_host']);
+        $this->assertSame(1, $summary['active_without_healthy_managed_host']);
+        $this->assertSame(0, $summary['healthy_hosts']);
+        $this->assertSame('failed', $summary['overall_status']);
+        Http::assertSentCount(5);
+        $this->assertNotContains('one.localhost', $this->dnsQueries);
+    }
+
+    public function test_invalid_authoritative_current_root_or_malformed_alias_still_fails_even_with_healthy_host(): void
+    {
+        config(['tenancy.central_domains' => [self::ROOT, self::API, 'platform.'.self::ROOT, 'platform.localhost']]);
+        $this->tenant('one', 'active', ['one.'.self::ROOT, 'api.'.self::ROOT, 'nested.one.'.self::ROOT, 'bad/path', 'platform.localhost']);
+        $this->fakeHealthy();
+
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(1, $exit);
+        $this->assertSame(1, $summary['healthy_hosts']);
+        $this->assertSame(4, $summary['invalid_registered_domains']);
+        $this->assertSame(1, $summary['invalid_registered_malformed']);
+        $this->assertSame(3, $summary['invalid_registered_current_root_or_reserved']);
+        $this->assertSame(0, $summary['legacy_nonpublic_aliases_unchecked']);
+        $this->assertSame('failed', $summary['overall_status']);
+        Http::assertSentCount(8);
+        $this->assertNotContains('nested.one.'.self::ROOT, $this->dnsQueries);
+        $this->assertNotContains('platform.localhost', $this->dnsQueries);
+        $this->assertNull(HealthCheckDomains::legacyNonPublicAlias('bad/path'));
+        $this->assertNull(HealthCheckDomains::legacyNonPublicAlias('127.0.0.1'));
+        $this->assertNull(HealthCheckDomains::legacyNonPublicAlias('evil@old.localhost'));
     }
 
     /** @param  list<string>  $domains */

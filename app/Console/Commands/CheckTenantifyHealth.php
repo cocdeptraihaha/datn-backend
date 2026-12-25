@@ -52,8 +52,15 @@ class CheckTenantifyHealth extends Command
             'unrouted_domains_unchecked' => 0,
             'invalid_domains_unchecked' => 0,
             'invalid_registered_domains' => 0,
+            'invalid_registered_malformed' => 0,
+            'invalid_registered_current_root_or_reserved' => 0,
+            'legacy_nonpublic_aliases_unchecked' => 0,
+            'legacy_registered_aliases_unchecked' => 0,
+            'legacy_metadata_only_aliases_unchecked' => 0,
             'active_without_domains' => 0,
             'active_without_eligible_managed_host' => 0,
+            'active_with_healthy_managed_host' => 0,
+            'active_without_healthy_managed_host' => 0,
             'storefront_coverage' => 'not_checked',
             'overall_status' => 'failed',
         ];
@@ -108,7 +115,7 @@ class CheckTenantifyHealth extends Command
 
         $uncovered = $summary['custom_domains_unchecked'] + $summary['unverified_domains_unchecked']
             + $summary['unrouted_domains_unchecked'] + $summary['invalid_domains_unchecked']
-            + $summary['active_without_eligible_managed_host'];
+            + $summary['legacy_nonpublic_aliases_unchecked'] + $summary['active_without_eligible_managed_host'];
         $notHealthy = $summary['failed_hosts'] + $summary['deadline_unchecked_hosts'] + $summary['maintenance_hosts'] + $summary['closed_hosts'];
 
         if ($summary['managed_hosts'] === 0) {
@@ -128,6 +135,7 @@ class CheckTenantifyHealth extends Command
             || $summary['failed_hosts'] > 0
             || $summary['deadline_unchecked_hosts'] > 0
             || $summary['active_without_domains'] > 0
+            || $summary['active_without_eligible_managed_host'] > 0
             || $summary['invalid_registered_domains'] > 0;
 
         $summary['overall_status'] = $failed ? 'failed' : (
@@ -156,10 +164,24 @@ class CheckTenantifyHealth extends Command
         $registered = [];
         $metadata = [];
         $unchecked = [];
+        $legacyRegistered = [];
+        $legacyMetadata = [];
 
         foreach ($tenant->domainRequests as $request) {
-            $host = HealthCheckDomains::hostname((string) $request->domain);
-            if ($host === null || TenantDomains::isReserved($host)) {
+            $raw = (string) $request->domain;
+            $legacy = HealthCheckDomains::legacyNonPublicAlias($raw);
+            if ($legacy !== null) {
+                if (TenantDomains::isReserved($legacy)) {
+                    $summary['invalid_domains_unchecked']++;
+                } else {
+                    $legacyMetadata[$legacy] = true;
+                }
+
+                continue;
+            }
+            $host = HealthCheckDomains::hostname($raw);
+            if ($host === null || TenantDomains::isReserved($host)
+                || (HealthCheckDomains::isUnderCurrentRoot($host) && ! HealthCheckDomains::isManaged($host))) {
                 $summary['invalid_domains_unchecked']++;
 
                 continue;
@@ -172,19 +194,48 @@ class CheckTenantifyHealth extends Command
             if (! $domain instanceof Domain) {
                 $summary['invalid_domains_unchecked']++;
                 $summary['invalid_registered_domains']++;
+                $summary['invalid_registered_malformed']++;
 
                 continue;
             }
 
-            $host = HealthCheckDomains::hostname((string) $domain->domain);
-            if ($host === null || TenantDomains::isReserved($host)) {
+            $raw = (string) $domain->domain;
+            $legacy = HealthCheckDomains::legacyNonPublicAlias($raw);
+            if ($legacy !== null) {
+                if (TenantDomains::isReserved($legacy)) {
+                    $summary['invalid_domains_unchecked']++;
+                    $summary['invalid_registered_domains']++;
+                    $summary['invalid_registered_current_root_or_reserved']++;
+                } else {
+                    $legacyRegistered[$legacy] = true;
+                }
+
+                continue;
+            }
+            $host = HealthCheckDomains::hostname($raw);
+            if ($host === null) {
                 $summary['invalid_domains_unchecked']++;
                 $summary['invalid_registered_domains']++;
+                $summary['invalid_registered_malformed']++;
+
+                continue;
+            }
+            if (TenantDomains::isReserved($host)
+                || (HealthCheckDomains::isUnderCurrentRoot($host) && ! HealthCheckDomains::isManaged($host))) {
+                $summary['invalid_domains_unchecked']++;
+                $summary['invalid_registered_domains']++;
+                $summary['invalid_registered_current_root_or_reserved']++;
 
                 continue;
             }
             $registered[$host] = true;
         }
+
+        // Legacy aliases can remain from previous deployment roots. They are never
+        // probed, never counted healthy and never allowed by the network policy.
+        $summary['legacy_registered_aliases_unchecked'] += count($legacyRegistered);
+        $summary['legacy_metadata_only_aliases_unchecked'] += count(array_diff_key($legacyMetadata, $legacyRegistered));
+        $summary['legacy_nonpublic_aliases_unchecked'] += count($legacyRegistered + $legacyMetadata);
 
         if ($tenant->domains->isEmpty()) {
             $summary['active_without_domains']++;
@@ -222,6 +273,7 @@ class CheckTenantifyHealth extends Command
             $summary['active_without_eligible_managed_host']++;
         }
 
+        $healthyForTenant = 0;
         foreach ($eligible as $host) {
             $summary['managed_hosts']++;
             if ((hrtime(true) / 1000000000) >= $this->deadline) {
@@ -241,10 +293,19 @@ class CheckTenantifyHealth extends Command
             } else {
                 $outcome = $this->storefrontOutcome($tenant, $host, $home, $status, $info, $summary['storefront_maintenance'] === true);
                 $summary[$outcome.'_hosts']++;
+                if ($outcome === 'healthy') {
+                    $healthyForTenant++;
+                }
             }
 
             $this->line('storefront='.$host.' homepage='.$this->status($home).' status='.$this->status($status)
                 .' shop_info='.$this->status($info).' outcome='.$outcome);
+        }
+
+        if ($healthyForTenant > 0) {
+            $summary['active_with_healthy_managed_host']++;
+        } else {
+            $summary['active_without_healthy_managed_host']++;
         }
     }
 
