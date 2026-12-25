@@ -2,6 +2,7 @@
 
 namespace App\Services\Search;
 
+use App\Services\Catalog\CategoryHierarchy;
 use Illuminate\Support\Facades\DB;
 
 class SemanticProductSearch
@@ -34,7 +35,7 @@ class SemanticProductSearch
         $whereBindings = [$this->modelVersion()];
 
         if (isset($filters['category_id'])) {
-            $where[] = 'p.category_id = ?';
+            $where[] = CategoryHierarchy::productPredicate(qualified: true);
             $whereBindings[] = (int) $filters['category_id'];
         }
 
@@ -80,7 +81,7 @@ SQL;
         $bindings = [$this->modelVersion()];
 
         if (isset($filters['category_id'])) {
-            $sql .= ' AND p.category_id = ?';
+            $sql .= ' AND '.CategoryHierarchy::productPredicate(qualified: true);
             $bindings[] = (int) $filters['category_id'];
         }
 

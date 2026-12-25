@@ -9,7 +9,7 @@ class StorefrontCache
 {
     public static function indexKey(string $fingerprint): string
     {
-        return 'tenant_'.tenant('id').'_v'.static::version().'_catalog_json_v2_products_index_'.$fingerprint;
+        return 'tenant_'.tenant('id').'_v'.static::version().'_catalog_json_v3_products_index_'.$fingerprint;
     }
 
     public static function productKey(string|int $identifier): string
@@ -19,7 +19,7 @@ class StorefrontCache
 
     public static function searchKey(string $fingerprint, string $model = 'default'): string
     {
-        return 'search:'.(tenant('id') ?? 'central').':'.static::version().':'.$model.':'.$fingerprint;
+        return 'search:'.(tenant('id') ?? 'central').':'.static::version().':'.$model.':category_tree_v2:'.$fingerprint;
     }
 
     public static function version(): string

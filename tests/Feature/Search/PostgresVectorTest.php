@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Search;
 
 use App\Jobs\GenerateProductEmbedding;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductEmbedding;
 use App\Models\Tenant;
@@ -716,16 +717,21 @@ class PostgresVectorTest extends TestCase
         $far = $this->unitVector(1);
 
         $tenantA->run(function () use ($near, $far): void {
-            $this->seedProduct(910001, 'Chảo chống dính đá mây', 'chao-chong-dinh', ['brand' => 'Sunhouse']);
+            $parent = Category::create(['name' => 'Shared collection', 'slug' => 'shared-collection']);
+            $child = Category::create(['name' => 'Cookware', 'slug' => 'cookware', 'parent_id' => $parent->id]);
+            $grandchild = Category::create(['name' => 'Pans', 'slug' => 'pans', 'parent_id' => $child->id]);
+            $this->seedProduct(910001, 'Chảo chống dính đá mây', 'chao-chong-dinh', ['brand' => 'Sunhouse', 'category_id' => $grandchild->id]);
             $this->seedProduct(910002, 'Bình giữ nhiệt', 'binh-giu-nhiet');
-            $this->seedProduct(910003, 'Sản phẩm ẩn', 'san-pham-an', ['is_active' => false]);
+            $this->seedProduct(910003, 'Sản phẩm ẩn', 'san-pham-an', ['is_active' => false, 'category_id' => $child->id]);
             $this->insertEmbedding(910001, $near, hash('sha256', 'chao-chong-dinh'));
             $this->insertEmbedding(910002, $far, hash('sha256', 'binh-giu-nhiet'));
             $this->insertEmbedding(910003, $near, hash('sha256', 'san-pham-an'));
         });
 
         $tenantB->run(function () use ($near): void {
-            $this->seedProduct(920001, 'Sản phẩm riêng B', 'san-pham-rieng-b', ['brand' => 'ShopB']);
+            $parent = Category::create(['name' => 'Shared collection', 'slug' => 'shared-collection']);
+            $child = Category::create(['name' => 'Category B', 'slug' => 'category-b', 'parent_id' => $parent->id]);
+            $this->seedProduct(920001, 'Sản phẩm riêng B', 'san-pham-rieng-b', ['brand' => 'ShopB', 'category_id' => $child->id]);
             $this->insertEmbedding(920001, $near, hash('sha256', 'san-pham-rieng-b'));
         });
 
@@ -742,6 +748,12 @@ class PostgresVectorTest extends TestCase
             $this->assertContains(910001, $accentless['ids']);
             $this->assertNotContains(910002, $accentless['ids']);
             $this->assertNotContains(910003, $accentless['ids']);
+
+            $parentId = Category::query()->where('slug', 'shared-collection')->value('id');
+            $filteredSemantic = app(SemanticProductSearch::class)->search($near, ['category_id' => $parentId]);
+            $this->assertSame([910001], array_column($filteredSemantic, 'product_id'));
+            $filteredKeyword = $keyword->search($normalizer->normalize('chao chong dinh'), ['category_id' => $parentId]);
+            $this->assertSame([910001], $filteredKeyword['ids']);
 
             $foreign = $keyword->search($normalizer->normalize('Sản phẩm riêng B'));
             $this->assertSame([], $foreign['ids']);
@@ -760,6 +772,12 @@ class PostgresVectorTest extends TestCase
             $this->assertSame([], $accentless['ids']);
             $foreign = $keyword->search($normalizer->normalize('Chảo chống dính đá mây'));
             $this->assertSame([], $foreign['ids']);
+
+            $parentId = Category::query()->where('slug', 'shared-collection')->value('id');
+            $filteredSemantic = app(SemanticProductSearch::class)->search($near, ['category_id' => $parentId]);
+            $this->assertSame([920001], array_column($filteredSemantic, 'product_id'));
+            $filteredKeyword = $keyword->search($normalizer->normalize('san pham rieng b'), ['category_id' => $parentId]);
+            $this->assertSame([920001], $filteredKeyword['ids']);
         });
     }
 

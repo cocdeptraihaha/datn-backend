@@ -126,7 +126,7 @@ class HybridSearchContractTest extends TenantApiTestCase
             ->assertJsonPath('data.0.name', 'Chảo chống dính');
     }
 
-    public function test_category_filter_is_applied_before_semantic_candidates(): void
+    public function test_parent_category_filter_includes_descendants_before_semantic_candidates(): void
     {
         $this->enableSemantic();
         config(['semantic-search.candidates' => 1]);
@@ -134,10 +134,12 @@ class HybridSearchContractTest extends TenantApiTestCase
 
         $kitchen = Category::create(['name' => 'Nhà bếp', 'slug' => 'nha-bep']);
         $living = Category::create(['name' => 'Phòng khách', 'slug' => 'phong-khach']);
+        $child = Category::create(['name' => 'Bình', 'slug' => 'binh', 'parent_id' => $kitchen->id]);
+        $grandchild = Category::create(['name' => 'Bình giữ nhiệt', 'slug' => 'binh-giu-nhiet', 'parent_id' => $child->id]);
 
         $nearer = $this->makeProduct('Sản phẩm gần', 100000, true, $living->id);
         $this->embed($nearer, [1.0, 0.0, 0.0]);
-        $eligible = $this->makeProduct('Bình giữ nhiệt', 100000, true, $kitchen->id);
+        $eligible = $this->makeProduct('Bình giữ nhiệt', 100000, true, $grandchild->id);
         $this->embed($eligible, [0.0, 1.0, 0.0]);
 
         $mock = Mockery::mock(EmbeddingService::class);

@@ -2,7 +2,7 @@
 
 namespace App\Services\Search;
 
-use App\Models\Category;
+use App\Services\Catalog\CategoryHierarchy;
 
 class ProductSearchService
 {
@@ -199,27 +199,7 @@ class ProductSearchService
 
     private function normalizeFilters(array $filters): array
     {
-        $categoryId = null;
-
-        if (isset($filters['category_id']) && $filters['category_id'] !== '' && $filters['category_id'] !== null) {
-            $categoryId = (int) $filters['category_id'];
-        }
-
-        $slug = isset($filters['category_slug']) ? trim((string) $filters['category_slug']) : '';
-
-        if ($slug !== '') {
-            $slugId = Category::query()->where('slug', $slug)->value('id');
-
-            if ($slugId !== null) {
-                $slugId = (int) $slugId;
-
-                if ($categoryId !== null && $categoryId !== $slugId) {
-                    $categoryId = -1;
-                } else {
-                    $categoryId = $slugId;
-                }
-            }
-        }
+        $categoryId = CategoryHierarchy::resolveFilter($filters);
 
         return $categoryId === null ? [] : ['category_id' => $categoryId];
     }

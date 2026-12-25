@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Api\Storefront;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
-use App\Models\Category;
 use App\Models\Product;
+use App\Services\Catalog\CategoryHierarchy;
 use App\Services\Catalog\RelatedProductService;
 use App\Services\Catalog\StorefrontProductPresenter;
 use App\Services\Search\ProductSearchService;
@@ -39,32 +39,20 @@ class ProductController extends Controller implements HasMiddleware
             return $this->searchIndex($request);
         }
 
+        $filters = $request->validate([
+            'category_id' => ['nullable', 'integer'],
+            'category_slug' => ['nullable', 'string', 'max:255'],
+        ]);
         $cacheKey = StorefrontCache::indexKey(md5(json_encode($request->all())));
 
-        $products = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($request) {
+        $products = Cache::remember($cacheKey, now()->addMinutes(15), function () use ($request, $filters) {
             $query = Product::query()
                 ->where('is_active', true)
                 ->with($this->cards->relations());
 
-            if ($request->filled('category_id')) {
-                $query->where('category_id', $request->input('category_id'));
-            }
-
-            if ($request->filled('category_slug')) {
-                $category = Category::where('slug', $request->input('category_slug'))->first();
-                if ($category) {
-                    if ($this->aggregatesFashionDemoChildren()) {
-                        $categoryIds = Category::query()
-                            ->where('parent_id', $category->id)
-                            ->pluck('id')
-                            ->push($category->id)
-                            ->all();
-
-                        $query->whereIn('category_id', $categoryIds);
-                    } else {
-                        $query->where('category_id', $category->id);
-                    }
-                }
+            $categoryId = CategoryHierarchy::resolveFilter($filters);
+            if ($categoryId !== null) {
+                $query->whereRaw(CategoryHierarchy::productPredicate(), [$categoryId]);
             }
 
             $sort = $request->input('sort', 'latest');
@@ -94,20 +82,6 @@ class ProductController extends Controller implements HasMiddleware
             'tenant' => tenant('id'),
             'tenant_id' => tenant('id'),
         ]);
-    }
-
-    private function aggregatesFashionDemoChildren(): bool
-    {
-        if (! app()->environment(['local', 'testing'])) {
-            return false;
-        }
-
-        $profile = tenant('fashion_profile');
-        $demo = tenant('demo');
-
-        return in_array($demo, [true, 1, '1'], true)
-            && is_string($profile)
-            && in_array($profile, ['nep-studio', 'nhip-daily'], true);
     }
 
     private function searchIndex(Request $request): JsonResponse

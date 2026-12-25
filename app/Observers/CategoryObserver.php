@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Jobs\GenerateProductEmbedding;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\Tenant\StorefrontCache;
 
 class CategoryObserver
 {
@@ -13,8 +14,17 @@ class CategoryObserver
      */
     private array $deletionProductIds = [];
 
+    public function created(Category $category): void
+    {
+        $this->invalidateStorefront();
+    }
+
     public function updated(Category $category): void
     {
+        if ($category->wasChanged(['name', 'slug', 'parent_id'])) {
+            $this->invalidateStorefront();
+        }
+
         if (! $category->wasChanged('name')) {
             return;
         }
@@ -33,6 +43,7 @@ class CategoryObserver
 
     public function deleted(Category $category): void
     {
+        $this->invalidateStorefront();
         $tenantId = tenant('id');
 
         foreach ($this->deletionProductIds as $productId) {
@@ -40,6 +51,13 @@ class CategoryObserver
         }
 
         $this->deletionProductIds = [];
+    }
+
+    private function invalidateStorefront(): void
+    {
+        if (tenant('id') !== null) {
+            StorefrontCache::invalidate();
+        }
     }
 
     private function dispatchForProducts(Category $category): void

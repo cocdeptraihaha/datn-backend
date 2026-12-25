@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Mail\CustomerLoginOtpMail;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
+use App\Models\Category;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -329,6 +330,35 @@ class TenantDatabaseIsolationTest extends TestCase
 
         $this->assertSame($session['customer']['id'], $tenantA->run(fn () => Order::findOrFail($orderA->id)->customer_id));
         $this->assertNull($tenantB->run(fn () => Order::findOrFail($orderB->id)->customer_id));
+    }
+
+    public function test_parent_collection_with_same_slug_only_reads_each_tenant_descendants(): void
+    {
+        config(['semantic-search.enabled' => false, 'semantic-search.indexing_enabled' => false]);
+        $tenantA = $this->createTenant('store-category-isolation-a');
+        $tenantB = $this->createTenant('store-category-isolation-b');
+
+        foreach ([[$tenantA, 'A'], [$tenantB, 'B']] as [$tenant, $label]) {
+            $tenant->run(function () use ($label): void {
+                $parent = Category::create(['name' => 'Dresses', 'slug' => 'shared-dresses']);
+                $child = Category::create(['name' => 'Day dresses', 'slug' => 'shared-day-dresses', 'parent_id' => $parent->id]);
+                Product::create([
+                    'category_id' => $child->id, 'name' => 'Dress '.$label,
+                    'slug' => 'dress-'.strtolower($label), 'base_price' => 100, 'is_active' => true,
+                ]);
+            });
+        }
+
+        foreach ([[$tenantA, 'A'], [$tenantB, 'B'], [$tenantA, 'A']] as [$tenant, $label]) {
+            $url = 'http://'.$tenant->id.'.localhost/api/products?category_slug=shared-dresses';
+            $this->getJson($url)->assertOk()->assertJsonPath('meta.tenant_id', $tenant->id)
+                ->assertJsonPath('meta.total', 1)->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Dress '.$label);
+            $this->getJson($url.'&search=dress')->assertOk()->assertJsonPath('meta.tenant_id', $tenant->id)
+                ->assertJsonPath('meta.total', 1)->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Dress '.$label);
+            if (tenancy()->initialized) {
+                tenancy()->end();
+            }
+        }
     }
 
     protected function setUp(): void

@@ -2,6 +2,7 @@
 
 namespace App\Services\Search;
 
+use App\Services\Catalog\CategoryHierarchy;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 
@@ -48,7 +49,7 @@ WHERE p.is_active = TRUE
 SQL;
 
         if (isset($filters['category_id'])) {
-            $inner .= ' AND p.category_id = ?';
+            $inner .= ' AND '.CategoryHierarchy::productPredicate(qualified: true);
             $bindings[] = (int) $filters['category_id'];
         }
 
