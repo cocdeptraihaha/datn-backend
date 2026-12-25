@@ -730,10 +730,16 @@ jobs:
               echo "healthcheck_http: $code"
             fi
 
-      - name: Verify public API and storefront
+            # Discover active managed storefronts from central data after application readiness.
+            # Do not require a manually selected storefront URL or an authenticated production token.
+            if command -v timeout >/dev/null 2>&1; then
+              timeout 360 "${artisan_cmd[@]}" tenantify:health-check --no-interaction
+            else
+              "${artisan_cmd[@]}" tenantify:health-check --no-interaction
+            fi
+
+      - name: Verify public API from CI
         shell: bash
-        env:
-          STOREFRONT_URL: ${{ vars.PUBLIC_TEST_STOREFRONT_URL }}
         run: |
           set -euo pipefail
           check() {
@@ -752,13 +758,4 @@ jobs:
             [[ "$code" == 200 ]]
           }
 
-          failed=0
-          check api_up https://api.tenantify.id.vn/up || failed=1
-          if [[ "$STOREFRONT_URL" =~ ^https://[a-z0-9][a-z0-9-]*\.tenantify\.id\.vn/?$ ]] &&
-             [[ ! "$STOREFRONT_URL" =~ ^https://(api|platform|www)\. ]]; then
-            check storefront "$STOREFRONT_URL" || failed=1
-          else
-            echo "::error::Set PUBLIC_TEST_STOREFRONT_URL to a dedicated HTTPS test shop homepage."
-            failed=1
-          fi
-          exit "$failed"
+          check api_up https://api.tenantify.id.vn/up
