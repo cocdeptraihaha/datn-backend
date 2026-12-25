@@ -136,10 +136,10 @@ class ImportFashionDemo extends Command
 
     private function resolvePassword(): ?string
     {
-        $password = env('DATN_FASHION_PASSWORD');
+        $password = config('demo.fashion_password');
 
         if (! is_string($password) || $password === '') {
-            $password = env('DATN_DEMO_PASSWORD');
+            $password = config('demo.password');
         }
 
         if (! is_string($password) || $password === '') {

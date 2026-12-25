@@ -21,7 +21,7 @@ class AttributeValueResource extends JsonResource
             'color_code' => $this->color_code,
             'products_count' => $this->when(
                 array_key_exists('products_count', $this->resource->getAttributes()),
-                fn () => (int) $this->products_count,
+                fn () => (int) $this->resource->getAttribute('products_count'),
             ),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

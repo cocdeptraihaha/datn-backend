@@ -17,7 +17,9 @@ class EnsureTenantOpenForSales
         $tenantId = tenant('id');
         $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;
 
-        if ($tenant === null || $tenant->status !== 'suspended') {
+        abort_if($tenant === null, 404);
+
+        if ($tenant->status !== 'suspended') {
             return $next($request);
         }
 

@@ -15,7 +15,9 @@ class InfoController extends Controller
     {
         $tenantId = tenant('id');
         $record = $tenantId ? Tenant::query()->find($tenantId) : null;
-        $status = (string) ($record?->status ?? 'active');
+        abort_if($record === null, 404);
+
+        $status = (string) $record->status;
         $storeName = tenant('store_name') ?? $tenantId;
 
         $payload = [
@@ -44,7 +46,9 @@ class InfoController extends Controller
     {
         $tenantId = tenant('id');
         $record = $tenantId ? Tenant::query()->find($tenantId) : null;
-        $status = (string) ($record?->status ?? 'active');
+        abort_if($record === null, 404);
+
+        $status = (string) $record->status;
 
         return ApiResponse::item([
             'tenant' => $tenantId,

@@ -208,6 +208,7 @@ class AiMerchantService
             'promotions' => $this->answer($topic, $this->promotionsSummary()),
             'descriptions' => $this->descriptionAnswer($productRef),
             'promotion_ideas' => $this->promotionIdeasAnswer(),
+            default => abort(403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.'),
         };
     }
 

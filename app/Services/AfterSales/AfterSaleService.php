@@ -334,7 +334,7 @@ class AfterSaleService
             $base->where('type', (string) $filters['type']);
         }
 
-        if (! empty($filters['order_id'])) {
+        if (isset($filters['order_id'])) {
             $base->where('order_id', (int) $filters['order_id']);
         }
 

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Media;
 use App\Models\SitePage;
+use App\Models\SitePageVersion;
 use Tests\TenantApiTestCase;
 
 class SitePageApiTest extends TenantApiTestCase
@@ -64,6 +65,36 @@ class SitePageApiTest extends TenantApiTestCase
         $this->getJson($this->tenantUrl($domain, 'site-pages/about'))
             ->assertOk()
             ->assertJsonPath('data.published_data.content.0.props.title', 'Bản nháp mới');
+    }
+
+    public function test_restore_rejects_scalar_snapshot_without_losing_existing_draft(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $page = $this->page('about', [
+            'draft_version' => 3,
+            'draft_data' => $this->payload('Current draft'),
+            'published_version' => 1,
+            'published_data' => $this->payload('Published snapshot'),
+        ]);
+        SitePageVersion::create([
+            'site_page_id' => $page->id,
+            'version' => 2,
+            'title' => 'Corrupt snapshot',
+            'data' => 'invalid legacy JSON scalar',
+            'published_at' => now(),
+        ]);
+
+        $this->postJson($this->adminUrl('admin/site-pages/about/versions/2/restore'), ['expected_version' => 3])
+            ->assertUnprocessable()->assertJsonValidationErrors(['version']);
+
+        $this->assertSame(3, $page->fresh()->draft_version);
+        $this->assertSame('Current draft', $page->fresh()->draft_data['content'][0]['props']['title']);
+        $this->assertSame('Giới thiệu', $page->fresh()->title);
+        $this->assertSame(1, $page->fresh()->published_version);
+
+        $this->postJson($this->adminUrl('admin/site-pages/about/versions/1/restore'), ['expected_version' => 3])
+            ->assertOk()->assertJsonPath('data.draft_version', 4)
+            ->assertJsonPath('data.draft_data.content.0.props.title', 'Published snapshot');
     }
 
     public function test_publish_rejects_a_stale_expected_version(): void

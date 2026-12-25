@@ -4,6 +4,7 @@ namespace App\Http\Responses;
 
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Arr;
 
@@ -70,6 +71,10 @@ class ApiResponse
 
     public static function paginated(LengthAwarePaginator|Paginator $paginator, array $meta = []): JsonResponse
     {
+        if (! $paginator instanceof Arrayable) {
+            throw new \InvalidArgumentException('The paginator must support array serialization.');
+        }
+
         return self::paginatedArray($paginator->toArray(), $meta);
     }
 
