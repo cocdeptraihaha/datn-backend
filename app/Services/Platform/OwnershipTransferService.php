@@ -19,6 +19,20 @@ class OwnershipTransferService
      */
     public function preview(Tenant $tenant, ?int $targetUserId): array
     {
+        // Serialize the preview's owner and revision with transfer execution.
+        // Otherwise a concurrent transfer could produce a mixed snapshot.
+        return DB::connection($this->centralConnection())->transaction(function () use ($tenant, $targetUserId) {
+            $lockedTenant = Tenant::assigned()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+
+            return $this->previewLocked($lockedTenant, $targetUserId);
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function previewLocked(Tenant $tenant, ?int $targetUserId): array
+    {
         $owners = UserTenant::query()
             ->with('user:id,name,email')
             ->where('tenant_id', $tenant->id)
@@ -88,7 +102,8 @@ class OwnershipTransferService
             ],
             'confirmation' => [
                 'target_email' => $target->email,
-                'requires' => ['target_user_id', 'target_email', 'expected_owner_id', 'confirm=true', 'reason'],
+                'ownership_revision' => $this->ownershipRevision($tenant),
+                'requires' => ['target_user_id', 'target_email', 'expected_owner_id', 'expected_ownership_revision', 'confirm=true', 'reason'],
             ],
         ];
     }
@@ -96,7 +111,7 @@ class OwnershipTransferService
     /**
      * @return array<string, mixed>
      */
-    public function execute(Tenant $tenant, int $targetUserId, string $targetEmail, bool $confirm, string $reason, int $expectedOwnerId, User $actor): array
+    public function execute(Tenant $tenant, int $targetUserId, string $targetEmail, bool $confirm, string $reason, int $expectedOwnerId, string $expectedOwnershipRevision, User $actor): array
     {
         if (! $confirm) {
             throw ValidationException::withMessages(['confirm' => ['Cần xác nhận chuyển chủ sở hữu.']]);
@@ -121,8 +136,8 @@ class OwnershipTransferService
         $preview = $this->preview($tenant, $target->id);
         $currentOwnerId = (int) $preview['current_owner']['id'];
 
-        $transfer = DB::connection($this->centralConnection())->transaction(function () use ($tenant, $target, $actor, $reason, $currentOwnerId, $expectedOwnerId, $preview) {
-            $lockedTenant = Tenant::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+        $transfer = DB::connection($this->centralConnection())->transaction(function () use ($tenant, $target, $actor, $reason, $currentOwnerId, $expectedOwnerId, $expectedOwnershipRevision, $preview) {
+            $lockedTenant = Tenant::assigned()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
 
             $owners = UserTenant::query()
                 ->where('tenant_id', $lockedTenant->id)
@@ -136,6 +151,15 @@ class OwnershipTransferService
 
             if ((int) $owners->first()->user_id !== $expectedOwnerId) {
                 throw ValidationException::withMessages(['expected_owner_id' => ['Chủ sở hữu đã thay đổi kể từ lần xem trước; hãy tải lại xem trước rồi xác nhận lại.']]);
+            }
+
+            // Owner ID alone cannot detect A -> B -> A. The last append-only
+            // transfer ID is a monotonic revision for this tenant. Check it while
+            // holding the tenant lock, before touching roles, subscriptions or audit.
+            $currentRevision = $this->ownershipRevision($lockedTenant);
+            if ($currentRevision !== $expectedOwnershipRevision
+                || $currentRevision !== $preview['confirmation']['ownership_revision']) {
+                throw ValidationException::withMessages(['expected_ownership_revision' => ['Lịch sử chuyển chủ sở hữu đã thay đổi kể từ lần xem trước; hãy tải lại xem trước rồi xác nhận lại.']]);
             }
 
             $oldMembership = UserTenant::query()
@@ -204,6 +228,12 @@ class OwnershipTransferService
             ],
             'tenant' => $tenant->fresh(['users', 'activeSubscription.plan']),
         ];
+    }
+
+    private function ownershipRevision(Tenant $tenant): string
+    {
+        // IDs are returned as decimal strings so JavaScript cannot lose precision.
+        return (string) (OwnershipTransfer::query()->where('tenant_id', $tenant->id)->max('id') ?? 0);
     }
 
     private function centralConnection(): string

@@ -28,6 +28,7 @@ class OwnershipTransferController extends Controller
             'target_user_id' => 'required|integer|exists:users,id',
             'target_email' => 'required|email',
             'expected_owner_id' => 'required|integer|min:1',
+            'expected_ownership_revision' => ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,19})\z/'],
             'confirm' => 'required|boolean',
             'reason' => 'required|string|max:1000',
         ]);
@@ -41,6 +42,7 @@ class OwnershipTransferController extends Controller
             (bool) $validated['confirm'],
             $validated['reason'],
             (int) $validated['expected_owner_id'],
+            $validated['expected_ownership_revision'],
             $request->user(),
         );
 
