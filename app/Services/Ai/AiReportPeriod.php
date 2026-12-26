@@ -161,10 +161,10 @@ final class AiReportPeriod
             return self::single(sprintf('quarter:%04d-Q%d', $start->year, $start->quarter), $asOf);
         }
 
-        if (preg_match('/\bthang truoc\b/', $normalized) === 1) {
+        if (preg_match('/\b(thang truoc|last month|previous month)\b/', $normalized) === 1) {
             $start = $localNow->startOfMonth()->subMonth();
 
-            return self::single($start->format('Y-m'), $asOf);
+            return self::single('month:'.$start->format('Y-m'), $asOf);
         }
 
         if (preg_match('/\bnam truoc\b/', $normalized) === 1) {

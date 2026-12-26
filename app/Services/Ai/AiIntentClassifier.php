@@ -22,6 +22,7 @@ class AiIntentClassifier
         'promotions',
         'descriptions',
         'promotion_ideas',
+        ...AiMerchantReadService::TOPICS,
         'unsupported_action',
         'off_topic',
         'ambiguous',
@@ -32,14 +33,16 @@ class AiIntentClassifier
         'properties' => [
             'topic' => ['type' => 'string', 'enum' => self::STOREFRONT_TOPICS],
             'query' => ['type' => 'string', 'maxLength' => 200],
-            'max_price' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 1000000000000],
+            'min_price' => ['type' => ['integer', 'null'], 'minimum' => 0, 'maximum' => AiStorefrontBudget::MAX_AMOUNT],
+            'max_price' => ['type' => ['integer', 'null'], 'minimum' => 0, 'maximum' => AiStorefrontBudget::MAX_AMOUNT],
+            'category_slug' => ['type' => ['string', 'null'], 'maxLength' => 120],
             'product_refs' => [
                 'type' => 'array',
                 'items' => ['type' => 'string', 'maxLength' => 120],
                 'maxItems' => 3,
             ],
         ],
-        'required' => ['topic', 'query', 'max_price', 'product_refs'],
+        'required' => ['topic', 'query', 'min_price', 'max_price', 'category_slug', 'product_refs'],
         'additionalProperties' => false,
     ];
 
@@ -59,15 +62,19 @@ class AiIntentClassifier
     ) {}
 
     /**
-     * @return array{topic: string, query: string, max_price: int, product_refs: array<int, string>}
+     * @return array{topic:string,query:string,min_price:?int,max_price:?int,category_slug:?string,product_refs:array<int,string>}
      *
      * @throws AiUnavailableException
      */
-    public function classifyStorefront(string $message): array
+    public function classifyStorefront(string $message, array $categories = []): array
     {
+        $payload = ['message' => $message];
+        if ($categories !== []) {
+            $payload['available_categories'] = $categories;
+        }
         $data = $this->client->generateJson(
             StorefrontSystemPrompt::CLASSIFIER,
-            ['message' => $message],
+            $payload,
             self::STOREFRONT_SCHEMA,
             256,
         );
@@ -94,26 +101,31 @@ class AiIntentClassifier
 
     /**
      * @param  array<string, mixed>|null  $data
-     * @return array{topic: string, query: string, max_price: int, product_refs: array<int, string>}
+     * @return array{topic:string,query:string,min_price:?int,max_price:?int,category_slug:?string,product_refs:array<int,string>}
      *
      * @throws AiUnavailableException
      */
     private function validateStorefront(?array $data): array
     {
-        if ($data === null || ! $this->hasExactKeys($data, ['topic', 'query', 'max_price', 'product_refs'])) {
+        if ($data === null || ! $this->hasExactKeys($data, ['topic', 'query', 'min_price', 'max_price', 'category_slug', 'product_refs'])) {
             throw new AiUnavailableException;
         }
 
         $topic = $data['topic'];
         $query = $data['query'];
+        $minPrice = $data['min_price'];
         $maxPrice = $data['max_price'];
+        $category = $data['category_slug'];
         $refs = $data['product_refs'];
 
         if (! is_string($topic) || ! in_array($topic, self::STOREFRONT_TOPICS, true)) {
             throw new AiUnavailableException;
         }
 
-        if (! is_string($query) || mb_strlen($query) > 200 || ! is_int($maxPrice) || $maxPrice < 0 || $maxPrice > 1000000000000) {
+        if (! is_string($query) || mb_strlen($query) > 200
+            || ! AiStorefrontBudget::validFilter(AiStorefrontBudget::filter(is_int($minPrice) ? $minPrice : null, is_int($maxPrice) ? $maxPrice : null))
+            || ($minPrice !== null && ! is_int($minPrice)) || ($maxPrice !== null && ! is_int($maxPrice))
+            || ($category !== null && (! is_string($category) || $category === '' || mb_strlen($category) > 120 || ! $this->guard->fieldIsSafe($category)))) {
             throw new AiUnavailableException;
         }
 
@@ -138,7 +150,9 @@ class AiIntentClassifier
         return [
             'topic' => $topic,
             'query' => trim($query),
+            'min_price' => $minPrice,
             'max_price' => $maxPrice,
+            'category_slug' => $category,
             'product_refs' => $cleanRefs,
         ];
     }

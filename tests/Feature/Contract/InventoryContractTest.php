@@ -81,6 +81,28 @@ class InventoryContractTest extends TenantApiTestCase
             ->assertOk()->assertJsonPath('meta.total', 2);
     }
 
+    public function test_low_stock_filter_counts_variant_location_levels_at_or_below_threshold(): void
+    {
+        $this->actingAsTenantRole('owner');
+        [$location, $variant] = $this->makeLocationAndVariant('low');
+        [, $out] = $this->makeLocationAndVariant('out');
+        [, $healthy] = $this->makeLocationAndVariant('healthy');
+
+        foreach ([[$variant, 10], [$out, 0], [$healthy, 11]] as [$item, $available]) {
+            InventoryLevel::create([
+                'location_id' => $location->id,
+                'variant_id' => $item->id,
+                'available' => $available,
+                'on_hand' => $available,
+            ]);
+        }
+
+        $response = $this->getJson($this->adminUrl('admin/inventory/levels?low_stock=1'))->assertOk();
+        $response->assertJsonPath('meta.total', 2);
+        $this->assertEqualsCanonicalizing([0, 10], array_column($response->json('data'), 'available'));
+        $this->getJson($this->adminUrl('admin/inventory/levels?low_stock=0'))->assertOk()->assertJsonPath('meta.total', 3);
+    }
+
     public function test_adjust_returns_the_level_inside_data(): void
     {
         $this->actingAsTenantRole('owner');

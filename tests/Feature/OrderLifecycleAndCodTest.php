@@ -11,6 +11,22 @@ use Tests\TenantApiTestCase;
 
 class OrderLifecycleAndCodTest extends TenantApiTestCase
 {
+    public function test_list_cod_pending_remittance_only_returns_collected_unremitted_cod(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $pending = $this->makeOrder('ORD-COD-PENDING');
+        $pending->forceFill(['cod_collected_at' => now(), 'cod_collected_dong' => 10000])->save();
+        $this->makeOrder('ORD-UNCOLLECTED');
+        $remitted = $this->makeOrder('ORD-COD-REMITTED');
+        $remitted->forceFill(['cod_collected_at' => now(), 'cod_remitted_at' => now(), 'cod_collected_dong' => 10000, 'cod_remitted_dong' => 10000])->save();
+        $bank = $this->makeOrder('ORD-BANK');
+        $bank->forceFill(['payment_method' => 'banking', 'cod_collected_at' => now()])->save();
+
+        $response = $this->getJson($this->adminUrl('admin/orders?cod_pending_remittance=1'))->assertOk();
+        $response->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $pending->id);
+        $this->getJson($this->adminUrl('admin/orders?cod_pending_remittance=0'))->assertOk()->assertJsonPath('meta.total', 4);
+    }
+
     public function test_only_matrix_transitions_are_accepted_and_timestamps_are_stamped(): void
     {
         $this->actingAsTenantRole('owner');

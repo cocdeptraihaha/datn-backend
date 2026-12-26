@@ -39,6 +39,9 @@ class SemanticProductSearch
             $whereBindings[] = (int) $filters['category_id'];
         }
 
+        $price = ProductPriceFilter::qualified($filters);
+        $where = array_merge($where, $price['clauses']);
+        $whereBindings = array_merge($whereBindings, $price['bindings']);
         $whereSql = implode(' AND ', $where);
 
         $sql = <<<SQL
@@ -83,6 +86,12 @@ SQL;
         if (isset($filters['category_id'])) {
             $sql .= ' AND '.CategoryHierarchy::productPredicate(qualified: true);
             $bindings[] = (int) $filters['category_id'];
+        }
+
+        $price = ProductPriceFilter::qualified($filters);
+        if ($price['clauses'] !== []) {
+            $sql .= ' AND '.implode(' AND ', $price['clauses']);
+            $bindings = array_merge($bindings, $price['bindings']);
         }
 
         $rows = $connection->select($sql, $bindings);

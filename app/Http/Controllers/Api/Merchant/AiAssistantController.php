@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Merchant;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\UserTenant;
+use App\Services\Ai\AiMerchantReadService;
 use App\Services\Ai\AiMerchantService;
 use App\Services\Ai\AiReportPeriod;
 use App\Services\Ai\AiSettingsService;
@@ -19,7 +20,21 @@ class AiAssistantController extends Controller
     public function __construct(
         private readonly AiSettingsService $settings,
         private readonly AiMerchantService $chat,
+        private readonly AiMerchantReadService $readReports,
     ) {}
+
+    public function overview(Request $request): JsonResponse
+    {
+        $membership = $request->attributes->get('tenant_membership');
+        abort_unless($membership instanceof UserTenant, 403, 'Forbidden: You do not belong to this store.');
+
+        $effective = $this->settings->effective($this->settings->get(), $membership->effectivePermissions());
+        abort_unless($effective['merchant'], 403, 'Trợ lý cửa hàng đang tắt.');
+
+        // Read-only deterministic snapshot: no Gemini, prompts, or settings writes.
+        return ApiResponse::item($this->readReports->overview($this->settings->capabilities($effective)))
+            ->header('Cache-Control', 'no-store');
+    }
 
     public function chat(Request $request): JsonResponse
     {

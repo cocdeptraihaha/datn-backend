@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Shared merchant reporting logic used by both the admin dashboard endpoint
- * and the merchant AI assistant so totals, boundaries and rankings match.
+ * and the merchant AI assistant so monetary totals, boundaries and rankings match.
+ * Callers explicitly select whether order counts include cancellations.
  */
 class MerchantReportService
 {
@@ -67,11 +68,12 @@ class MerchantReportService
         $currentCustomers = $this->newCustomersBetween($range['start'], $range['end']);
         $previousCustomers = $this->newCustomersBetween($range['prev_start'], $range['prev_end']);
 
-        $lowStockThreshold = 10;
-        $currentLowStock = InventoryLevel::where('available', '<=', $lowStockThreshold)->count();
-        $prevLowStock = $currentLowStock;
+        $currentLowStock = $this->lowStockCount();
 
-        $calcChange = fn ($current, $prev) => $prev > 0 ? round((($current - $prev) / $prev) * 100, 2) : ($current > 0 ? 100 : 0);
+        $measures = $this->measures($range);
+        $prevReceipt = $this->receiptsBetween($range['prev_start'], $range['prev_end']);
+        $currentReceipt = $measures['real_receipt_dong'];
+        $previousReceipt = $prevReceipt['real'];
 
         $revenueTrend = $this->trend(
             $range['from'],
@@ -80,6 +82,7 @@ class MerchantReportService
             $range['start'],
             $range['end'],
             false,
+            includeCancelledOrders: true,
         );
 
         $customerTrend = $this->customerTrend(
@@ -90,15 +93,23 @@ class MerchantReportService
             $range['end'],
         );
 
-        $statusCounts = [
-            'open' => Order::where('status', 'open')->count(),
-            'confirmed' => Order::where('status', 'confirmed')->count(),
-            'completed' => Order::where('status', 'completed')->count(),
-            'cancelled' => Order::where('status', 'cancelled')->count(),
+        // Keep the chart in the selected order-creation period; the action
+        // queue stays a snapshot of the current shop, regardless of filters.
+        $statusCounts = array_replace(
+            array_fill_keys(['open', 'confirmed', 'completed', 'cancelled'], 0),
+            $this->orderStatusCountsBetween($range['start'], $range['end']),
+        );
+
+        $actionCounts = [
+            'open_orders' => $this->openOrdersCount(),
+            'low_stock_items' => $currentLowStock,
+            'low_stock_threshold' => InventoryLevel::LOW_STOCK_THRESHOLD,
+            'open_reconciliations' => $measures['open_reconciliations'],
         ];
 
         $recentOrders = Order::query()
             ->latest('created_at')
+            ->latest('id')
             ->limit(5)
             ->get()
             ->map(fn (Order $order) => [
@@ -126,23 +137,16 @@ class MerchantReportService
                 'previous_to' => $range['previous_to'],
                 'previous_label' => $range['previous_label'],
             ],
+            'generated_at' => CarbonImmutable::now('UTC')->toIso8601String(),
+            'action_counts' => $actionCounts,
             'kpis' => [
-                'total_revenue' => [
-                    'value' => (float) $currentRevenue,
-                    'change' => $calcChange($currentRevenue, $previousRevenue),
-                ],
-                'total_orders' => [
-                    'value' => $currentOrders,
-                    'change' => $calcChange($currentOrders, $previousOrders),
-                ],
-                'total_customers' => [
-                    'value' => $currentCustomers,
-                    'change' => $calcChange($currentCustomers, $previousCustomers),
-                ],
-                'low_stock_items' => [
-                    'value' => $currentLowStock,
-                    'change' => $calcChange($currentLowStock, $prevLowStock),
-                ],
+                'total_revenue' => $this->compareKpi($currentRevenue, $previousRevenue),
+                'total_orders' => $this->compareKpi($currentOrders, $previousOrders),
+                'total_customers' => $this->compareKpi($currentCustomers, $previousCustomers),
+                'total_receipts' => $this->compareKpi($currentReceipt, $previousReceipt),
+                // Compatibility for callers of the old snapshot key; no
+                // fictitious previous stock value or percentage.
+                'low_stock_items' => ['value' => $currentLowStock, 'change' => null],
             ],
             'revenue_trend' => $revenueTrend,
             'customer_trend' => $customerTrend,
@@ -151,7 +155,20 @@ class MerchantReportService
             'top_products' => $topProducts,
             // Authoritative measures (whole đồng) that the UI must label
             // exactly: booked != goods handed over != money received.
-            'measures' => $this->measures($range),
+            'measures' => $measures,
+        ];
+    }
+
+    /**
+     * @return array{value: int|float, previous_value: int|float, change: float|null}
+     */
+    private function compareKpi(int|float $current, int|float $previous): array
+    {
+        return [
+            'value' => $current,
+            'previous_value' => $previous,
+            // A percentage relative to zero is undefined.
+            'change' => $previous > 0 ? round((($current - $previous) / $previous) * 100, 2) : null,
         ];
     }
 
@@ -219,6 +236,7 @@ class MerchantReportService
             ->where('orders.created_at', $operator, $end)
             ->groupBy('product_name')
             ->orderByDesc('total_sold')
+            ->orderBy('product_name')
             ->limit($limit)
             ->get();
 
@@ -234,18 +252,19 @@ class MerchantReportService
      *
      * @return array<int, array{date: string, label: string, revenue: float, orders: int}>
      */
-    public function trend(string $from, string $to, string $groupBy, string $start, string $end, bool $inclusiveEnd = false): array
+    public function trend(string $from, string $to, string $groupBy, string $start, string $end, bool $inclusiveEnd = false, bool $includeCancelledOrders = false): array
     {
         ReportDateRange::assertSupported($from, $to, $groupBy);
 
         $expression = $this->localDateExpression('created_at');
         $operator = $inclusiveEnd ? '<=' : '<';
 
+        $ordersExpression = $includeCancelledOrders ? 'COUNT(*)' : "SUM(CASE WHEN status <> 'cancelled' THEN 1 ELSE 0 END)";
         $rows = Order::query()
             ->where('created_at', '>=', $start)
             ->where('created_at', $operator, $end)
             ->selectRaw(
-                $expression." as bucket_date, SUM(CASE WHEN status <> 'cancelled' THEN 1 ELSE 0 END) as orders, SUM(CASE WHEN status <> 'cancelled' THEN grand_total ELSE 0 END) as revenue",
+                $expression.' as bucket_date, '.$ordersExpression." as orders, SUM(CASE WHEN status <> 'cancelled' THEN grand_total ELSE 0 END) as revenue",
             )
             ->groupByRaw($expression)
             ->get();
@@ -320,7 +339,7 @@ class MerchantReportService
     /**
      * @return array<int, array{date: string, label: string, revenue: float, orders: int}>
      */
-    public function monthlySeries(int $year): array
+    public function monthlySeries(int $year, bool $includeCancelledOrders = false): array
     {
         $from = sprintf('%04d-01-01', $year);
         $to = sprintf('%04d-12-31', $year);
@@ -332,6 +351,7 @@ class MerchantReportService
             LocalDateBounds::startOfDayUtc($from),
             LocalDateBounds::nextDayStartUtc($to),
             false,
+            $includeCancelledOrders,
         );
     }
 
@@ -353,6 +373,61 @@ class MerchantReportService
     public static function formatRangeLabel(string $from, string $to): string
     {
         return ReportDateRange::formatRangeLabel($from, $to);
+    }
+
+    // These current-state aggregates are intentionally independent methods.
+    // A scoped AI caller must not read inventory or financial fields merely
+    // because another section of the dashboard uses them.
+    public function openOrdersCount(): int
+    {
+        return Order::query()->awaitingConfirmation()->count();
+    }
+
+    public function lowStockCount(): int
+    {
+        return InventoryLevel::query()->lowStock()->count();
+    }
+
+    public function openReconciliationsCount(): int
+    {
+        return PaymentReconciliation::query()->open()->count();
+    }
+
+    public function codPendingRemittanceCount(): int
+    {
+        return Order::query()->pendingCodRemittance()->count();
+    }
+
+    public function codPendingRemittanceAmount(): int
+    {
+        return (int) Order::query()->pendingCodRemittance()->sum('cod_collected_dong');
+    }
+
+    /**
+     * @return array{cod: int, bank: int, sandbox: int, real: int}
+     */
+    public function receiptsBetween(string $start, string $end, bool $inclusiveEnd = false): array
+    {
+        $operator = $inclusiveEnd ? '<=' : '<';
+        $cod = (int) Order::query()
+            ->whereNotNull('cod_remitted_at')
+            ->where('cod_remitted_at', '>=', $start)
+            ->where('cod_remitted_at', $operator, $end)
+            ->sum('cod_remitted_dong');
+
+        $events = PaymentEvent::query()
+            ->where('event_type', PaymentEvent::BANK_IPN_MATCHED)
+            ->where('occurred_at', '>=', $start)
+            ->where('occurred_at', $operator, $end);
+
+        $bank = (int) (clone $events)->where('is_sandbox', false)->sum('amount_dong');
+
+        return [
+            'cod' => $cod,
+            'bank' => $bank,
+            'sandbox' => (int) (clone $events)->where('is_sandbox', true)->sum('amount_dong'),
+            'real' => $cod + $bank,
+        ];
     }
 
     /**
@@ -391,37 +466,13 @@ class MerchantReportService
         // "Real receipt" is money actually received, never the order total,
         // and never sandbox. COD remittance comes from the order evidence;
         // bank receipt comes from matched IPN events.
-        $codRemittedDong = (int) Order::query()
-            ->whereNotNull('cod_remitted_at')
-            ->where('cod_remitted_at', '>=', $start)
-            ->where('cod_remitted_at', '<', $end)
-            ->get(['cod_remitted_dong'])
-            ->sum(fn (Order $order): int => (int) $order->cod_remitted_dong);
+        $receipts = $this->receiptsBetween($start, $end);
+        $codRemittedDong = $receipts['cod'];
+        $bankReceivedDong = $receipts['bank'];
+        // Sandbox receipts are never added to the real receipt KPI.
+        $sandboxReceivedDong = $receipts['sandbox'];
 
-        $bankReceivedDong = (int) PaymentEvent::query()
-            ->where('event_type', PaymentEvent::BANK_IPN_MATCHED)
-            ->where('occurred_at', '>=', $start)
-            ->where('occurred_at', '<', $end)
-            ->where('is_sandbox', false)
-            ->get(['amount_dong'])
-            ->sum(fn (PaymentEvent $event): int => (int) $event->amount_dong);
-
-        // Simulated Bank Hub sandbox receipts are shown separately, never
-        // counted as real money.
-        $sandboxReceivedDong = (int) PaymentEvent::query()
-            ->where('event_type', PaymentEvent::BANK_IPN_MATCHED)
-            ->where('occurred_at', '>=', $start)
-            ->where('occurred_at', '<', $end)
-            ->where('is_sandbox', true)
-            ->get(['amount_dong'])
-            ->sum(fn (PaymentEvent $event): int => (int) $event->amount_dong);
-
-        $codPendingRemittanceDong = (int) Order::query()
-            ->where('payment_method', 'cod')
-            ->whereNotNull('cod_collected_at')
-            ->whereNull('cod_remitted_at')
-            ->get(['cod_collected_dong'])
-            ->sum(fn (Order $order): int => (int) $order->cod_collected_dong);
+        $codPendingRemittanceDong = $this->codPendingRemittanceAmount();
 
         $refundEvents = OrderRefund::query()
             ->where('status', OrderRefund::CONFIRMED)
@@ -451,9 +502,7 @@ class MerchantReportService
             ->where('created_at', '<', $end)
             ->count();
 
-        $openReconciliations = PaymentReconciliation::query()
-            ->where('status', PaymentReconciliation::OPEN)
-            ->count();
+        $openReconciliations = $this->openReconciliationsCount();
 
         return [
             'window_days' => $range['days'],
@@ -463,7 +512,7 @@ class MerchantReportService
             'sandbox_refunded_dong' => $sandboxRefundedDong,
             'net_goods_revenue_dong' => max(0, $goodsRevenueDong - $refundedDong),
             'handover_rule' => 'goods value (subtotal minus discounts, excluding shipping) counted when delivered_at is stamped; cancelled excluded; confirmed real refunds in the window are deducted from net_goods_revenue_dong',
-            'real_receipt_dong' => $codRemittedDong + $bankReceivedDong,
+            'real_receipt_dong' => $receipts['real'],
             'cod_remitted_dong' => $codRemittedDong,
             'bank_received_dong' => $bankReceivedDong,
             'sandbox_received_dong' => $sandboxReceivedDong,

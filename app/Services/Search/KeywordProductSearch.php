@@ -53,6 +53,12 @@ SQL;
             $bindings[] = (int) $filters['category_id'];
         }
 
+        $price = ProductPriceFilter::qualified($filters);
+        if ($price['clauses'] !== []) {
+            $inner .= ' AND '.implode(' AND ', $price['clauses']);
+            $bindings = array_merge($bindings, $price['bindings']);
+        }
+
         $clauses = [];
         foreach ($tokens as $token) {
             $clauses[] = 'matched.search_text LIKE ?';
@@ -220,13 +226,12 @@ SQL;
     {
         $pdo = $connection->getPdo();
 
-        if (method_exists($pdo, 'sqliteCreateFunction')) {
-            $pdo->sqliteCreateFunction(
-                self::SQLITE_FUNCTION,
-                fn ($value): string => $this->normalizer->toAscii((string) $value),
-                1,
-            );
-        }
+        // This method is called only for an active SQLite PDO connection.
+        $pdo->sqliteCreateFunction(
+            self::SQLITE_FUNCTION,
+            fn ($value): string => $this->normalizer->toAscii((string) $value),
+            1,
+        );
     }
 
     private function quoteSqlLiteral(string $value): string

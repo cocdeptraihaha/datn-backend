@@ -54,6 +54,58 @@ final class DiscountService
             throw new CheckoutException('discount_unknown', "Mã giảm giá \"{$code}\" không tồn tại.");
         }
 
+        return $this->evaluate($discount, $subtotalDong);
+    }
+
+    /**
+     * Only opted-in discounts from the active tenant are discoverable.
+     * Evaluate actual integer VND savings, not the nominal rate/value. Equal
+     * savings keep the lower ID so the suggestion is stable across requests.
+     *
+     * @return array{code: string, amount_dong: int}|null
+     */
+    public function bestPublicFor(int $subtotalDong, int $appliedDong = 0): ?array
+    {
+        $best = null;
+        $minimumSaving = max(0, $appliedDong);
+        if ($minimumSaving >= $subtotalDong) {
+            return null;
+        }
+
+        $candidates = Discount::query()
+            ->where('show_at_checkout', true)
+            ->select('discounts.*')
+            ->selectSub(DB::table('discount_redemptions')->selectRaw('COUNT(*)')
+                ->whereColumn('discount_redemptions.discount_id', 'discounts.id'), 'redemption_count')
+            ->lazyById(200);
+
+        foreach ($candidates as $candidate) {
+            // Legacy merchant codes longer than QuoteRequest allows cannot be applied.
+            if (trim($candidate->code) !== $candidate->code || $candidate->code === '' || mb_strlen($candidate->code) > 64) {
+                continue;
+            }
+
+            try {
+                $snapshot = $this->evaluate($candidate, $subtotalDong, (int) $candidate->getAttribute('redemption_count'));
+            } catch (CheckoutException|\InvalidArgumentException) {
+                continue;
+            }
+
+            if ($snapshot['amount_dong'] > $minimumSaving) {
+                $minimumSaving = $snapshot['amount_dong'];
+                $best = ['code' => $candidate->code, 'amount_dong' => $minimumSaving];
+                if ($minimumSaving === $subtotalDong) {
+                    break;
+                }
+            }
+        }
+
+        return $best;
+    }
+
+    private function evaluate(Discount $discount, int $subtotalDong, ?int $used = null): array
+    {
+        $code = $discount->code;
         if (! in_array($discount->type, ['percentage', 'fixed'], true)) {
             throw new CheckoutException('discount_unsupported_type', "Mã giảm giá \"{$code}\" dùng loại không được hỗ trợ.");
         }
@@ -80,7 +132,7 @@ final class DiscountService
         }
 
         if ($discount->usage_limit !== null) {
-            $used = DB::table('discount_redemptions')->where('discount_id', $discount->id)->count();
+            $used ??= DB::table('discount_redemptions')->where('discount_id', $discount->id)->count();
 
             if ($used >= $discount->usage_limit) {
                 throw new CheckoutException('discount_usage_limit_reached', "Mã giảm giá \"{$code}\" đã hết lượt sử dụng.");
@@ -103,9 +155,7 @@ final class DiscountService
             'value' => (string) $discount->value,
             'amount_dong' => $amountDong,
             'usage_limit' => $discount->usage_limit,
-            'used_before' => $discount->usage_limit === null
-                ? null
-                : DB::table('discount_redemptions')->where('discount_id', $discount->id)->count(),
+            'used_before' => $discount->usage_limit === null ? null : $used,
             'resolved_at' => $now->toIso8601String(),
         ];
     }

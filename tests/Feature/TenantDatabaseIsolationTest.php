@@ -8,6 +8,9 @@ use App\Mail\CustomerLoginOtpMail;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\Category;
+use App\Models\Discount;
+use App\Models\InventoryMovement;
+use App\Models\Location;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -16,8 +19,12 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Models\VariantAttributeValue;
+use App\Services\Ai\AiSettingsService;
+use App\Services\Checkout\DiscountService;
 use App\Services\SitePage\SitePageService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
@@ -168,6 +175,25 @@ class TenantDatabaseIsolationTest extends TestCase
         tenancy()->initialize($tenantB);
         $this->assertSame('open', Order::findOrFail($orderId)->status);
         $this->assertSame('Tenant B private product', Product::findOrFail($productId)->name);
+        tenancy()->end();
+    }
+
+    public function test_checkout_suggestions_only_read_the_active_tenant_database(): void
+    {
+        $a = $this->createTenant('coupon-store-a');
+        $b = $this->createTenant('coupon-store-b');
+        $discounts = app(DiscountService::class);
+        tenancy()->initialize($a);
+        Discount::create(['code' => 'ONLY-A', 'value' => 50, 'type' => 'fixed', 'show_at_checkout' => true]);
+        $this->assertSame('ONLY-A', $discounts->bestPublicFor(100)['code']);
+        tenancy()->end();
+        tenancy()->initialize($b);
+        $this->assertNull($discounts->bestPublicFor(100));
+        Discount::create(['code' => 'ONLY-B', 'value' => 90, 'type' => 'fixed', 'show_at_checkout' => true]);
+        $this->assertSame('ONLY-B', $discounts->bestPublicFor(100)['code']);
+        tenancy()->end();
+        tenancy()->initialize($a);
+        $this->assertSame('ONLY-A', $discounts->bestPublicFor(100)['code']);
         tenancy()->end();
     }
 
@@ -359,6 +385,104 @@ class TenantDatabaseIsolationTest extends TestCase
                 tenancy()->end();
             }
         }
+    }
+
+    public function test_inventory_history_reads_only_the_current_tenant_database(): void
+    {
+        $tenantA = $this->createTenant('store-inventory-history-a');
+        $tenantB = $this->createTenant('store-inventory-history-b');
+        $owner = User::factory()->create();
+        foreach ([[$tenantA, 'A', 4], [$tenantB, 'B', 9]] as [$tenant, $label, $quantity]) {
+            UserTenant::create(['user_id' => $owner->id, 'tenant_id' => $tenant->id, 'role' => 'owner']);
+            $tenant->run(function () use ($label, $quantity): void {
+                $location = Location::create(['name' => 'Warehouse '.$label, 'code' => 'WH-'.$label]);
+                $product = Product::create(['name' => 'Movement product '.$label, 'slug' => 'movement-product', 'base_price' => 1000]);
+                $variant = ProductVariant::create(['product_id' => $product->id, 'sku' => 'SHARED-SKU', 'price' => 1000, 'stock_quantity' => 0]);
+                InventoryMovement::create([
+                    'location_id' => $location->id, 'variant_id' => $variant->id,
+                    'quantity_delta' => $quantity, 'balance_after' => $quantity, 'action_type' => 'manual_adjustment',
+                ]);
+            });
+        }
+        Sanctum::actingAs($owner);
+        foreach ([[$tenantA, 'A', 4], [$tenantB, 'B', 9], [$tenantA, 'A', 4]] as [$tenant, $label, $quantity]) {
+            $this->withHeader('X-Tenant-Id', $tenant->id)
+                ->getJson('/api/admin/inventory/movements?search=shared-sku')
+                ->assertOk()->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0.variant.product_name', 'Movement product '.$label)
+                ->assertJsonPath('data.0.quantity_delta', $quantity);
+            if (tenancy()->initialized) {
+                tenancy()->end();
+            }
+        }
+    }
+
+    public function test_ai_overview_switches_real_tenant_databases_and_limited_staff_sources(): void
+    {
+        $tenantA = $this->createTenant('ai-overview-a');
+        $tenantB = $this->createTenant('ai-overview-b');
+        $staff = User::factory()->create();
+        foreach ([[$tenantA, ['orders.view', 'dashboard.view']], [$tenantB, ['orders.view']]] as [$tenant, $permissions]) {
+            UserTenant::create([
+                'user_id' => $staff->id, 'tenant_id' => $tenant->id, 'role' => 'staff', 'permissions' => $permissions,
+            ]);
+        }
+
+        config(['services.gemini.key' => '']);
+        Http::fake();
+        $this->travelTo(CarbonImmutable::parse('2026-12-26 09:00:00', 'UTC'));
+
+        foreach ([$tenantA, $tenantB] as $tenant) {
+            tenancy()->initialize($tenant);
+            app(AiSettingsService::class)->save([
+                'merchant' => true, 'orders' => true, 'revenue' => true, 'inventory' => true, 'products' => true,
+            ]);
+
+            $orders = $tenant->id === $tenantA->id
+                ? [
+                    ['UNPAID', 'open', '2026-12-26 08:00:00', 100000, false],
+                    ['CANCELLED', 'cancelled', '2026-12-26 08:00:00', 90000, false],
+                    ['REMITTED', 'confirmed', '2026-12-26 08:00:00', 200000, true],
+                    ['OLD-OPEN', 'open', '2026-12-25 16:59:59', 900000, false],
+                ]
+                : [['UNIQUE-B', 'open', '2026-12-26 08:00:00', 800000, false]];
+            foreach ($orders as [$number, $status, $createdAt, $total, $remitted]) {
+                $order = Order::create([
+                    'order_number' => $tenant->id.'-'.$number, 'customer_name' => 'Fixture', 'customer_phone' => '0900000000',
+                    'status' => $status, 'payment_method' => 'cod', 'financial_status' => $remitted ? 'paid' : 'pending',
+                    'subtotal' => $total, 'grand_total' => $total, 'shipping_address' => ['city' => 'Test'],
+                ]);
+                $order->forceFill(['created_at' => $createdAt])->save();
+                if ($remitted) {
+                    $order->forceFill([
+                        'cod_collected_at' => '2026-12-26 08:01:00', 'cod_collected_dong' => 150000,
+                        'cod_remitted_at' => '2026-12-26 08:02:00', 'cod_remitted_dong' => 150000,
+                    ])->save();
+                }
+            }
+            tenancy()->end();
+        }
+
+        Sanctum::actingAs($staff);
+
+        $first = $this->withHeader('X-Tenant-Id', $tenantA->id)->getJson('/api/admin/ai/overview')->assertOk();
+        $firstValues = array_column($first->json('data.items'), 'value', 'key');
+        $this->assertSame('2', $firstValues['open_orders']); // includes prior-day order
+        $this->assertSame('3', $firstValues['orders']); // includes cancellation
+        $this->assertSame('0', $firstValues['cod_pending']); // unpaid order not collected
+        $this->assertSame('300.000 ₫', $firstValues['revenue']); // excludes cancellation
+        $this->assertSame('150.000 ₫', $firstValues['receipts']); // includes only actually remitted
+        $this->assertArrayNotHasKey('low_stock', $firstValues);
+
+        $second = $this->withHeader('X-Tenant-Id', $tenantB->id)->getJson('/api/admin/ai/overview')->assertOk();
+        $secondValues = array_column($second->json('data.items'), 'value', 'key');
+        $this->assertSame(['open_orders' => '1', 'reconciliations' => '0', 'cod_pending' => '0', 'orders' => '1'], $secondValues);
+        $this->assertArrayNotHasKey('revenue', $secondValues);
+        $this->assertArrayNotHasKey('receipts', $secondValues);
+
+        $back = $this->withHeader('X-Tenant-Id', $tenantA->id)->getJson('/api/admin/ai/overview')->assertOk();
+        $this->assertSame($firstValues, array_column($back->json('data.items'), 'value', 'key'));
+        Http::assertNothingSent();
     }
 
     protected function setUp(): void

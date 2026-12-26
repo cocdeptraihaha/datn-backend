@@ -30,10 +30,11 @@ class PaymentReconciliationController extends Controller
 
         $query = PaymentReconciliation::query()->with('order:id,order_number');
 
-        if (($validated['status'] ?? null) !== null) {
-            $query->where('status', $validated['status']);
+        $status = $validated['status'] ?? PaymentReconciliation::OPEN;
+        if ($status === PaymentReconciliation::OPEN) {
+            $query->open();
         } else {
-            $query->where('status', PaymentReconciliation::OPEN);
+            $query->where('status', $status);
         }
 
         if (($validated['order_id'] ?? null) !== null) {
@@ -68,7 +69,7 @@ class PaymentReconciliationController extends Controller
             'reason' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);
 
-        $tenantId = (string) (tenant('id') ?? $request->attributes->get('tenant_membership')?->tenant_id ?? '');
+        $tenantId = (string) (tenant('id') ?? $request->attributes->get('tenant_membership')->tenant_id ?? '');
         $actorId = $request->user()?->id;
 
         $row = DB::transaction(function () use ($id, $validated, $tenantId, $actorId) {

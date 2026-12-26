@@ -26,6 +26,11 @@ class AiLayoutController extends Controller
         'buttonLabel' => 255,
         'preset' => 50,
         'align' => 50,
+        'headingLevel' => 4,
+        'headingSize' => 10,
+        'headingWeight' => 12,
+        'bodySize' => 10,
+        'bodyWeight' => 12,
     ];
 
     public function __construct(
@@ -117,12 +122,15 @@ class AiLayoutController extends Controller
             $allowedActions = [];
 
             foreach (AiCapabilityMap::LAYOUT_ACTIONS as $candidate => $topic) {
-                if ($effective[$topic] ?? false) {
+                if (($effective[$topic] ?? false) && ($candidate !== 'colors' || $validated['page'] === 'home')) {
                     $allowedActions[] = $candidate;
                 }
             }
 
             if ($allowedActions === []) {
+                if ($validated['page'] !== 'home' && ($effective['layout_colors'] ?? false)) {
+                    throw ValidationException::withMessages(['action' => ['Màu sắc dùng chung toàn cửa hàng. Hãy mở mục Màu sắc để chỉnh tại trang chủ.']]);
+                }
                 abort(403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');
             }
         } else {
@@ -130,6 +138,10 @@ class AiLayoutController extends Controller
 
             if (! ($effective[$topic] ?? false)) {
                 abort(403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');
+            }
+
+            if ($validated['action'] === 'colors' && $validated['page'] !== 'home') {
+                throw ValidationException::withMessages(['action' => ['Màu sắc dùng chung toàn cửa hàng. Hãy mở mục Màu sắc để chỉnh tại trang chủ.']]);
             }
 
             $allowedActions = [$validated['action']];
@@ -198,7 +210,7 @@ class AiLayoutController extends Controller
         $depths = [];
 
         foreach ($raw['nodes'] as $index => $node) {
-            if (! is_array($node) || array_diff(array_keys($node), ['type', 'parent', 'slot', 'title', 'description', 'buttonLabel', 'preset', 'align']) !== []) {
+            if (! is_array($node) || array_diff(array_keys($node), ['id', 'type', 'parent', 'slot', 'title', 'description', 'buttonLabel', 'preset', 'align', 'headingLevel', 'headingSize', 'headingWeight', 'bodySize', 'bodyWeight']) !== []) {
                 throw ValidationException::withMessages(["context.nodes.{$index}" => ['Nút chỉ gồm các trường ngữ cảnh được phép.']]);
             }
 
@@ -227,6 +239,16 @@ class AiLayoutController extends Controller
 
             $depths[$index] = $depth;
             $normalized = ['type' => $type, 'parent' => $parent];
+
+            if (array_key_exists('id', $node)) {
+                $id = $node['id'];
+
+                if (! is_string($id) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,149}\z/', $id) !== 1) {
+                    throw ValidationException::withMessages(["context.nodes.{$index}.id" => ['Mã khối không hợp lệ.']]);
+                }
+
+                $normalized['id'] = $id;
+            }
 
             foreach (self::NODE_TEXT_LIMITS as $field => $limit) {
                 if (! array_key_exists($field, $node) || $node[$field] === null) {

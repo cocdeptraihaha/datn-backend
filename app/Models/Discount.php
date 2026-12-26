@@ -16,11 +16,13 @@ class Discount extends Model
         'value',
         'min_requirement',
         'usage_limit',
+        'show_at_checkout',
         'start_date',
         'end_date',
     ];
 
     protected $casts = [
+        'show_at_checkout' => 'boolean',
         'start_date' => 'datetime',
         'end_date' => 'datetime',
     ];

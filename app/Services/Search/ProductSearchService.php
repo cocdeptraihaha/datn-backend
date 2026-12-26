@@ -201,7 +201,14 @@ class ProductSearchService
     {
         $categoryId = CategoryHierarchy::resolveFilter($filters);
 
-        return $categoryId === null ? [] : ['category_id' => $categoryId];
+        $normalized = $categoryId === null ? [] : ['category_id' => $categoryId];
+        foreach (['min_price', 'max_price', 'min_exclusive', 'max_exclusive'] as $key) {
+            if (array_key_exists($key, $filters)) {
+                $normalized[$key] = $filters[$key];
+            }
+        }
+
+        return $normalized;
     }
 
     private function isValidVector(array $vector): bool

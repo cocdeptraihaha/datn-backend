@@ -10,6 +10,17 @@ class InventoryMovement extends Model
     use HasFactory;
     use HasInventoryRelations;
 
+    public const ACTION_TYPES = [
+        'manual_adjustment',
+        'order_fulfill',
+        'return_restock',
+        'after_sale_exchange_ship',
+        'after_sale_restock',
+        'backfill',
+        'order_cancel_restore',
+        'purchase_receive',
+    ];
+
     protected $fillable = [
         'location_id',
         'variant_id',

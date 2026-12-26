@@ -18,7 +18,7 @@ class DashboardCache
         $version = self::version();
         $hash = md5((string) json_encode($filters));
 
-        return 'tenant_'.tenant('id').'_dashboard_kpis_v6_'.$version.'_'.$hash;
+        return 'tenant_'.tenant('id').'_dashboard_kpis_v7_'.$version.'_'.$hash;
     }
 
     public static function forget(): void

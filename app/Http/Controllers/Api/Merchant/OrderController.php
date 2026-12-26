@@ -42,7 +42,11 @@ class OrderController extends Controller
         }
 
         if ($request->filled('status')) {
-            $query->where('status', $request->input('status'));
+            if ($request->input('status') === 'open') {
+                $query->awaitingConfirmation();
+            } else {
+                $query->where('status', $request->input('status'));
+            }
         }
 
         if ($request->filled('financial_status')) {
@@ -53,9 +57,15 @@ class OrderController extends Controller
             $query->where('fulfillment_status', $request->input('fulfillment_status'));
         }
 
+        $request->validate(['cod_pending_remittance' => ['sometimes', 'boolean']]);
+
+        if ($request->boolean('cod_pending_remittance')) {
+            $query->pendingCodRemittance();
+        }
+
         $statusCounts = [
             'all' => Order::count(),
-            'open' => Order::where('status', 'open')->count(),
+            'open' => Order::query()->awaitingConfirmation()->count(),
             'confirmed' => Order::where('status', 'confirmed')->count(),
             'completed' => Order::where('status', 'completed')->count(),
             'cancelled' => Order::where('status', 'cancelled')->count(),

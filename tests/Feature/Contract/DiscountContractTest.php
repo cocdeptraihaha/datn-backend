@@ -16,6 +16,7 @@ class DiscountContractTest extends TenantApiTestCase
         'value',
         'min_requirement',
         'usage_limit',
+        'show_at_checkout',
         'start_date',
         'end_date',
         'created_at',

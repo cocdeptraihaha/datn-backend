@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Search;
 
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\Tenant;
+use App\Services\Ai\AiStorefrontCategory;
 use App\Services\Search\EmbeddingService;
 use App\Services\Search\ProductSearchService;
 use App\Services\Tenant\StorefrontCache;
@@ -61,6 +63,38 @@ class SearchTenantIsolationTest extends TestCase
         $bounded = $service->search('san pham', [], 'relevance', PHP_INT_MAX, 1000000, false);
         $this->assertSame([], $bounded['ids']);
         $this->assertSame(ProductSearchService::MAX_PER_PAGE, $bounded['per_page']);
+    }
+
+    public function test_colliding_category_ids_and_price_filter_use_only_current_tenant_database(): void
+    {
+        config(['semantic-search.indexing_enabled' => false]);
+        $connectionA = $this->makeTenantConnection();
+        $connectionB = $this->makeTenantConnection();
+        $this->seedTenant($connectionA, 910001, 'Item A');
+        $categoryA = Category::create(['name' => 'Quần', 'slug' => 'quan']);
+        Product::whereKey(910001)->update(['category_id' => $categoryA->id, 'base_price' => 250000]);
+
+        $this->seedTenant($connectionB, 920001, 'Item B');
+        $categoryB = Category::create(['name' => 'Áo', 'slug' => 'ao']);
+        Product::whereKey(920001)->update(['category_id' => $categoryB->id, 'base_price' => 300000]);
+        $this->assertSame($categoryA->id, $categoryB->id);
+
+        $mock = Mockery::mock(EmbeddingService::class);
+        $mock->shouldReceive('embedQuery')->andReturn([1.0, 0.0, 0.0]);
+        $this->app->instance(EmbeddingService::class, $mock);
+        $service = app(ProductSearchService::class);
+        $resolver = app(AiStorefrontCategory::class);
+        $filters = ['category_id' => $categoryA->id, 'min_price' => 200000, 'max_price' => 300000, 'min_exclusive' => true];
+
+        DB::setDefaultConnection($connectionA);
+        $this->assertSame(['quan'], array_column($resolver->catalog(), 'slug'));
+        $this->assertSame($categoryA->id, $resolver->resolve('Quần', $resolver->catalog())['category_id']);
+        $this->assertSame([910001], $service->search('item', $filters, 'relevance', 1, 12, true)['ids']);
+
+        DB::setDefaultConnection($connectionB);
+        $this->assertSame(['ao'], array_column($resolver->catalog(), 'slug'));
+        $this->assertNotNull($resolver->resolve('Quần', $resolver->catalog())['clarify']);
+        $this->assertSame([920001], $service->search('item', $filters, 'relevance', 1, 12, true)['ids']);
     }
 
     public function test_search_cache_key_is_scoped_by_tenant(): void

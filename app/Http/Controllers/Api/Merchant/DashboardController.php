@@ -26,7 +26,7 @@ class DashboardController extends Controller
 
         $data = Cache::remember(
             $cacheKey,
-            3600,
+            60,
             fn () => $this->reports->dashboard($filters['from'], $filters['to'], $filters['group_by']),
         );
 

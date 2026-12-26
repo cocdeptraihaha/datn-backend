@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -72,6 +73,31 @@ class Order extends Model
         'cod_collected_dong' => 'integer',
         'cod_remitted_dong' => 'integer',
     ];
+
+    /**
+     * The current merchant action queue: new orders still awaiting confirmation.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeAwaitingConfirmation(Builder $query): Builder
+    {
+        return $query->where('status', 'open');
+    }
+
+    /**
+     * COD collected from the customer but not recorded as remitted to the shop.
+     * Payment status alone is not evidence of collection.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopePendingCodRemittance(Builder $query): Builder
+    {
+        return $query->where('payment_method', 'cod')
+            ->whereNotNull('cod_collected_at')
+            ->whereNull('cod_remitted_at');
+    }
 
     /**
      * @return BelongsTo<Customer, $this>

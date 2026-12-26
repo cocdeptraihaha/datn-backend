@@ -4,6 +4,7 @@ namespace App\Services\Ai;
 
 use App\Exceptions\AiUnavailableException;
 use App\Models\Discount;
+use App\Models\InventoryLevel;
 use App\Models\Product;
 use App\Services\Reporting\MerchantReportService;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,13 @@ class AiMerchantService
         'promotions' => 'khuyến mãi',
         'descriptions' => 'mô tả sản phẩm',
         'promotion_ideas' => 'ý tưởng khuyến mãi',
+        'top_products' => 'sản phẩm bán chạy',
+        'inventory_movements' => 'lịch sử xuất nhập kho',
+        'reconciliations' => 'đối soát đang mở',
+        'cod_pending' => 'COD chờ chuyển tiền',
+        'receipts' => 'tiền thực thu',
+        'open_orders' => 'đơn chờ xác nhận',
+        'overview' => 'tổng quan cửa hàng',
     ];
 
     public function __construct(
@@ -50,6 +58,7 @@ class AiMerchantService
         private readonly GeminiClient $client,
         private readonly AiIntentClassifier $classifier,
         private readonly MerchantReportService $reports,
+        private readonly AiMerchantReadService $readReports,
     ) {}
 
     /**
@@ -96,7 +105,7 @@ class AiMerchantService
                 return $this->ambiguousAnswer($effective, $capabilities);
             }
 
-            if (! in_array($topic, AiCapabilityMap::TOPICS, true)) {
+            if (! in_array($topic, [...AiCapabilityMap::TOPICS, ...AiMerchantReadService::TOPICS], true)) {
                 return $this->refuse(AiGuard::REFUSAL_MERCHANT);
             }
         }
@@ -114,6 +123,14 @@ class AiMerchantService
         $allowed = [];
 
         foreach (self::TOPIC_LABELS as $topic => $label) {
+            if (in_array($topic, AiMerchantReadService::TOPICS, true)) {
+                if ($this->readReports->allows($topic, $capabilities)) {
+                    $allowed[$topic] = $label;
+                }
+
+                continue;
+            }
+
             if (! in_array($topic, $capabilities, true) || ! ($effective[$topic] ?? false)) {
                 continue;
             }
@@ -183,6 +200,14 @@ class AiMerchantService
      */
     private function respond(string $topic, string $productRef, string $message, array $effective, array $capabilities): array
     {
+        // Older classifiers categorized best-seller questions as inventory.
+        if ($topic === 'inventory' && $this->asksOnlyForBestSellers($message)) {
+            $topic = 'top_products';
+        }
+        if (in_array($topic, AiMerchantReadService::TOPICS, true)) {
+            return $this->answer($topic, $this->readReports->answer($topic, $message, $capabilities));
+        }
+
         if (! in_array($topic, $capabilities, true) || ! ($effective[$topic] ?? false)) {
             abort(403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');
         }
@@ -327,7 +352,7 @@ class AiMerchantService
     private function monthlySeriesAnswer(string $topic, array $parsed): array
     {
         $year = (int) $parsed['year'];
-        $points = $this->reports->monthlySeries($year);
+        $points = $this->reports->monthlySeries($year, includeCancelledOrders: $topic === 'orders');
         $parts = [];
         $totalRevenue = 0.0;
         $totalOrders = 0;
@@ -422,27 +447,13 @@ class AiMerchantService
      */
     private function inventorySummary(array $capabilities, string $message): string
     {
-        if ($this->asksOnlyForBestSellers($message)) {
-            $ranking = $this->bestSellerRankingAnswer($message, $capabilities);
-
-            if ($ranking !== null) {
-                return $ranking;
-            }
-
-            $withOrders = in_array('orders', $capabilities, true);
-
-            return 'Tôi chưa có báo cáo xếp hạng sản phẩm bán chạy. Tôi có thể báo cáo SKU sắp hết hàng (tồn khả dụng <= 10)'
-                .($withOrders ? ' và sản phẩm chưa phát sinh đơn trong kỳ bạn hỏi' : '')
-                .'. Bạn muốn xem thông tin nào?';
-        }
-
         $lowStock = DB::table('inventory_levels')
             ->join('product_variants', 'product_variants.id', '=', 'inventory_levels.variant_id')
             ->join('products', 'products.id', '=', 'product_variants.product_id')
             ->where('products.is_active', true)
             ->where('product_variants.is_active', true)
             ->groupBy('product_variants.id', 'products.name', 'product_variants.sku')
-            ->havingRaw('SUM(inventory_levels.available) <= ?', [10])
+            ->havingRaw('SUM(inventory_levels.available) <= ?', [InventoryLevel::LOW_STOCK_THRESHOLD])
             ->orderByRaw('SUM(inventory_levels.available) ASC')
             ->orderBy('product_variants.id')
             ->limit(10)
@@ -453,7 +464,7 @@ class AiMerchantService
             ]);
 
         if ($lowStock->isEmpty()) {
-            $text = 'Không có SKU nào sắp hết hàng (tồn khả dụng <= 10).';
+            $text = 'Không có SKU đang bán nào có tổng tồn khả dụng qua các địa điểm ≤ '.InventoryLevel::LOW_STOCK_THRESHOLD.'.';
         } else {
             $items = [];
 
@@ -463,7 +474,7 @@ class AiMerchantService
                 $items[] = ($name !== '' ? $name : 'Sản phẩm').' - '.($sku !== '' ? $sku : 'SKU').': '.(int) $row->available;
             }
 
-            $text = 'SKU sắp hết hàng (tồn khả dụng <= 10): '.implode('; ', $items).'.';
+            $text = 'SKU đang bán có tổng tồn khả dụng qua các địa điểm ≤ '.InventoryLevel::LOW_STOCK_THRESHOLD.' (tối đa 10 SKU): '.implode('; ', $items).'.';
         }
 
         if (in_array('orders', $capabilities, true)) {
@@ -507,51 +518,12 @@ class AiMerchantService
         }
 
         if ($this->asksForBestSellers($message)) {
-            $text .= in_array('orders', $capabilities, true)
-                ? ' Tôi chưa có báo cáo xếp hạng sản phẩm bán chạy; thông tin trên chỉ gồm tồn kho sắp hết hàng và sản phẩm chưa phát sinh đơn, không phải xếp hạng bán chạy.'
-                : ' Tôi chưa có báo cáo xếp hạng sản phẩm bán chạy; thông tin trên chỉ gồm tồn kho sắp hết hàng, không phải xếp hạng bán chạy.';
+            $text .= $this->readReports->allows('top_products', $capabilities)
+                ? ' Để xem xếp hạng bán chạy, hãy hỏi riêng sản phẩm bán chạy trong kỳ cần xem.'
+                : ' Xếp hạng bán chạy cần bật chủ đề Sản phẩm và Đơn hàng, đồng thời có quyền tương ứng.';
         }
 
         return $text;
-    }
-
-    /**
-     * @param  array<int, string>  $capabilities
-     */
-    private function bestSellerRankingAnswer(string $message, array $capabilities): ?string
-    {
-        $parsed = AiReportPeriod::parse($message, now());
-
-        if ($parsed['kind'] !== 'single') {
-            return null;
-        }
-
-        $period = $parsed['resolved'];
-
-        if (preg_match('/\A(day|month|quarter|year|range):/', (string) $period['period']) !== 1) {
-            return null;
-        }
-
-        if (! in_array('orders', $capabilities, true)) {
-            return 'Bạn cần quyền và công tắc Đơn hàng để xem xếp hạng sản phẩm bán chạy.';
-        }
-
-        $topProducts = $this->reports->topProducts($period['start'], $period['end'], ! $period['end_exclusive']);
-        $periodLabel = $period['label'].' ('.$period['current_range'].')';
-
-        if ($topProducts === []) {
-            return 'Chưa có sản phẩm nào phát sinh đơn hàng chưa hủy trong '.$periodLabel.'.';
-        }
-
-        $items = [];
-
-        foreach ($topProducts as $index => $product) {
-            $name = $this->guard->sanitizeUntrusted((string) $product['product_name'], 80);
-            $items[] = ($index + 1).'. '.($name !== '' ? $name : 'Sản phẩm')
-                .' — '.$product['total_sold'].' sản phẩm, '.$this->money((float) $product['revenue']);
-        }
-
-        return 'Sản phẩm bán chạy '.$periodLabel.' (theo số lượng bán từ đơn hàng chưa hủy): '.implode('; ', $items).'.';
     }
 
     private function asksForBestSellers(string $message): bool

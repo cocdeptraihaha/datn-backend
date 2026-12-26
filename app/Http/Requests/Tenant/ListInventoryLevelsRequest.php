@@ -15,6 +15,7 @@ class ListInventoryLevelsRequest extends FormRequest
     {
         return [
             'location_id' => 'nullable|integer',
+            'low_stock' => 'sometimes|boolean',
             'variant_id' => 'nullable|integer',
             'per_page' => 'nullable|integer|min:1|max:100',
         ];

@@ -19,6 +19,7 @@ class UpdateDiscountRequest extends FormRequest
             'type' => [Rule::in(['percentage', 'fixed'])],
             'value' => 'numeric|min:0',
             'min_requirement' => 'nullable|numeric|min:0',
+            'show_at_checkout' => 'sometimes|boolean',
             'usage_limit' => 'nullable|integer|min:1',
             'start_date' => 'nullable|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',

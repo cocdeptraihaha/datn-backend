@@ -684,7 +684,7 @@ class BankHubCheckoutTest extends TenantApiTestCase
         [$tenant, , $domain] = $this->actingAsTenantRole();
         $connection = $this->bankConnection($tenant->id);
         $token = str_repeat('1', 64);
-        $payment = $this->existingPayment($connection, $token, 'ORD-SEPAY-201');
+        $payment = $this->existingPayment($connection, $token, 'ORD-201');
         $transactionId = Str::uuid()->toString();
 
         Http::preventStrayRequests();

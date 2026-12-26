@@ -19,6 +19,7 @@ class DiscountResource extends JsonResource
             'type' => $this->type,
             'value' => $this->value,
             'min_requirement' => $this->min_requirement,
+            'show_at_checkout' => (bool) $this->show_at_checkout,
             'usage_limit' => $this->usage_limit,
             'start_date' => $this->start_date,
             'end_date' => $this->end_date,

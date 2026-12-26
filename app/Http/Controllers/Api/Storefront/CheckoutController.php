@@ -14,10 +14,12 @@ use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\Order;
 use App\Services\Checkout\CheckoutSubmissionService;
+use App\Services\Checkout\DiscountService;
 use App\Services\Checkout\OrderPlacementService;
 use App\Services\Checkout\QuoteService;
 use App\Services\Customer\CustomerSessionService;
 use App\Services\Tenant\DashboardCache;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,6 +32,7 @@ class CheckoutController extends Controller
 {
     public function __construct(
         private readonly QuoteService $quotes,
+        private readonly DiscountService $discounts,
         private readonly OrderPlacementService $placement,
         private readonly CheckoutSubmissionService $submissions,
         private readonly CustomerSessionService $customers,
@@ -215,8 +218,18 @@ class CheckoutController extends Controller
             $computed = $compute();
             $persisted = $this->quotes->persist($computed, $sessionId);
 
+            // Suggestions are optional: rollout lag in one tenant must not block checkout.
+            try {
+                $suggestion = $this->discounts->bestPublicFor($computed['subtotal_dong'], $computed['discount_dong']);
+            } catch (QueryException $exception) {
+                report($exception);
+                $suggestion = null;
+            }
+
             return ApiResponse::entity(
-                $this->quotes->present($persisted['quote'], $persisted['token']),
+                $this->quotes->present($persisted['quote'], $persisted['token'], [
+                    'recommended_coupon' => $suggestion,
+                ]),
                 'Đã tính giá đơn hàng.',
                 [],
                 200,

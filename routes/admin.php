@@ -45,6 +45,7 @@ Route::get('/access-context', [AdminAccessController::class, 'show']);
 
 Route::get('/ai/settings', [AiSettingsController::class, 'show']);
 Route::put('/ai/settings', [AiSettingsController::class, 'update'])->middleware('tenant.role:owner');
+Route::get('/ai/overview', [AiAssistantController::class, 'overview'])->middleware('throttle:ai');
 Route::post('/ai/chat', [AiAssistantController::class, 'chat'])->middleware('throttle:ai');
 Route::post('/ai/description', [AiDescriptionController::class, 'store'])->middleware('throttle:ai');
 Route::post('/ai/layout', [AiLayoutController::class, 'store'])->middleware('throttle:ai');
@@ -228,6 +229,7 @@ Route::middleware('tenant.permission:locations.manage')->group(function () {
 
 Route::middleware('tenant.permission:inventory.view')->group(function () {
     Route::get('/inventory/levels', [InventoryController::class, 'levels']);
+    Route::get('/inventory/movements', [InventoryController::class, 'movements']);
 });
 Route::post('/inventory/adjust', [InventoryController::class, 'adjust'])->middleware('tenant.permission:inventory.adjust');
 

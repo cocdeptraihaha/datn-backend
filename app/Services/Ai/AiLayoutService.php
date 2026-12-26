@@ -91,6 +91,22 @@ class AiLayoutService
         'FaqCategories' => 'Categorized FAQ section',
     ];
 
+    /** Product detail components are never offered for a collection/home/content page. */
+    private const PRODUCT_ONLY_TYPES = [
+        'ProductGallery', 'ProductHeading', 'ProductPrice', 'ProductVariants', 'ProductPurchase',
+        'ProductDescription', 'ProductSpecs', 'ProductReviews', 'ProductRelated',
+    ];
+
+    /** @return array<int, string> */
+    public static function availableTypesForPage(string $page): array
+    {
+        return array_values(array_filter(
+            SitePageService::COMPONENT_TYPES,
+            static fn (string $type): bool => (in_array($type, self::PRODUCT_ONLY_TYPES, true) ? $page === 'product'
+                    : ($type === 'CollectionListing' ? $page === 'collection' : true)),
+        ));
+    }
+
     private const MAX_SECTION_TEXT = 500;
 
     private const MAX_CTA_TEXT = 80;
@@ -138,6 +154,16 @@ class AiLayoutService
             ? array_values(array_intersect($allowedActions, array_keys(AiCapabilityMap::LAYOUT_ACTIONS)))
             : [$action];
 
+        // The storefront appearance is read from Home. A color proposal on a
+        // different layout would be inert and misleading.
+        if ($page !== 'home') {
+            if (! $isAuto && $action === 'colors') {
+                throw ValidationException::withMessages(['action' => ['Bảng màu dùng chung chỉ chỉnh ở trang chủ.']]);
+            }
+
+            $allowedActions = array_values(array_diff($allowedActions, ['colors']));
+        }
+
         if ($isAuto && $allowedActions === []) {
             throw ValidationException::withMessages(['action' => ['Chưa có thao tác bố cục nào được bật cho cửa hàng này.']]);
         }
@@ -151,6 +177,7 @@ class AiLayoutService
         $cleanBlocks = $this->cleanBlocks($blocks);
         $this->assertUniqueBlockIds($cleanBlocks);
         $context = $this->normalizeContext($context);
+        $treeBlocks = $isAuto ? $this->verifiedTreeBlocks($cleanBlocks, $context['nodes']) : null;
 
         if (strlen((string) json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > SitePageService::MAX_PAYLOAD_BYTES) {
             throw ValidationException::withMessages(['context' => ['Ngữ cảnh vượt quá giới hạn cho phép.']]);
@@ -164,7 +191,7 @@ class AiLayoutService
             throw ValidationException::withMessages(['blocks' => ['Không có khối nào hỗ trợ viết lại nội dung.']]);
         }
 
-        if ($isAuto && $cleanBlocks === [] && array_diff($allowedActions, ['reorder', 'copy']) === []) {
+        if ($isAuto && $cleanBlocks === [] && ($treeBlocks ?? []) === [] && array_diff($allowedActions, ['reorder', 'copy']) === []) {
             throw ValidationException::withMessages(['blocks' => ['Cần ít nhất một khối hiện có.']]);
         }
 
@@ -184,8 +211,8 @@ class AiLayoutService
 
         $data = $this->client->generateJson(
             PuckSystemPrompt::LAYOUT,
-            $this->modelPayload($cleanPrompt, $page, $cleanBlocks, $context, $schemaActions, $availableMedia, $catalog, $autoExtensions),
-            $this->responseSchema($schemaActions, $cleanBlocks, $expectMedia, $autoExtensions),
+            $this->modelPayload($cleanPrompt, $page, $cleanBlocks, $context, $schemaActions, $availableMedia, $catalog, $autoExtensions, $treeBlocks !== null),
+            $this->responseSchema($schemaActions, $treeBlocks ?? $cleanBlocks, $expectMedia, $autoExtensions),
             null,
             0.2,
             self::READ_TIMEOUT_SECONDS,
@@ -273,7 +300,9 @@ class AiLayoutService
 
         return match ($resultAction) {
             'create' => ['action' => 'create', 'sections' => $this->validateCreate($sections, $cleanBlocks, $availableMedia, $page, $expectMedia), 'colors' => null],
-            'reorder' => ['action' => 'reorder', 'sections' => $this->validateReorder($sections, $cleanBlocks), 'colors' => null],
+            'reorder' => ['action' => 'reorder', 'sections' => $treeBlocks !== null
+                ? $this->validateTreeReorder($sections, $treeBlocks, $context['nodes'])
+                : $this->validateReorder($sections, $cleanBlocks), 'colors' => null],
             'copy' => ['action' => 'copy', 'sections' => $this->validateCopy($sections, $cleanBlocks), 'colors' => null],
             default => $this->fail(),
         };
@@ -375,7 +404,13 @@ class AiLayoutService
         array $availableMedia,
         ?array $catalog = null,
         bool $autoExtensions = false,
+        bool $fullTreeReorder = false,
     ): array {
+        $availableTypes = self::availableTypesForPage($page);
+        $newTypes = in_array('create', $schemaActions, true)
+            ? array_values(array_intersect($autoExtensions ? self::EXTENDED_TYPES : self::ALLOWED_TYPES, $availableTypes))
+            : [];
+        $copyTypes = in_array('copy', $schemaActions, true) ? self::COPY_TYPES : [];
         $payload = [
             'prompt' => $prompt,
             'page' => $page,
@@ -385,9 +420,12 @@ class AiLayoutService
             ),
             'context' => $context,
             'allowed_actions' => $schemaActions,
-            'allowed_new_types' => $autoExtensions ? self::EXTENDED_TYPES : self::ALLOWED_TYPES,
-            'allowed_copy_types' => self::COPY_TYPES,
-            'block_types' => $this->blockTypeHints($blocks, $context['nodes']),
+            'allowed_new_types' => $newTypes,
+            'allowed_copy_types' => $copyTypes,
+            'full_tree_reorder' => $fullTreeReorder,
+            'global_theme_page' => 'home',
+            'available_block_catalog' => $this->availableBlockCatalog($availableTypes, $newTypes, $copyTypes),
+            'block_types' => $this->blockTypeHints($blocks, $context['nodes'], $availableTypes),
         ];
 
         if ($autoExtensions && $catalog !== null) {
@@ -540,13 +578,145 @@ class AiLayoutService
     }
 
     /**
+     * A new client supplies exact block identities for the entire layout tree.
+     * The older context lacked IDs; keep its root-only reorder contract.
+     * Reject mixed/mismatched identity, impossible parent/slot or duplicate IDs
+     * before Gemini receives a request. The tree is supplied by the editor,
+     * not trusted as authority to modify persisted pages.
+     *
+     * @return array<int, array{id: string, type: string, title: string|null}>|null
+     */
+    private function verifiedTreeBlocks(array $blocks, array $nodes): ?array
+    {
+        if ($nodes === [] || ! array_filter($nodes, static fn (array $node): bool => array_key_exists('id', $node))) {
+            return null;
+        }
+
+        $sources = [];
+        $seen = [];
+        $top = [];
+
+        foreach ($nodes as $index => $node) {
+            $id = $node['id'] ?? null;
+            $type = $node['type'] ?? null;
+            $parent = $node['parent'] ?? null;
+            $slot = $node['slot'] ?? null;
+
+            if (! is_string($id) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,149}\z/', $id) !== 1
+                || isset($seen[$id]) || ! is_string($type) || ! in_array($type, SitePageService::COMPONENT_TYPES, true)
+                || ! array_key_exists('parent', $node)) {
+                throw ValidationException::withMessages(['context.nodes' => ['Mã hoặc loại khối không hợp lệ/trùng trong cây bố cục.']]);
+            }
+
+            if ($parent === null) {
+                if ($slot === null) {
+                    $top[] = ['id' => $id, 'type' => $type];
+                } elseif (! is_string($slot) || preg_match('/\Alegacy-zone-[1-9][0-9]{0,2}\z/', $slot) !== 1) {
+                    throw ValidationException::withMessages(['context.nodes' => ['Nhóm khối không hợp lệ.']]);
+                }
+            } elseif (! is_int($parent) || $parent < 0 || $parent >= $index
+                || ($nodes[$parent]['type'] ?? null) !== 'GridSection'
+                || ! is_string($slot) || ! in_array($slot, SitePageService::GRID_SLOT_NAMES, true)
+                || $type === 'GridSection') {
+                throw ValidationException::withMessages(['context.nodes' => ['Cấu trúc cha/cột của khối không hợp lệ.']]);
+            }
+
+            $seen[$id] = true;
+            $sources[] = ['id' => $id, 'type' => $type, 'title' => $node['title'] ?? null];
+        }
+
+        $expected = array_map(static fn (array $block): array => ['id' => $block['id'], 'type' => $block['type']], $blocks);
+
+        if ($top !== $expected) {
+            throw ValidationException::withMessages(['context.nodes' => ['Cây khối không khớp với danh sách khối cấp cao nhất.']]);
+        }
+
+        return $sources;
+    }
+
+    /**
+     * Model returns a flat depth-first permutation. Sort only sibling groups,
+     * then require its order to match that traversal exactly. Legacy zones,
+     * parents and grid columns stay in their original scope.
+     */
+    private function validateTreeReorder(array $rows, array $treeBlocks, array $nodes): array
+    {
+        $sections = $this->validateReorder($rows, $treeBlocks);
+        $rank = array_flip(array_column($sections, 'id'));
+        $groups = [];
+
+        foreach ($nodes as $index => $node) {
+            $parent = $node['parent'];
+            $slot = $node['slot'] ?? '';
+            $key = ($parent === null ? 'root' : 'parent-'.$parent).':'.$slot;
+            $groups[$key][] = $index;
+        }
+
+        $ordered = [];
+        $walk = function (string $key) use (&$walk, &$ordered, $groups, $nodes, $rank): void {
+            $indexes = $groups[$key] ?? [];
+            usort($indexes, static fn (int $a, int $b): int => $rank[$nodes[$a]['id']] <=> $rank[$nodes[$b]['id']]);
+
+            foreach ($indexes as $index) {
+                $ordered[] = $nodes[$index]['id'];
+
+                foreach (SitePageService::GRID_SLOT_NAMES as $slot) {
+                    $walk('parent-'.$index.':'.$slot);
+                }
+            }
+        };
+
+        $walk('root:');
+        foreach (array_keys($groups) as $key) {
+            if (str_starts_with($key, 'root:legacy-zone-')) {
+                $walk($key);
+            }
+        }
+
+        if ($ordered !== array_column($sections, 'id')) {
+            throw ValidationException::withMessages(['layout' => ['Chỉ được sắp xếp trong cùng cha/cột hoặc nhóm khối.']]);
+        }
+
+        return $sections;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function availableBlockCatalog(array $availableTypes, array $newTypes, array $copyTypes): array
+    {
+        $catalog = [];
+
+        foreach ($availableTypes as $type) {
+            $fields = match ($type) {
+                'HeroSection', 'PromoBanner', 'SplitHeroSection' => 'title, description, buttonLabel, allowed media and known category slug; links unchanged for reused blocks',
+                'RichTextSection' => 'title and content; manual heading level/size/weight/body size/weight/alignment',
+                'ProductGrid' => 'title and known category slug; manual source and item limit',
+                'CategoryGrid' => 'title and manual item limit',
+                'CategoryShowcase' => 'known category item title, slug, optional allowed media',
+                'ImageGallery' => 'allowed image media IDs',
+                'GridSection' => '1-4 equal columns for AI-created grids; preserve slots and existing grid settings on reorder',
+                'ProductHeading' => 'live product name; manual heading level, size, weight, alignment; not editable as catalog data',
+                'ProductDescription', 'ProductSpecs', 'ProductReviews', 'ProductRelated', 'CollectionListing' => 'display title only; underlying catalog data is not edited',
+                default => 'existing block can be reordered intact; use editor for other fields',
+            };
+            $catalog[$type] = [
+                'purpose' => self::BLOCK_TYPE_HINTS[$type] ?? $type,
+                'ai_create' => in_array($type, $newTypes, true),
+                'ai_copy' => in_array($type, $copyTypes, true),
+                'fields' => $fields,
+            ];
+        }
+
+        return $catalog;
+    }
+
+    /**
      * @param  array<int, array{id: string, type: string, title: string|null}>  $blocks
      * @param  array<int, array<string, mixed>>  $nodes
      * @return array<string, string>
      */
-    private function blockTypeHints(array $blocks, array $nodes): array
+    private function blockTypeHints(array $blocks, array $nodes, array $availableTypes): array
     {
-        $types = array_column($blocks, 'type');
+        $types = array_merge($availableTypes, array_column($blocks, 'type'));
 
         foreach ($nodes as $node) {
             if (isset($node['type']) && is_string($node['type'])) {
@@ -628,7 +798,7 @@ class AiLayoutService
                 continue;
             }
 
-            if ($type === null || ! in_array($type, self::EXTENDED_TYPES, true)) {
+            if ($type === null || ! in_array($type, self::EXTENDED_TYPES, true) || ! in_array($type, self::availableTypesForPage($page), true)) {
                 $this->fail();
             }
 
@@ -1024,7 +1194,7 @@ class AiLayoutService
                 continue;
             }
 
-            if ($type === null || ! in_array($type, self::ALLOWED_TYPES, true)) {
+            if ($type === null || ! in_array($type, self::ALLOWED_TYPES, true) || ! in_array($type, self::availableTypesForPage($page), true)) {
                 $this->fail();
             }
 
