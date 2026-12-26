@@ -758,11 +758,13 @@ class BillingService
     {
         $transactions = SaasTransaction::query()
             ->where('platform_invoice_id', $invoice->id)
+            ->where('tenant_id', $invoice->tenant_id)
             ->orderBy('id')
             ->get();
 
         $reconciliations = SaasPaymentReconciliation::query()
             ->where('platform_invoice_id', $invoice->id)
+            ->where('tenant_id', $invoice->tenant_id)
             ->orderByDesc('id')
             ->get();
 
@@ -820,10 +822,15 @@ class BillingService
     /**
      * @return array<int, array<string, mixed>>
      */
-    public function reconciliationRows(?string $status = null): array
+    public function reconciliationRows(?string $status = null, ?string $tenantId = null, ?int $invoiceId = null, ?int $reconciliationId = null): array
     {
         return SaasPaymentReconciliation::query()
-            ->when($status, fn ($query, $value) => $query->where('status', $value))
+            ->when($status !== null, fn ($query) => $query->where('status', $status))
+            ->when($tenantId !== null, fn ($query) => $query->where('tenant_id', $tenantId))
+            ->when($invoiceId !== null, fn ($query) => $query
+                ->where('platform_invoice_id', $invoiceId)
+                ->whereIn('tenant_id', PlatformInvoice::query()->whereKey($invoiceId)->select('tenant_id')))
+            ->when($reconciliationId !== null, fn ($query) => $query->whereKey($reconciliationId))
             ->orderByDesc('id')
             ->limit(200)
             ->get()

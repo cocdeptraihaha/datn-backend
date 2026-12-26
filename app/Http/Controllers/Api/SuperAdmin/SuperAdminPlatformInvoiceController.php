@@ -28,6 +28,7 @@ class SuperAdminPlatformInvoiceController extends Controller
         $validated = $request->validate([
             'status' => ['nullable', 'string', Rule::in(['paid', 'pending', 'failed', 'cancelled'])],
             'tenant_id' => ['nullable', 'string', 'max:255'],
+            'invoice_id' => ['nullable', 'integer', 'min:1'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
@@ -54,6 +55,10 @@ class SuperAdminPlatformInvoiceController extends Controller
 
         if (($validated['tenant_id'] ?? null) !== null) {
             $query->where('tenant_id', $validated['tenant_id']);
+        }
+
+        if (($validated['invoice_id'] ?? null) !== null) {
+            $query->whereKey((int) $validated['invoice_id']);
         }
 
         $perPage = (int) ($validated['per_page'] ?? 15);
