@@ -9,6 +9,7 @@ use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\Category;
 use App\Models\Discount;
+use App\Models\InventoryLevel;
 use App\Models\InventoryMovement;
 use App\Models\Location;
 use App\Models\Order;
@@ -411,6 +412,50 @@ class TenantDatabaseIsolationTest extends TestCase
                 ->assertOk()->assertJsonPath('meta.total', 1)
                 ->assertJsonPath('data.0.variant.product_name', 'Movement product '.$label)
                 ->assertJsonPath('data.0.quantity_delta', $quantity);
+            if (tenancy()->initialized) {
+                tenancy()->end();
+            }
+        }
+    }
+
+    public function test_storefront_stock_and_cart_overlay_only_read_current_tenant_levels(): void
+    {
+        $tenantA = $this->createTenant('store-stock-isolation-a');
+        $tenantB = $this->createTenant('store-stock-isolation-b');
+        $ids = [];
+
+        foreach ([[$tenantA, false], [$tenantB, true]] as [$tenant, $sellable]) {
+            $ids[] = $tenant->run(function () use ($sellable): int {
+                $location = Location::create([
+                    'name' => 'Warehouse', 'code' => 'SHARED-WH', 'is_active' => true, 'is_fulfillment' => $sellable,
+                ]);
+                $product = Product::create(['name' => 'Shared product', 'slug' => 'shared-product', 'base_price' => 1000, 'is_active' => true]);
+                $variant = ProductVariant::create([
+                    'product_id' => $product->id, 'sku' => 'SHARED-SKU', 'price' => 1000,
+                    'stock_quantity' => 9, 'is_active' => true,
+                ]);
+                InventoryLevel::create([
+                    'location_id' => $location->id, 'variant_id' => $variant->id,
+                    'on_hand' => 9, 'committed' => 2, 'available' => 7,
+                ]);
+
+                return (int) $variant->id;
+            });
+        }
+        $this->assertSame($ids[0], $ids[1]);
+
+        foreach ([[$tenantA, 0], [$tenantB, 7], [$tenantA, 0]] as [$tenant, $available]) {
+            $url = 'http://'.$tenant->id.'.localhost/api/';
+            $this->getJson($url.'products/shared-product')->assertOk()
+                ->assertJsonPath('data.variants.0.available', $available);
+            $response = $this->withHeader('X-Cart-Session', 'shared-stock-cart')
+                ->postJson($url.'cart/items', ['variant_id' => $ids[0], 'quantity' => 1]);
+            if ($available > 0) {
+                $response->assertOk()->assertJsonPath('data.items.0.variant.stock_quantity', 7);
+            } else {
+                $response->assertStatus(422);
+            }
+
             if (tenancy()->initialized) {
                 tenancy()->end();
             }

@@ -40,13 +40,7 @@ class InventoryService
 
     public function availableFor(int $variantId): int
     {
-        $levels = $this->activeLevels($variantId);
-
-        if ($levels->isEmpty()) {
-            return max(0, (int) (ProductVariant::query()->whereKey($variantId)->value('stock_quantity') ?? 0));
-        }
-
-        return max(0, (int) $levels->sum('available'));
+        return $this->availableForMany([$variantId])[$variantId];
     }
 
     /**
@@ -59,26 +53,40 @@ class InventoryService
             return [];
         }
 
-        $levels = InventoryLevel::query()
-            ->whereIn('variant_id', $variantIds)
-            ->whereIn('location_id', $this->activeLocationIds())
-            ->get()
-            ->groupBy('variant_id');
-
+        $managed = $this->managedAvailabilityForMany($variantIds);
+        $legacyIds = array_diff($variantIds, array_keys($managed));
         $mirrors = ProductVariant::query()
-            ->whereIn('id', $variantIds)
+            ->whereIn('id', $legacyIds)
             ->pluck('stock_quantity', 'id');
 
         $result = [];
 
         foreach ($variantIds as $id) {
-            $rows = $levels->get($id);
-            $result[$id] = $rows === null || $rows->isEmpty()
-                ? max(0, (int) ($mirrors[$id] ?? 0))
-                : max(0, (int) $rows->sum('available'));
+            // A zero from managed levels is authoritative. Only a variant
+            // with no inventory levels at all may use its legacy mirror.
+            $result[$id] = $managed[$id] ?? max(0, (int) ($mirrors[$id] ?? 0));
         }
 
         return $result;
+    }
+
+    /**
+     * Return a row even when every existing level is at an unavailable
+     * location. Calculate the same free units as the reservation allocator.
+     *
+     * @param  array<int, int>  $variantIds
+     * @return array<int, int>
+     */
+    private function managedAvailabilityForMany(array $variantIds): array
+    {
+        return DB::table('inventory_levels')
+            ->join('locations', 'locations.id', '=', 'inventory_levels.location_id')
+            ->whereIn('inventory_levels.variant_id', $variantIds)
+            ->selectRaw('inventory_levels.variant_id, SUM(CASE WHEN locations.is_active AND locations.is_fulfillment THEN inventory_levels.on_hand - inventory_levels.committed ELSE 0 END) AS sellable')
+            ->groupBy('inventory_levels.variant_id')
+            ->pluck('sellable', 'variant_id')
+            ->map(fn ($quantity): int => max(0, (int) $quantity))
+            ->all();
     }
 
     /**
@@ -285,15 +293,26 @@ class InventoryService
 
     public function syncVariantMirror(int $variantId): void
     {
-        $levels = $this->activeLevels($variantId);
+        $this->syncVariantMirrors([$variantId]);
+    }
 
-        if ($levels->isEmpty()) {
-            return;
+    /**
+     * Refresh known managed variants, including variants whose last level
+     * was just removed. Never use a former mirror to resurrect stock.
+     *
+     * @param  array<int, int>  $variantIds
+     */
+    public function syncVariantMirrors(array $variantIds): void
+    {
+        foreach (array_chunk(array_values(array_unique($variantIds)), 200) as $chunk) {
+            $managed = $this->managedAvailabilityForMany($chunk);
+
+            foreach ($chunk as $variantId) {
+                ProductVariant::query()
+                    ->whereKey($variantId)
+                    ->update(['stock_quantity' => $managed[$variantId] ?? 0]);
+            }
         }
-
-        ProductVariant::query()
-            ->whereKey($variantId)
-            ->update(['stock_quantity' => max(0, (int) $levels->sum('available'))]);
     }
 
     /**
@@ -309,10 +328,8 @@ class InventoryService
         $locationId = $this->defaultLocationId();
 
         $variants = ProductVariant::query()->orderBy('id')->get(['id', 'stock_quantity']);
-        $levels = InventoryLevel::query()
-            ->whereIn('location_id', $this->activeLocationIds())
-            ->get()
-            ->groupBy('variant_id');
+        $levels = InventoryLevel::query()->get()->groupBy('variant_id');
+        $managed = $this->managedAvailabilityForMany($variants->pluck('id')->map(fn ($id): int => (int) $id)->all());
 
         $created = 0;
         $ambiguous = [];
@@ -324,14 +341,14 @@ class InventoryService
             if ($rows === null || $rows->isEmpty()) {
                 if ($apply) {
                     DB::transaction(function () use ($variant, $locationId) {
-                        $level = $this->lockedLevel($locationId, $variant->id, max(0, (int) $variant->stock_quantity));
+                        $lockedVariant = ProductVariant::query()->whereKey($variant->id)->lockForUpdate()->firstOrFail();
 
-                        if ($level->on_hand === 0 && $level->committed === 0) {
-                            $level->on_hand = max(0, (int) $variant->stock_quantity);
-                            $level->available = $level->on_hand;
-                            $level->save();
-                            $this->recordMovement($level, $level->on_hand, 'backfill', 'legacy_stock_quantity');
+                        if (InventoryLevel::query()->where('variant_id', $lockedVariant->id)->exists()) {
+                            return;
                         }
+
+                        $level = $this->lockedLevel($locationId, $lockedVariant->id, max(0, (int) $lockedVariant->stock_quantity));
+                        $this->recordMovement($level, $level->on_hand, 'backfill', 'legacy_stock_quantity');
                     });
                 }
                 $created++;
@@ -349,7 +366,7 @@ class InventoryService
                 continue;
             }
 
-            $available = (int) $rows->sum('available');
+            $available = $managed[$variant->id] ?? 0;
 
             if ($available !== (int) $variant->stock_quantity) {
                 $drift[$variant->id] = [
@@ -369,7 +386,7 @@ class InventoryService
 
     public function defaultLocationId(): int
     {
-        $location = Location::query()->where('is_default', true)->where('is_active', true)->orderBy('id')->first()
+        $location = Location::query()->where('is_default', true)->where('is_active', true)->where('is_fulfillment', true)->orderBy('id')->first()
             ?? Location::query()->where('is_active', true)->where('is_fulfillment', true)->orderBy('id')->first();
 
         if ($location !== null) {
@@ -413,10 +430,8 @@ class InventoryService
                 $variantId = (int) $item->variant_id;
                 $locationId = $this->defaultLocationId();
 
-                $mirror = max(0, (int) (ProductVariant::query()->whereKey($variantId)->value('stock_quantity') ?? 0));
-                $this->insertLevel($locationId, $variantId, $mirror);
-
-                $level = $this->lockedLevel($locationId, $variantId, $mirror);
+                $this->ensureBaseLevelExists($variantId);
+                $level = $this->lockedLevel($locationId, $variantId, 0);
                 $level->on_hand += (int) $item->quantity;
                 $level->available = $level->on_hand - $level->committed;
                 $level->save();
@@ -470,9 +485,15 @@ class InventoryService
             return;
         }
 
-        $mirror = max(0, (int) (ProductVariant::query()->whereKey($variantId)->value('stock_quantity') ?? 0));
+        // Serialize first-time materialization of legacy stock. Other
+        // managed variants keep their usual per-level reservation locks.
+        $variant = ProductVariant::query()->whereKey($variantId)->lockForUpdate()->firstOrFail();
 
-        $this->insertLevel($this->defaultLocationId(), $variantId, $mirror);
+        if ($variant->inventoryLevels()->exists()) {
+            return;
+        }
+
+        $this->insertLevel($this->defaultLocationId(), $variantId, max(0, (int) $variant->stock_quantity));
     }
 
     private function lockedLevel(int $locationId, int $variantId, int $onHand): InventoryLevel
@@ -522,24 +543,17 @@ class InventoryService
     }
 
     /**
-     * @return Collection<int, InventoryLevel>
-     */
-    private function activeLevels(int $variantId): Collection
-    {
-        return InventoryLevel::query()
-            ->where('variant_id', $variantId)
-            ->whereIn('location_id', $this->activeLocationIds())
-            ->get();
-    }
-
-    /**
      * @return Collection<int, int>
      */
     private function activeLocationIds(): Collection
     {
+        // Hold a shared lock while allocating so a warehouse cannot be
+        // disabled halfway through an order's reservation.
         return Location::query()
             ->where('is_active', true)
             ->where('is_fulfillment', true)
+            ->orderBy('id')
+            ->sharedLock()
             ->pluck('id');
     }
 

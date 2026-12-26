@@ -124,6 +124,34 @@ class CartContractTest extends TenantApiTestCase
         $this->assertStringContainsString('vượt quá tồn kho', $response->json('message'));
     }
 
+    public function test_cart_cannot_add_or_update_inactive_variants_or_products_but_can_remove_them(): void
+    {
+        [, , $domain] = $this->actingAsTenantRole('owner');
+
+        foreach (['variant', 'product'] as $inactive) {
+            $variant = $this->makeCheckoutVariant(stock: 10);
+            $session = 'inactive-'.$inactive;
+            $itemId = $this->withHeader('X-Cart-Session', $session)
+                ->postJson($this->tenantUrl($domain, 'cart/items'), ['variant_id' => $variant->id, 'quantity' => 1])
+                ->assertOk()->json('data.items.0.id');
+
+            if ($inactive === 'variant') {
+                $variant->update(['is_active' => false]);
+            } else {
+                $variant->product->update(['is_active' => false]);
+            }
+
+            $this->getJson($this->tenantUrl($domain, 'cart'))
+                ->assertOk()->assertJsonPath('data.items.0.variant.stock_quantity', 0);
+            $this->postJson($this->tenantUrl($domain, 'cart/items'), ['variant_id' => $variant->id, 'quantity' => 1])
+                ->assertStatus(422)->assertJsonPath('message', 'Sản phẩm hoặc biến thể không còn kinh doanh.');
+            $this->putJson($this->tenantUrl($domain, 'cart/items/'.$itemId), ['quantity' => 2])
+                ->assertStatus(422);
+            $this->deleteJson($this->tenantUrl($domain, 'cart/items/'.$itemId))
+                ->assertOk()->assertJsonPath('data.items', []);
+        }
+    }
+
     public function test_the_cart_session_header_scopes_the_cart(): void
     {
         [, , $domain] = $this->actingAsTenantRole('owner');

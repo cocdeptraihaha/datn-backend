@@ -38,18 +38,50 @@ class CartController extends Controller
         return $cart;
     }
 
+    /**
+     * The cart uses the same sellable stock as catalog and checkout, not
+     * an outdated variant mirror. These model changes are presentation-only.
+     */
+    private function cartResource(Cart $cart): CartResource
+    {
+        $variantIds = $cart->items->pluck('variant_id')->map(fn ($id): int => (int) $id)->all();
+        $availability = $this->inventory->availableForMany($variantIds);
+
+        foreach ($cart->items as $item) {
+            $variant = $item->variant;
+
+            if ($variant !== null) {
+                $variant->stock_quantity = $this->isSellable($variant)
+                    ? ($availability[$variant->id] ?? 0)
+                    : 0;
+            }
+        }
+
+        return CartResource::make($cart);
+    }
+
+    private function isSellable(?ProductVariant $variant): bool
+    {
+        return $variant !== null && $variant->is_active && $variant->product?->is_active === true;
+    }
+
     public function show(Request $request): JsonResponse
     {
         $cart = $this->getOrCreateCart($request);
 
-        return ApiResponse::entity(CartResource::make($cart), null, ['session_id' => $cart->session_id]);
+        return ApiResponse::entity($this->cartResource($cart), null, ['session_id' => $cart->session_id]);
     }
 
     public function addItem(AddCartItemRequest $request): JsonResponse
     {
         $validated = $request->validated();
 
-        $variant = ProductVariant::findOrFail($validated['variant_id']);
+        $variant = ProductVariant::with('product')->findOrFail($validated['variant_id']);
+
+        if (! $this->isSellable($variant)) {
+            return response()->json(['message' => 'Sản phẩm hoặc biến thể không còn kinh doanh.'], 422);
+        }
+
         $available = $this->inventory->availableFor((int) $variant->id);
 
         if ($available < $validated['quantity']) {
@@ -79,7 +111,7 @@ class CartController extends Controller
         $cart->load(self::CART_RELATIONS);
 
         return ApiResponse::entity(
-            CartResource::make($cart),
+            $this->cartResource($cart),
             'Đã thêm sản phẩm vào giỏ hàng',
             ['session_id' => $cart->session_id],
         );
@@ -92,7 +124,13 @@ class CartController extends Controller
         $cart = $this->getOrCreateCart($request);
         $item = CartItem::where('cart_id', $cart->id)->where('id', $itemId)->firstOrFail();
 
+        $item->load('variant.product');
         $variant = $item->variant;
+
+        if ($variant === null || ! $this->isSellable($variant)) {
+            return response()->json(['message' => 'Sản phẩm hoặc biến thể không còn kinh doanh.'], 422);
+        }
+
         $available = $this->inventory->availableFor((int) $variant->id);
 
         if ($available < $validated['quantity']) {
@@ -107,7 +145,7 @@ class CartController extends Controller
         $cart->load(self::CART_RELATIONS);
 
         return ApiResponse::entity(
-            CartResource::make($cart),
+            $this->cartResource($cart),
             'Cập nhật giỏ hàng thành công',
             ['session_id' => $cart->session_id],
         );
@@ -121,7 +159,7 @@ class CartController extends Controller
         $cart->load(self::CART_RELATIONS);
 
         return ApiResponse::entity(
-            CartResource::make($cart),
+            $this->cartResource($cart),
             'Đã xóa sản phẩm khỏi giỏ',
             ['session_id' => $cart->session_id],
         );
