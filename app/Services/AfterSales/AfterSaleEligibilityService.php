@@ -79,7 +79,7 @@ class AfterSaleEligibilityService
             $linePaid = $this->accounting->lineNetDong($item);
             $replacementVariants = [];
 
-            if ($mode === 'delivered' && $variant !== null && $productId !== null) {
+            if ($mode === 'delivered' && $productId !== null) {
                 $cacheKey = $productId.'|'.$this->normalizePrice($item->price);
                 $replacementCache[$cacheKey] ??= $this->replacementCandidates($productId, (string) $item->price);
                 $replacementVariants = $replacementCache[$cacheKey];

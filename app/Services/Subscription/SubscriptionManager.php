@@ -9,7 +9,7 @@ use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Platform\AuditLogger;
 use App\Services\Platform\TenantPlanResolver;
-use Illuminate\Support\Carbon;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -139,7 +139,7 @@ class SubscriptionManager
                     $reason,
                     [
                         'before' => $before,
-                        'after' => ['subscription_id' => $subscription->id, 'plan_id' => $plan->id, 'status' => $status, 'ends_at' => $ends?->toIso8601String()],
+                        'after' => ['subscription_id' => $subscription->id, 'plan_id' => $plan->id, 'status' => $status, 'ends_at' => $ends->toIso8601String()],
                     ],
                 );
             }
@@ -159,7 +159,7 @@ class SubscriptionManager
 
             $plan = $locked->plan;
             $base = $from ?? ($locked->ends_at !== null && $locked->ends_at->isFuture() ? $locked->ends_at->copy() : now());
-            $newEnd = $this->periodEnd($base, $plan?->interval ?? 'month');
+            $newEnd = $this->periodEnd($base, $plan->interval ?? 'month');
 
             $locked->forceFill([
                 'status' => $locked->status === 'trialing' ? 'active' : ($locked->status === 'expired' ? 'active' : $locked->status),
@@ -212,7 +212,7 @@ class SubscriptionManager
             'user_id' => $subscription->user_id,
             'plan_id' => $subscription->plan_id,
             'status' => $subscription->status,
-            'starts_at' => $subscription->starts_at?->toIso8601String(),
+            'starts_at' => TenantPlanResolver::periodStart($subscription)?->toIso8601String(),
             'ends_at' => $subscription->ends_at?->toIso8601String(),
             'trial_ends_at' => $subscription->trial_ends_at?->toIso8601String(),
             'cancelled_at' => $subscription->cancelled_at?->toIso8601String(),

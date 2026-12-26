@@ -195,8 +195,8 @@ class SaasBankHubService
         $bhCodes = [];
 
         if ($upperText !== '') {
-            preg_match_all('/(?<![A-Z0-9])BH([1-9][0-9]{0,17})X[A-F0-9]{16}(?![A-Z0-9])/', $upperText, $bhMatches);
-            $bhCodes = array_values(array_unique($bhMatches[0] ?? []));
+            $count = preg_match_all('/(?<![A-Z0-9])BH([1-9][0-9]{0,17})X[A-F0-9]{16}(?![A-Z0-9])/', $upperText, $bhMatches);
+            $bhCodes = $count === false ? [] : array_values(array_unique($bhMatches[0]));
         }
 
         $invoice = $this->resolveInvoiceReference($rawText);
@@ -297,11 +297,16 @@ class SaasBankHubService
             return ['present' => false, 'ambiguous' => false, 'reference' => null];
         }
 
-        preg_match_all('/[A-Za-z0-9][A-Za-z0-9._-]{2,99}/', $text, $matches);
-        preg_match_all('/INV-[0-9]{6}-[A-Z0-9]{6}/i', $text, $formatted);
+        $tokenCount = preg_match_all('/[A-Za-z0-9][A-Za-z0-9._-]{2,99}/', $text, $matches);
+        $formattedCount = preg_match_all('/INV-[0-9]{6}-[A-Z0-9]{6}/i', $text, $formatted);
         $values = [];
 
-        foreach (array_merge($matches[0] ?? [], $formatted[0] ?? []) as $token) {
+        if ($tokenCount === false || $formattedCount === false) {
+            // Do not settle an invoice if reference parsing did not complete.
+            return ['present' => true, 'ambiguous' => true, 'reference' => null];
+        }
+
+        foreach (array_merge($matches[0], $formatted[0]) as $token) {
             $trimmed = trim((string) $token, '._-');
 
             if ($trimmed === '') {
@@ -313,7 +318,7 @@ class SaasBankHubService
             $values[strtolower($trimmed)] = strtolower($trimmed);
         }
 
-        $formattedTokens = collect($formatted[0] ?? [])
+        $formattedTokens = collect($formatted[0])
             ->map(fn ($token) => strtoupper(trim((string) $token, '._-')))
             ->filter(fn ($token) => $token !== '')
             ->unique()

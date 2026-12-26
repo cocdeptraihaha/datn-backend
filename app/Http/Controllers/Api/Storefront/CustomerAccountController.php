@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Orders\OrderLifecycleService;
+use App\Support\CustomerRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -29,7 +30,7 @@ class CustomerAccountController extends Controller
 
         $direction = ($validated['sort'] ?? 'newest') === 'oldest' ? 'asc' : 'desc';
 
-        $customer = $this->authenticatedCustomer($request);
+        $customer = CustomerRequest::customer($request);
 
         $orders = $customer->orders()
             ->with(['items' => fn ($query) => $query->orderBy('id')->with(OrderItem::imageRelations())])
@@ -48,7 +49,7 @@ class CustomerAccountController extends Controller
 
     public function showOrder(Request $request, $orderNumber): JsonResponse
     {
-        $customer = $this->authenticatedCustomer($request);
+        $customer = CustomerRequest::customer($request);
 
         $order = $customer->orders()
             ->with(['items' => fn ($query) => $query->orderBy('id')->with(OrderItem::imageRelations())])
@@ -58,19 +59,9 @@ class CustomerAccountController extends Controller
         return ApiResponse::item(OrderResource::make($order)->withItemImages());
     }
 
-    private function authenticatedCustomer(Request $request): Customer
-    {
-        // customer.auth replaces the default central-user resolver with the
-        // tenant Customer resolved from the verified CustomerAccount token.
-        $customer = ($request->getUserResolver())();
-        abort_unless($customer instanceof Customer, 403, 'Tài khoản không phải khách hàng.');
-
-        return $customer;
-    }
-
     public function updateProfile(UpdateCustomerProfileRequest $request): JsonResponse
     {
-        $customer = $request->user();
+        $customer = CustomerRequest::customer($request);
 
         $validated = $request->validated();
 
@@ -85,16 +76,14 @@ class CustomerAccountController extends Controller
 
     public function addresses(Request $request): JsonResponse
     {
-        /** @var Customer $customer */
-        $customer = $request->user();
+        $customer = CustomerRequest::customer($request);
 
         return ApiResponse::entity($customer->default_address ?? [], null, ['addresses' => $this->addressBook($customer)]);
     }
 
     public function updateAddresses(UpdateCustomerAddressesRequest $request): JsonResponse
     {
-        /** @var Customer $customer */
-        $customer = $request->user();
+        $customer = CustomerRequest::customer($request);
 
         if ($request->exists('addresses')) {
             $addresses = array_map(fn (array $address): array => [

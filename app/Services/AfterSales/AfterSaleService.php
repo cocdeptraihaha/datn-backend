@@ -1467,10 +1467,10 @@ class AfterSaleService
      */
     public function report(array $filters): array
     {
-        $from = isset($filters['from']) && $filters['from'] !== null && $filters['from'] !== ''
+        $from = isset($filters['from']) && $filters['from'] !== ''
             ? LocalDateBounds::startOfDayUtc((string) $filters['from'])
             : null;
-        $to = isset($filters['to']) && $filters['to'] !== null && $filters['to'] !== ''
+        $to = isset($filters['to']) && $filters['to'] !== ''
             ? LocalDateBounds::nextDayStartUtc((string) $filters['to'])
             : null;
 
@@ -1663,7 +1663,7 @@ class AfterSaleService
 
         return [
             'name' => (string) ($location?->name ?: $storeName),
-            'address' => (string) ($location?->address ?? ''),
+            'address' => (string) ($location->address ?? ''),
             'store_name' => $storeName,
         ];
     }

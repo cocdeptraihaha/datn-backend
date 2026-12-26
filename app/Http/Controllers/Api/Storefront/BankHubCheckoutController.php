@@ -112,16 +112,13 @@ class BankHubCheckoutController extends Controller
         }
 
         $exception = null;
-        $result = null;
-
         try {
-            $result = $bankHub->simulate($claimed);
+            ['outcome' => $outcome, 'reference' => $reference] = $bankHub->simulate($claimed);
         } catch (Throwable $caught) {
             $exception = $caught;
+            $outcome = 'rejected';
+            $reference = null;
         }
-
-        $outcome = $exception !== null ? 'rejected' : ($result['outcome'] ?? 'uncertain');
-        $reference = $exception !== null ? null : ($result['reference'] ?? null);
 
         $resolution = DB::transaction(function () use ($claimed, $outcome, $reference) {
             $locked = BankHubPayment::query()->where('order_id', $claimed->order_id)

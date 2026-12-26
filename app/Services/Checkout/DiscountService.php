@@ -106,7 +106,9 @@ final class DiscountService
     private function evaluate(Discount $discount, int $subtotalDong, ?int $used = null): array
     {
         $code = $discount->code;
-        if (! in_array($discount->type, ['percentage', 'fixed'], true)) {
+        // Validate the actual persisted value before treating it as a supported discount type.
+        $type = $discount->getAttributes()['type'] ?? null;
+        if (! in_array($type, ['percentage', 'fixed'], true)) {
             throw new CheckoutException('discount_unsupported_type', "Mã giảm giá \"{$code}\" dùng loại không được hỗ trợ.");
         }
 
@@ -141,7 +143,7 @@ final class DiscountService
 
         $valueCents = Money::toCents($discount->value);
 
-        $amountDong = $discount->type === 'percentage'
+        $amountDong = $type === 'percentage'
             ? self::percentageOf($subtotalDong, $valueCents)
             : Money::centsToDong($valueCents);
 
@@ -151,7 +153,7 @@ final class DiscountService
         return [
             'discount_id' => $discount->id,
             'code' => $discount->code,
-            'type' => $discount->type,
+            'type' => $type,
             'value' => (string) $discount->value,
             'amount_dong' => $amountDong,
             'usage_limit' => $discount->usage_limit,

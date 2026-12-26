@@ -136,10 +136,10 @@ class CheckBankHubDelivery extends Command
             return $tenant;
         }
 
-        $candidateDomains = array_values(array_unique(array_filter([
+        $candidateDomains = array_values(array_unique([
             $domain.'.'.strtolower((string) config('tenancy.root_domain', 'localhost')),
             $domain.'.'.strtolower((string) (config('tenancy.central_domains')[0] ?? '')),
-        ])));
+        ]));
 
         return Tenant::query()
             ->whereHas('domains', fn ($query) => $query->whereIn('domain', $candidateDomains))

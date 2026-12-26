@@ -79,7 +79,7 @@ class PlatformStatsService
         $status = TenantPlanResolver::status($latest);
 
         if ($status === 'active' && $latest !== null) {
-            return ((float) ($latest->plan?->price ?? 0)) > 0 ? 'active_paid' : 'active_free';
+            return ((float) ($latest->plan->price ?? 0)) > 0 ? 'active_paid' : 'active_free';
         }
 
         return $status;
@@ -90,7 +90,7 @@ class PlatformStatsService
         $subscription = $this->effectiveSubscription($tenant);
 
         return $subscription !== null && $subscription->status === 'active'
-            && ((float) ($subscription->plan?->price ?? 0)) > 0 ? $subscription : null;
+            && ((float) ($subscription->plan->price ?? 0)) > 0 ? $subscription : null;
     }
 
     /**
@@ -132,7 +132,7 @@ class PlatformStatsService
 
     public function assignedAt(Tenant $tenant): Carbon
     {
-        $earliestDomain = $tenant->domains?->min('created_at');
+        $earliestDomain = $tenant->domains->min('created_at');
         $createdAt = $tenant->created_at;
 
         if ($earliestDomain !== null && ($createdAt === null || $earliestDomain->lt($createdAt))) {

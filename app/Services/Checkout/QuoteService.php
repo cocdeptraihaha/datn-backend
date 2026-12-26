@@ -219,7 +219,7 @@ class QuoteService
             'token' => $token,
             'status' => $quote->status,
             'currency' => $quote->currency,
-            'expires_at' => $quote->expires_at?->toIso8601String(),
+            'expires_at' => isset($quote->getAttributes()['expires_at']) ? $quote->expires_at->toIso8601String() : null,
             'lines' => array_map(fn (array $line): array => [
                 'variant_id' => $line['variant_id'],
                 'product_name' => $line['product_name'],

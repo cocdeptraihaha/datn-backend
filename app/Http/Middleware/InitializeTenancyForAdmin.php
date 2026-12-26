@@ -13,13 +13,17 @@ class InitializeTenancyForAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user();
+        $user = ($request->getUserResolver())(null);
 
         if (! $user) {
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        if ($user instanceof User && $user->isLocked()) {
+        if (! $user instanceof User) {
+            return response()->json(['message' => 'Forbidden: Merchant access required.'], 403);
+        }
+
+        if ($user->isLocked()) {
             return response()->json([
                 'message' => 'Tài khoản đã bị khóa.',
                 'code' => 'account_locked',

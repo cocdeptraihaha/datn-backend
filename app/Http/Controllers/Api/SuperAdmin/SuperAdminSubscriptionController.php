@@ -8,6 +8,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\PlatformInvoice;
 use App\Models\Subscription;
 use App\Services\Platform\BillingService;
+use App\Services\Platform\TenantPlanResolver;
 use App\Services\Subscription\SubscriptionManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -123,12 +124,12 @@ class SuperAdminSubscriptionController extends Controller
                     ? 'expired'
                     : $subscription->status;
 
-                $storeName = trim((string) ($subscription->tenant?->store_name ?? ''));
+                $storeName = trim((string) ($subscription->tenant->store_name ?? ''));
 
                 return [
                     'id' => $subscription->id,
                     'status' => $displayStatus,
-                    'starts_at' => $subscription->starts_at?->toIso8601String(),
+                    'starts_at' => TenantPlanResolver::periodStart($subscription)?->toIso8601String(),
                     'expires_at' => $expiresAt?->toIso8601String(),
                     'tenant' => $subscription->tenant === null ? null : [
                         'id' => $subscription->tenant->id,

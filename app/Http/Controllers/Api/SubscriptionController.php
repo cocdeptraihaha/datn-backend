@@ -71,7 +71,7 @@ class SubscriptionController extends Controller
             'is_trial' => $subscription?->status === SubscriptionService::TRIALING,
             'trial_ends_at' => $subscription?->trial_ends_at,
             'trial_plan' => $trialPlan ? PlanResource::make($trialPlan)->resolve() : null,
-            'trial_days' => $this->trialDays($subscription?->plan ?? $trialPlan),
+            'trial_days' => $this->trialDays($subscription->plan ?? $trialPlan),
             'ends_at' => $subscription?->ends_at,
             'days_remaining' => $this->subscriptions->daysRemaining($subscription),
             'trial_available' => $this->subscriptions->trialAvailable($user),
@@ -82,6 +82,6 @@ class SubscriptionController extends Controller
 
     private function trialDays(?Plan $plan = null): int
     {
-        return ($plan?->trial_days ?? 0) > 0 ? (int) $plan->trial_days : max(1, (int) config('subscription.trial_days', 7));
+        return ($plan->trial_days ?? 0) > 0 ? (int) $plan->trial_days : max(1, (int) config('subscription.trial_days', 7));
     }
 }

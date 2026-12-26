@@ -93,7 +93,7 @@ class EmbeddingService
             return $cached;
         }
 
-        $available = ($this->health()['available'] ?? false) === true;
+        $available = $this->health()['available'];
         Cache::put($cacheKey, $available, self::HEALTH_CACHE_SECONDS);
 
         return $available;

@@ -76,8 +76,8 @@ class AiSettingsService
 
         // Promotion ideas read the promotions (discounts) source, so the
         // promotions switch must also be enabled before that source is touched.
-        if ($effective['promotion_ideas'] ?? false) {
-            $effective['promotion_ideas'] = (bool) ($effective['promotions'] ?? false);
+        if ($effective['promotion_ideas']) {
+            $effective['promotion_ideas'] = $effective['promotions'];
         }
 
         return $effective;

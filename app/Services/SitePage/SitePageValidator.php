@@ -131,7 +131,7 @@ class SitePageValidator
             $count++;
 
             if ($block['type'] === 'CampaignBanner') {
-                $this->assertCampaignBanner($block['props'] ?? []);
+                $this->assertCampaignBanner($block['props']);
 
                 continue;
             }
@@ -628,7 +628,7 @@ class SitePageValidator
     private function validateStorefrontBanners(array $data, ?string $slug): void
     {
         $root = $data['root'] ?? null;
-        $props = is_array($root) && is_array($root['props'] ?? null) ? ($root['props'] ?? []) : [];
+        $props = is_array($root) && is_array($root['props'] ?? null) ? $root['props'] : [];
 
         if (! array_key_exists('storefrontBanners', $props)) {
             return;

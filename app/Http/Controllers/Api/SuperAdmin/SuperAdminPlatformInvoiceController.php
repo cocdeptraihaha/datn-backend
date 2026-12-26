@@ -77,7 +77,7 @@ class SuperAdminPlatformInvoiceController extends Controller
             ->paginate($perPage, ['*'], 'page', $validated['page'] ?? 1)
             ->withQueryString()
             ->through(function (PlatformInvoice $invoice) {
-                $storeName = trim((string) ($invoice->tenant?->store_name ?? ''));
+                $storeName = trim((string) ($invoice->tenant->store_name ?? ''));
 
                 return [
                     'id' => (int) $invoice->id,

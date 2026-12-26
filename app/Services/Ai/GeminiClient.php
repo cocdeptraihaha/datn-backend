@@ -46,7 +46,7 @@ class GeminiClient
     /**
      * @param  array<string, mixed>  $schema
      * @param  array<string, mixed>  $payload
-     * @param  array<int, array{media_id?: int, mime_type: string, data: string}>  $inlineMedia
+     * @param  array<int, array<string, mixed>>  $inlineMedia  Optional media descriptors validated before creating provider parts.
      * @return array<string, mixed>|null
      *
      * @throws AiUnavailableException

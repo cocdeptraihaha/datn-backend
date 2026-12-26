@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Services\AfterSales\AfterSaleEligibilityService;
 use App\Services\AfterSales\AfterSaleEvidenceService;
 use App\Services\AfterSales\AfterSaleService;
+use App\Support\CustomerRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -26,7 +27,7 @@ class CustomerAfterSaleController extends Controller
 
     public function eligibility(Request $request, string $orderNumber): JsonResponse
     {
-        $order = $request->user()->orders()
+        $order = CustomerRequest::customer($request)->orders()
             ->with('items.variant')
             ->where('order_number', $orderNumber)
             ->firstOrFail();
@@ -216,10 +217,7 @@ class CustomerAfterSaleController extends Controller
 
     private function customer(Request $request): Customer
     {
-        /** @var Customer $customer */
-        $customer = $request->user();
-
-        return $customer;
+        return CustomerRequest::customer($request);
     }
 
     /**

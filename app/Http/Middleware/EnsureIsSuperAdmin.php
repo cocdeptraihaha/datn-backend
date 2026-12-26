@@ -23,7 +23,7 @@ class EnsureIsSuperAdmin
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user();
+        $user = ($request->getUserResolver())(null);
 
         if (! $user) {
             return response()->json(['message' => 'Unauthenticated.'], 401);

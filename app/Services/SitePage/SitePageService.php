@@ -321,7 +321,7 @@ class SitePageService
         return [
             'slug' => $page->slug,
             'title' => $page->published_title ?? $page->title,
-            'published_data' => $this->normalizeWireShape(is_array($cached) ? $cached : []),
+            'published_data' => $this->normalizeWireShape($cached),
         ];
     }
 
@@ -341,7 +341,7 @@ class SitePageService
         }
 
         $root = $page->published_data['root'] ?? null;
-        $props = is_array($root) && is_array($root['props'] ?? null) ? ($root['props'] ?? []) : [];
+        $props = is_array($root) && is_array($root['props'] ?? null) ? $root['props'] : [];
         $theme = $props['theme'] ?? null;
         $banners = $props['storefrontBanners'] ?? null;
 
@@ -392,8 +392,13 @@ class SitePageService
         return $this->hydrateValue($payload, $media);
     }
 
-    private function normalizeWireShape(array $payload): array
+    private function normalizeWireShape(mixed $payload): array
     {
+        // Cached values may come from an older publisher. Never serialize a malformed page tree.
+        if (! is_array($payload)) {
+            return [];
+        }
+
         if (array_key_exists('zones', $payload) && is_array($payload['zones'])) {
             if ($payload['zones'] === []) {
                 $payload['zones'] = new \stdClass;

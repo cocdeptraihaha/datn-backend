@@ -6,11 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreInvoiceRequest;
 use App\Http\Resources\InvoiceResource;
 use App\Http\Responses\ApiResponse;
-use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Services\Invoices\InvoiceOperationException;
 use App\Services\Invoices\OrderInvoiceService;
+use App\Support\CustomerRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -80,8 +80,7 @@ class InvoiceController extends Controller
 
     public function receipt(Request $request, mixed $id): Response|JsonResponse
     {
-        $customer = $request->user();
-        abort_unless($customer instanceof Customer, 403, 'Tài khoản không phải khách hàng.');
+        $customer = CustomerRequest::customer($request);
 
         $query = $customer->orders();
         $order = is_numeric($id)

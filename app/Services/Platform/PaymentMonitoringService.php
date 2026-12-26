@@ -21,8 +21,6 @@ class PaymentMonitoringService
         'webhook_deliveries',
     ];
 
-    public function __construct(private readonly AuditLogger $audit) {}
-
     /**
      * @return array<string, mixed>
      */

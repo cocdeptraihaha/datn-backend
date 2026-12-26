@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\PersistedAccessToken;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use Closure;
@@ -16,12 +17,12 @@ class AuthenticateCustomer
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $account = $request->user();
+        $account = ($request->getUserResolver())(null);
 
         abort_unless($account instanceof CustomerAccount, 403, 'Tài khoản không phải khách hàng.');
 
-        $token = $account->currentAccessToken();
-        $abilities = $token?->abilities ?? [];
+        $token = PersistedAccessToken::from($account->currentAccessToken());
+        $abilities = $token->abilities ?? [];
         $tenantId = (string) tenant('id');
 
         abort_if(

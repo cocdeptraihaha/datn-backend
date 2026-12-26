@@ -42,10 +42,15 @@ class BankHubService
             && filled(config('services.sepay_bank_hub.ipn_key'));
     }
 
+    /** Simulation must never be enabled for a non-sandbox transport endpoint. */
+    private function allowsSimulation(string $configKey, string $baseUrl): bool
+    {
+        return config($configKey) === true && $baseUrl === 'https://bankhub-api-sandbox.sepay.vn/v1';
+    }
+
     public function simulationEnabled(): bool
     {
-        return config('services.sepay_bank_hub.simulation_enabled') === true
-            && self::BASE_URL === 'https://bankhub-api-sandbox.sepay.vn/v1'
+        return $this->allowsSimulation('services.sepay_bank_hub.simulation_enabled', self::BASE_URL)
             && $this->enabled();
     }
 
@@ -86,8 +91,7 @@ class BankHubService
 
     public function saasSimulationEnabled(): bool
     {
-        return config('services.sepay_saas.simulation_enabled') === true
-            && self::BASE_URL === 'https://bankhub-api-sandbox.sepay.vn/v1'
+        return $this->allowsSimulation('services.sepay_saas.simulation_enabled', self::BASE_URL)
             && $this->saasSandboxEnvironment()
             && $this->saasAccountXid() !== null
             && $this->saasQrConfigured()
@@ -414,7 +418,7 @@ class BankHubService
 
     /**
      * @param  list<array<string, mixed>>  $accounts
-     * @return Collection<int, array<string, mixed>>
+     * @return Collection<int, covariant non-empty-array<string, mixed>>
      */
     private function linkedProviderAccounts(array $accounts): Collection
     {

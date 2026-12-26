@@ -214,7 +214,7 @@ class OrderInvoiceService
         $paidAt = $paidEvent?->occurred_at?->toIso8601String()
             ?? $order->cod_remitted_at?->toIso8601String()
             ?? $payment?->paid_at?->toIso8601String();
-        $reference = $payment?->transaction_id ?? $paidEvent?->evidence_reference;
+        $reference = $payment->transaction_id ?? $paidEvent?->evidence_reference;
 
         $storeName = trim((string) (tenant('store_name') ?? tenant('id') ?? 'Cửa hàng'));
 

@@ -148,7 +148,7 @@ class SystemHealthService
             'alerts' => $openAlerts->map(fn (SystemAlert $alert) => $this->alertRow($alert))->all(),
             'resolved_alerts' => $resolved->map(fn (SystemAlert $alert) => $this->alertRow($alert))->all(),
             'missing_sources' => collect($metrics)
-                ->filter(fn (array $metric) => ($metric['status'] ?? 'ok') === 'missing')
+                ->filter(fn (array $metric) => $metric['status'] === 'missing')
                 ->keys()
                 ->values()
                 ->all(),

@@ -5,7 +5,7 @@ namespace App\Services\Platform;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\Tenant;
-use Illuminate\Support\Carbon;
+use Carbon\Carbon;
 
 final class TenantPlanResolver
 {
@@ -35,6 +35,12 @@ final class TenantPlanResolver
         return $latest !== null && self::isEffective($latest) ? $latest : null;
     }
 
+    /** A partially selected/unsaved model may omit the persisted start date. */
+    public static function periodStart(Subscription $subscription): ?Carbon
+    {
+        return isset($subscription->getAttributes()['starts_at']) ? $subscription->starts_at : null;
+    }
+
     public static function periodEnd(Subscription $subscription): ?Carbon
     {
         return $subscription->status === 'trialing'
@@ -57,7 +63,7 @@ final class TenantPlanResolver
                 return 'expired';
             }
 
-            if ($subscription->starts_at !== null && $subscription->starts_at->greaterThan($now)) {
+            if (self::periodStart($subscription)?->greaterThan($now) === true) {
                 return 'not_started';
             }
 

@@ -6,6 +6,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Support\TenantDomains;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -102,7 +103,7 @@ class TenantPoolService
                 $this->assertDomainAvailable($fullDomain);
 
                 $tenant->status = 'active';
-                $tenant->store_name = $this->storeName($slug, $storeName);
+                $tenant->setAttribute('store_name', $this->storeName($slug, $storeName));
                 $tenant->save();
 
                 $tenant->domains()->create(['domain' => $fullDomain]);
@@ -179,13 +180,13 @@ class TenantPoolService
             ->where('status', 'provisioning')
             ->where('updated_at', '<', now()->subMinutes($minutes))
             ->get()
-            ->reduce(function (int $removed, Tenant $tenant): int {
+            ->reduce(function (int $removed, Model $tenant): int {
                 try {
                     $tenant->delete();
 
                     return $removed + 1;
                 } catch (Throwable $exception) {
-                    Log::warning('Could not remove stale provisioning tenant '.$tenant->id.': '.$exception->getMessage());
+                    Log::warning('Could not remove stale provisioning tenant '.$tenant->getKey().': '.$exception->getMessage());
 
                     return $removed;
                 }

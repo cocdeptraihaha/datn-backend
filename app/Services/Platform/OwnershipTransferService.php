@@ -94,7 +94,7 @@ class OwnershipTransferService
             'impact' => [
                 'memberships' => [
                     ['user_id' => $current->user_id, 'change' => 'owner -> admin'],
-                    ['user_id' => $target->id, 'change' => ($targetMembership?->role ?? 'none').' -> owner'],
+                    ['user_id' => $target->id, 'change' => ($targetMembership->role ?? 'none').' -> owner'],
                 ],
                 'subscriptions_moved' => $subscriptionIds,
                 'existing_sessions' => 'Quyền của phiên cũ được kiểm lại theo membership mới ở request kế tiếp.',

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
+use Stancl\Tenancy\Contracts\TenantDatabaseManager;
 use Stancl\Tenancy\Database\Models\Domain;
 use Throwable;
 
@@ -91,7 +92,7 @@ class FashionPlatformProvisioner
     /**
      * Provision isolated SQLite shops (legacy two-shop or single NHỊP Daily) with domains and access.
      *
-     * @param  array<int, string>  $shops
+     * @param  array<int, mixed>  $shops  Raw shop identifiers are checked by resolveShops.
      * @return array<string, mixed>
      */
     public function provision(string $directoryOption, string $password, array $shops = self::SHOP_SLUGS): array
@@ -120,7 +121,7 @@ class FashionPlatformProvisioner
     }
 
     /**
-     * @param  array<int, string>  $shops
+     * @param  array<int, mixed>  $shops
      * @return array<int, string>
      */
     private function resolveShops(array $shops): array
@@ -434,8 +435,8 @@ class FashionPlatformProvisioner
         $from = explode('/', trim(str_replace('\\', '/', database_path()), '/'));
         $to = explode('/', trim($directory, '/'));
 
-        $fromDrive = strtolower((string) ($from[0] ?? ''));
-        $toDrive = strtolower((string) ($to[0] ?? ''));
+        $fromDrive = strtolower($from[0]);
+        $toDrive = strtolower($to[0]);
 
         if (preg_match('/^[a-z]:$/', $fromDrive) && preg_match('/^[a-z]:$/', $toDrive) && $fromDrive !== $toDrive) {
             throw new RuntimeException('Fashion database directory must be on the same drive as the application.');
@@ -571,6 +572,14 @@ class FashionPlatformProvisioner
         return $tenants;
     }
 
+    private function assertDatabaseCreated(TenantDatabaseManager $manager, string $name): void
+    {
+        // Query the database manager again after creation; its state may have changed.
+        if (! $manager->databaseExists($name)) {
+            throw new RuntimeException("Could not create fashion tenant database [{$name}].");
+        }
+    }
+
     /**
      * @param  array<int, string>  $shops
      */
@@ -584,9 +593,7 @@ class FashionPlatformProvisioner
             if (! $manager->databaseExists($databaseName)) {
                 $manager->createDatabase($tenant);
 
-                if (! $manager->databaseExists($databaseName)) {
-                    throw new RuntimeException("Could not create fashion tenant database [{$databaseName}].");
-                }
+                $this->assertDatabaseCreated($manager, $databaseName);
             }
         }
 

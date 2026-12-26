@@ -128,7 +128,6 @@ class GenerateProductEmbedding implements ShouldBeUniqueUntilProcessing, ShouldQ
             return true;
         }
 
-        return $connection !== null
-            && config('queue.connections.'.$connection.'.driver') === 'sync';
+        return config('queue.connections.'.$connection.'.driver') === 'sync';
     }
 }

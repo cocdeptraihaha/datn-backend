@@ -18,7 +18,7 @@ class FashionStorefrontTemplate
     /**
      * Validate a Puck published_data payload and normalize media references to catalog paths.
      *
-     * @param  array<string, mixed>  $data
+     * @param  array<array-key, mixed>  $data  Decoded JSON; lists and unsupported object keys are rejected.
      * @param  array<string, array<string, mixed>>  $files
      * @return array<string, mixed>
      */
@@ -89,7 +89,7 @@ class FashionStorefrontTemplate
      * Replace normalized catalog media references with tenant media IDs resolved during import.
      *
      * @param  array<string, mixed>  $normalized
-     * @param  callable(string, string): array{mediaId: int, alt: string}  $resolveMedia
+     * @param  callable(string, string): array<string, mixed>  $resolveMedia  Import callback; the tenant media ID is validated.
      * @return array<string, mixed>
      */
     public function finalize(array $normalized, callable $resolveMedia): array
@@ -331,7 +331,7 @@ class FashionStorefrontTemplate
     }
 
     /**
-     * @param  callable(string, string): array{mediaId: int, alt: string}  $resolveMedia
+     * @param  callable(string, string): array<string, mixed>  $resolveMedia  Import callback; the tenant media ID is validated.
      */
     private function finalizeNode(mixed $value, callable $resolveMedia): mixed
     {

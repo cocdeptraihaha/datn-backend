@@ -82,7 +82,7 @@ class SearchQueryNormalizer
 
                 $upper = mb_strtoupper($char);
 
-                if ($upper !== $char && $upper !== $asciiUpper && $upper !== $ascii) {
+                if ($upper !== $asciiUpper) {
                     $map[$upper] = $ascii;
                 }
             }

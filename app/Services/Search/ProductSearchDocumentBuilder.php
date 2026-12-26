@@ -102,7 +102,7 @@ class ProductSearchDocumentBuilder
     private function categoryName(Product $product): string
     {
         if ($product->relationLoaded('category')) {
-            return (string) ($product->category?->name ?? '');
+            return (string) ($product->category->name ?? '');
         }
 
         if (! $product->exists || $product->category_id === null) {
@@ -201,7 +201,7 @@ class ProductSearchDocumentBuilder
         foreach ($variants as $variant) {
             if ($variant->attributeValues->isNotEmpty()) {
                 foreach ($variant->attributeValues as $attributeValue) {
-                    $attributeName = $this->normalizeText((string) ($attributeValue->attribute?->name ?? ''));
+                    $attributeName = $this->normalizeText((string) ($attributeValue->attribute->name ?? ''));
                     $label = $this->normalizeText((string) ($attributeValue->label ?? ''));
                     $value = $this->normalizeText((string) ($attributeValue->value ?? ''));
                     $this->addAttributeValue($attributes, $attributeName, $label !== '' ? $label : $value, $seen);

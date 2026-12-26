@@ -9,6 +9,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Order;
 use App\Services\Orders\CustomerOrderActionService;
 use App\Services\Orders\OrderServiceRequestService;
+use App\Support\CustomerRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -65,7 +66,7 @@ class CustomerOrderActionController extends Controller
 
     private function ownedOrder(Request $request, string $orderNumber): Order
     {
-        return $request->user()->orders()
+        return CustomerRequest::customer($request)->orders()
             ->where('order_number', $orderNumber)
             ->firstOrFail();
     }

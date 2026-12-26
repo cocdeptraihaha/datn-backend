@@ -101,7 +101,7 @@ class AnalyticsService
             ->whereBetween('paid_at', [$fromDate->copy()->utc(), $toDate->copy()->utc()])
             ->selectRaw('count(*) as invoice_count, coalesce(sum(amount - coalesce(refunded_amount, 0)), 0) as net_collected')
             ->toBase()->first();
-        $saasCollected = round((float) ($sandboxInvoices?->net_collected ?? 0), 2);
+        $saasCollected = round((float) ($sandboxInvoices->net_collected ?? 0), 2);
 
         $openTickets = SupportTicket::query()->whereIn('status', ['open', 'pending'])->count();
         $resolvedTickets = SupportTicket::query()
@@ -173,7 +173,7 @@ class AnalyticsService
                 'trial_to_paid' => $trialToPaid,
                 'saas_revenue' => [
                     'collected_net_in_period' => $saasCollected,
-                    'paid_invoices' => (int) ($sandboxInvoices?->invoice_count ?? 0),
+                    'paid_invoices' => (int) ($sandboxInvoices->invoice_count ?? 0),
                     'environment' => 'sandbox',
                     'note' => 'Hoàn phí đã trừ; là số mô phỏng sandbox, không phải tiền thật.',
                 ],
@@ -224,11 +224,11 @@ class AnalyticsService
         $toUtc = $toDate->copy()->utc();
 
         $subscriptions = Subscription::query()->with('plan')->get();
-        $paidSubs = $subscriptions->filter(fn (Subscription $subscription) => (float) ($subscription->plan?->price ?? 0) > 0);
+        $paidSubs = $subscriptions->filter(fn (Subscription $subscription) => (float) ($subscription->plan->price ?? 0) > 0);
 
         $startTenantIds = $paidSubs
             ->filter(function (Subscription $subscription) use ($fromUtc) {
-                $startedBefore = $subscription->starts_at === null || $subscription->starts_at->lte($fromUtc);
+                $startedBefore = TenantPlanResolver::periodStart($subscription)?->lte($fromUtc) ?? true;
                 $activeAtStart = $subscription->ends_at === null
                     ? $subscription->status !== 'cancelled'
                     : $subscription->ends_at->gt($fromUtc);
@@ -294,7 +294,7 @@ class AnalyticsService
         }
 
         $converted = $cohort->filter(fn (Subscription $subscription) => $subscription->status === 'active'
-            && ((float) ($subscription->plan?->price ?? 0)) > 0)->count();
+            && ((float) ($subscription->plan->price ?? 0)) > 0)->count();
 
         return [
             'cohort' => $cohort->count(),
@@ -336,17 +336,17 @@ class AnalyticsService
                 sum(case when source_status = 'ok' then sandbox_paid_amount else 0 end) as sandbox_amount")
             ->toBase()->first();
 
-        $recorded = (int) ($row?->recorded ?? 0);
-        $okCount = (int) ($row?->ok_count ?? 0);
+        $recorded = (int) ($row->recorded ?? 0);
+        $okCount = (int) ($row->ok_count ?? 0);
         $missing = max(0, $expectedTenantDays - $recorded) + ($recorded - $okCount);
         $partial = $expectedTenantDays > 0 && $missing > 0;
         $available = $okCount > 0;
-        $tenantsMeasured = (int) ($row?->tenants_measured ?? 0);
+        $tenantsMeasured = (int) ($row->tenants_measured ?? 0);
 
-        $orders = (int) ($row?->orders_total ?? 0);
-        $gmv = round((float) ($row?->gmv_total ?? 0), 2);
-        $sandboxPaidOrders = (int) ($row?->sandbox_orders ?? 0);
-        $sandboxPaidAmount = round((float) ($row?->sandbox_amount ?? 0), 2);
+        $orders = (int) ($row->orders_total ?? 0);
+        $gmv = round((float) ($row->gmv_total ?? 0), 2);
+        $sandboxPaidOrders = (int) ($row->sandbox_orders ?? 0);
+        $sandboxPaidAmount = round((float) ($row->sandbox_amount ?? 0), 2);
         $nonSandboxGmv = round($gmv - $sandboxPaidAmount, 2);
 
         return [

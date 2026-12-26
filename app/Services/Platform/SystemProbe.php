@@ -17,7 +17,7 @@ class SystemProbe
 
         $load = @sys_getloadavg();
 
-        if (! is_array($load) || ($load[0] ?? null) === false) {
+        if (! is_array($load)) {
             return null;
         }
 

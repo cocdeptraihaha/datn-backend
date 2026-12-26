@@ -52,7 +52,7 @@ class AiLayoutThumbnailer
         $diskName = $media->disk;
         $path = $media->path;
 
-        if (! is_string($diskName) || ! in_array($diskName, self::TRUSTED_DISKS, true)) {
+        if (! in_array($diskName, self::TRUSTED_DISKS, true)) {
             return null;
         }
 
@@ -75,7 +75,7 @@ class AiLayoutThumbnailer
 
             $size = $disk->size($path);
 
-            if (! is_int($size) || $size <= 0 || $size > self::MAX_SOURCE_BYTES) {
+            if ($size <= 0 || $size > self::MAX_SOURCE_BYTES) {
                 return null;
             }
 
@@ -94,9 +94,9 @@ class AiLayoutThumbnailer
             return null;
         }
 
-        $width = (int) ($info[0] ?? 0);
-        $height = (int) ($info[1] ?? 0);
-        $mime = is_string($info['mime'] ?? null) ? strtolower($info['mime']) : '';
+        $width = $info[0];
+        $height = $info[1];
+        $mime = strtolower($info['mime']);
 
         if (
             $width <= 0
@@ -160,9 +160,7 @@ class AiLayoutThumbnailer
                 imagedestroy($target);
             }
 
-            if ($source instanceof \GdImage) {
-                imagedestroy($source);
-            }
+            imagedestroy($source);
         }
     }
 

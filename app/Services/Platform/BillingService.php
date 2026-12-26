@@ -476,7 +476,7 @@ class BillingService
                 'subscription_id' => (int) $locked->id,
                 'tenant_id' => (string) $locked->tenant_id,
                 'invoice_id' => (int) $paid['invoice']->id,
-                'transaction_id' => $paid['transaction']?->id,
+                'transaction_id' => $paidTransaction->id,
                 'billing_start' => $context['billing_start'],
                 'billing_end' => $context['billing_end'],
                 'amount' => (string) $paid['invoice']->amount,
@@ -631,7 +631,7 @@ class BillingService
         $payload = [
             'subscription_id' => (int) $subscription->id,
             'tenant_id' => (string) $subscription->tenant_id,
-            'plan_id' => $subscription->plan_id === null ? null : (int) $subscription->plan_id,
+            'plan_id' => isset($subscription->getAttributes()['plan_id']) ? (int) $subscription->plan_id : null,
             'ends_at' => $subscription->ends_at?->toDateTimeString(),
             'billing_start' => $billingStart,
             'billing_end' => $billingEnd,
@@ -671,7 +671,7 @@ class BillingService
                 'provider' => $provider,
                 'event_id' => $eventId,
                 'type' => $type,
-                'platform_invoice_id' => $invoice?->id ?? $invoiceId,
+                'platform_invoice_id' => $invoice->id ?? $invoiceId,
                 'payload' => $this->audit->redact($payload),
                 'processed_at' => now(),
             ]);
@@ -737,7 +737,7 @@ class BillingService
                 }
             }
 
-            $event->forceFill(['outcome' => $outcome, 'platform_invoice_id' => $invoice?->id ?? $invoiceId])->save();
+            $event->forceFill(['outcome' => $outcome, 'platform_invoice_id' => $invoice->id ?? $invoiceId])->save();
 
             $this->audit->record($actor, 'billing.gateway_event', 'saas_gateway_event', $event->id, 'success', null, [
                 'provider' => $provider,
@@ -1016,7 +1016,7 @@ class BillingService
                 ->orderByDesc('id')
                 ->first();
 
-            if ((string) ($latest?->id ?? '') !== (string) ($invoice->source_subscription_id ?? '')) {
+            if ((string) ($latest->id ?? '') !== (string) ($invoice->source_subscription_id ?? '')) {
                 return ['ok' => false, 'issue' => 'plan_superseded', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
             }
 

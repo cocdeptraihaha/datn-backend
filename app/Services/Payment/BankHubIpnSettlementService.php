@@ -36,12 +36,12 @@ class BankHubIpnSettlementService
         $tenant = null;
 
         if ($transaction['transfer_type'] === 'credit') {
-            preg_match_all(
+            $count = preg_match_all(
                 '/(?<![A-Z0-9])BH([1-9][0-9]{0,17})X[A-F0-9]{16}(?![A-Z0-9])/',
                 strtoupper(($transaction['payment_code'] ?? '').' '.($transaction['content'] ?? '')),
                 $matches,
             );
-            $codes = array_values(array_unique($matches[0] ?? []));
+            $codes = $count === false ? [] : array_values(array_unique($matches[0]));
 
             if (count($codes) === 1) {
                 $transferCode = $codes[0];
@@ -243,7 +243,7 @@ class BankHubIpnSettlementService
                         $whole,
                         $transaction,
                         $payment?->account_xid === strtolower((string) $transaction['bank_account_xid'])
-                            && $payment?->account_number === $transaction['account_number'],
+                            && $payment->account_number === $transaction['account_number'],
                     );
                 });
             });

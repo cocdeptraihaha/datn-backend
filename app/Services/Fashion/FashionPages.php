@@ -16,7 +16,7 @@ class FashionPages
     ) {}
 
     /**
-     * @param  array<int, string>  $bannerUrls
+     * @param  array<int, mixed>  $bannerUrls  Catalog input; every URL is validated below.
      * @param  array<string, mixed>|null  $homepageTemplate  Finalized Puck published_data for the NHỊP Daily home page.
      */
     public function build(string $shopSlug, array $bannerUrls, ?array $homepageTemplate = null): void
@@ -56,7 +56,7 @@ class FashionPages
             $replaced = false;
 
             foreach ($definitions as $index => $definition) {
-                if (($definition['slug'] ?? null) !== 'home') {
+                if ($definition['slug'] !== 'home') {
                     continue;
                 }
 

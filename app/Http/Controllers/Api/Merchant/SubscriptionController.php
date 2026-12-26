@@ -88,8 +88,8 @@ class SubscriptionController extends Controller
 
         return ApiResponse::item([
             'subscription' => $effective ? $this->subscriptions->row($effective) : null,
-            'status' => $effective?->status ?? TenantPlanResolver::status(TenantPlanResolver::latest($tenant)),
-            'renewal_reminders_enabled' => (bool) ($effective?->renewal_reminders_enabled ?? false),
+            'status' => $effective->status ?? TenantPlanResolver::status(TenantPlanResolver::latest($tenant)),
+            'renewal_reminders_enabled' => (bool) ($effective->renewal_reminders_enabled ?? false),
             'can_manage_renewal_reminders' => $this->reminders->canManage($effective, $request->user(), (string) $tenant->id),
             'renewal_reminder' => $isOwner && $effective !== null ? $this->reminders->reminderFor($effective) : null,
         ]);

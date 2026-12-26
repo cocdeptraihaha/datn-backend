@@ -920,7 +920,7 @@ class FashionPageBuilder
 
         $product = $this->findProductByKeywords($context, $keywords);
 
-        if ($product !== null && is_string($product->slug) && $product->slug !== '') {
+        if ($product !== null && $product->slug !== '') {
             return '/products/'.$product->slug;
         }
 
@@ -938,7 +938,7 @@ class FashionPageBuilder
 
         $product = $this->findProductByKeywords($context, ['linen']);
 
-        if ($product !== null && is_string($product->slug) && $product->slug !== '') {
+        if ($product !== null && $product->slug !== '') {
             return '/products/'.$product->slug;
         }
 

@@ -68,8 +68,8 @@ class TenantExportController extends Controller
             $storeName = (string) ($tenant->store_name ?? $tenant->id);
             $domains = $tenant->domains->pluck('domain')->implode(', ');
             $owners = $tenant->users->where('pivot.role', 'owner')->pluck('email')->implode(', ');
-            $plan = $tenant->activeSubscription?->plan?->name ?? '';
-            $subscriptionStatus = $tenant->activeSubscription?->status ?? 'none';
+            $plan = $tenant->activeSubscription->plan->name ?? '';
+            $subscriptionStatus = $tenant->activeSubscription->status ?? 'none';
 
             $lines[] = $this->csvLine([
                 (string) $tenant->id,

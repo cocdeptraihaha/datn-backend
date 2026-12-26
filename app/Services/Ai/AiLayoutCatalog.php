@@ -177,14 +177,14 @@ class AiLayoutCatalog
                 ? $product->category
                 : null;
             $categoryName = $category !== null ? $this->clean($category->name, 120) : null;
-            $categorySlug = $category !== null && is_string($category->slug) && $category->slug !== ''
+            $categorySlug = $category !== null && $category->slug !== ''
                 ? $category->slug
                 : null;
             $description = $this->clean($product->description, 400);
             $imageMedia = null;
 
             if ($canMedia) {
-                $imageMedia = $product->thumbnail?->media ?? $product->images->first()?->media;
+                $imageMedia = $product->thumbnail->media ?? $product->images->first()?->media;
 
                 if ($imageMedia instanceof Media && $this->isTrustedImage($imageMedia)) {
                     $productMedia[(int) $imageMedia->id] ??= [
@@ -245,7 +245,7 @@ class AiLayoutCatalog
 
         foreach ($rows as $index => $category) {
             $name = $this->clean($category->name, 120);
-            $slug = is_string($category->slug) ? trim($category->slug) : '';
+            $slug = trim($category->slug);
 
             if ($name === null || $slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
                 continue;
@@ -253,7 +253,6 @@ class AiLayoutCatalog
 
             $parent = $category->parent;
             $parentSlug = $parent instanceof Category
-                && is_string($parent->slug)
                 && preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $parent->slug) === 1
                 ? $parent->slug
                 : null;
@@ -496,7 +495,7 @@ class AiLayoutCatalog
             return false;
         }
 
-        if (! is_string($media->disk) || ! in_array($media->disk, ['public', 'r2'], true)) {
+        if (! in_array($media->disk, ['public', 'r2'], true)) {
             return false;
         }
 

@@ -93,9 +93,7 @@ class ResourceOverviewService
         $timestamps = [];
         foreach ($slice as [$tenant, $entry]) {
             $rows[] = $this->row($tenant, $entry['report']);
-            if (is_string($entry['generated_at'] ?? null)) {
-                $timestamps[] = $entry['generated_at'];
-            }
+            $timestamps[] = $entry['generated_at'];
         }
 
         $payload = [

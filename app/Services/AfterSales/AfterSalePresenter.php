@@ -12,15 +12,14 @@ class AfterSalePresenter
     public function __construct(private readonly AfterSaleEvidenceService $evidence) {}
 
     /**
-     * @param  array{type:string, customer_id?:int|null, role?:string|null, user_id?:int|null, permissions?:array<int,string>}  $viewer
+     * @param  array{type?:string, customer_id?:int|null, role?:string|null, user_id?:int|null, permissions?:array<int,string>}  $viewer
      * @return array<string, mixed>
      */
     public function present(AfterSaleRequest $request, array $viewer): array
     {
         $request->loadMissing(['order', 'items', 'evidence', 'events', 'refund', 'exchangeOrder']);
 
-        $type = (string) ($viewer['type'] ?? 'merchant');
-        $isCustomer = $type === 'customer';
+        $isCustomer = ($viewer['type'] ?? '') === 'customer';
         $role = (string) ($viewer['role'] ?? '');
         $permissions = (array) ($viewer['permissions'] ?? []);
         $isOwner = ! $isCustomer && $role === 'owner';
@@ -131,9 +130,9 @@ class AfterSalePresenter
             'id' => (int) $request->id,
             'request_number' => (string) $request->request_number,
             'order_id' => (int) $request->order_id,
-            'order_number' => (string) ($request->order?->order_number ?? ''),
+            'order_number' => (string) ($request->order->order_number ?? ''),
             'customer_id' => $request->customer_id === null ? null : (int) $request->customer_id,
-            'customer_name' => (string) ($request->order?->customer_name ?? ''),
+            'customer_name' => (string) ($request->order->customer_name ?? ''),
             'customer_email' => $request->order?->customer_email,
             'customer_phone' => $request->order?->customer_phone,
             'type' => (string) $request->type,
@@ -197,7 +196,7 @@ class AfterSalePresenter
     }
 
     /**
-     * @param  array{type:string, customer_id?:int|null, role?:string|null, user_id?:int|null, permissions?:array<int,string>}  $viewer
+     * @param  array{type?:string, customer_id?:int|null, role?:string|null, user_id?:int|null, permissions?:array<int,string>}  $viewer
      * @return array<int, string>
      */
     private function allowedActions(AfterSaleRequest $request, array $viewer): array

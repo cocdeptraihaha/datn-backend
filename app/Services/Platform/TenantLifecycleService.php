@@ -29,7 +29,7 @@ class TenantLifecycleService
 
     public function create(array $data, User $actor): Tenant
     {
-        $owner = $this->resolveOwner($data ?? []);
+        $owner = $this->resolveOwner($data);
 
         if ($owner->isLocked()) {
             throw ValidationException::withMessages(['owner_user_id' => ['Tài khoản chủ shop đang bị khóa.']]);

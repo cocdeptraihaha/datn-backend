@@ -24,7 +24,7 @@ class ServerTiming
 
         DB::listen(function (QueryExecuted $query) use (&$dbMs, &$queries, &$details): void {
             $dbMs += $query->time;
-            $connection = $query->connectionName ?? 'other';
+            $connection = $query->connectionName;
             $queries[array_key_exists($connection, $queries) ? $connection : 'other']++;
             if (count($details) < 20) {
                 $details[] = sprintf(

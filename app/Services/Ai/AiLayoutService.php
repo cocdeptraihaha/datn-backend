@@ -224,7 +224,7 @@ class AiLayoutService
             $catalog !== null ? $catalog['thumbnails'] : [],
         );
 
-        if ($data === null || ! is_array($data)) {
+        if ($data === null) {
             $this->fail();
         }
 
@@ -571,7 +571,7 @@ class AiLayoutService
     }
 
     /**
-     * @param  array{nodes?: array<int, array<string, mixed>>, colors?: array<string, string>}  $context
+     * @param  array<string, mixed>  $context  Normalizes the containers even if a non-HTTP caller supplies malformed data.
      * @return array{nodes: array<int, array<string, mixed>>, colors: array<string, string>}
      */
     private function normalizeContext(array $context): array
@@ -1247,10 +1247,6 @@ class AiLayoutService
             $mediaId = null;
             $rawMedia = $row['media_id'] ?? 0;
 
-            if ($rawMedia === null) {
-                $rawMedia = 0;
-            }
-
             if (! is_int($rawMedia) || $rawMedia < 0) {
                 $this->fail();
             }
@@ -1432,10 +1428,6 @@ class AiLayoutService
                 'cta' => $cta,
                 'media_id' => null,
             ];
-        }
-
-        if ($generated === []) {
-            $this->fail();
         }
 
         $sections = [];

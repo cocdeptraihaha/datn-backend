@@ -22,7 +22,7 @@ class StaffInvitationResource extends JsonResource
             $status = 'accepted';
         } elseif ($this->revoked_at !== null) {
             $status = 'revoked';
-        } elseif ($this->expires_at !== null && $this->expires_at->isPast()) {
+        } elseif (isset($this->getAttributes()['expires_at']) && $this->expires_at->isPast()) {
             $status = 'expired';
         }
 

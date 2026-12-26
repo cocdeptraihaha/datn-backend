@@ -30,7 +30,7 @@ class AiSettingsController extends Controller
     {
         $input = $request->all();
 
-        if (! is_array($input) || array_diff(array_keys($input), AiCapabilityMap::SETTING_KEYS) !== []) {
+        if (array_diff(array_keys($input), AiCapabilityMap::SETTING_KEYS) !== []) {
             throw ValidationException::withMessages([
                 'settings' => ['Chỉ chấp nhận đúng các khóa cài đặt AI.'],
             ]);

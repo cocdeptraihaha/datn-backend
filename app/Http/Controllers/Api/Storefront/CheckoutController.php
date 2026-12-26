@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Storefront;
 
 use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Controller;
+use App\Http\PersistedAccessToken;
 use App\Http\Requests\Tenant\PlaceOrderRequest;
 use App\Http\Requests\Tenant\QuoteRequest;
 use App\Http\Resources\OrderResource;
@@ -27,7 +28,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
-use Laravel\Sanctum\PersonalAccessToken;
 
 class CheckoutController extends Controller
 {
@@ -218,9 +218,9 @@ class CheckoutController extends Controller
             abort(403, 'Forbidden.');
         }
 
-        $token = $account->currentAccessToken();
+        $token = PersistedAccessToken::from($account->currentAccessToken());
 
-        if (! $token instanceof PersonalAccessToken) {
+        if ($token === null) {
             abort(403, 'Forbidden.');
         }
 

@@ -525,7 +525,7 @@ class FashionCatalogImporter
             $builder = app($key);
         }
 
-        if (! is_object($builder) || ! method_exists($builder, 'build')) {
+        if (! is_callable([$builder, 'build'])) {
             throw new RuntimeException('App\\Services\\Fashion\\FashionPages is unavailable to build storefront pages.');
         }
 

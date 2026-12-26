@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\PersistedAccessToken;
 use App\Models\CustomerAccount;
 use App\Models\User;
 use Closure;
@@ -12,7 +13,7 @@ class RestrictTokenActor
 {
     public function handle(Request $request, Closure $next, string $actor): Response
     {
-        $user = $request->user();
+        $user = ($request->getUserResolver())(null);
 
         $allowed = match ($actor) {
             'merchant' => $user instanceof User,
@@ -21,7 +22,7 @@ class RestrictTokenActor
         };
 
         if ($allowed && $user instanceof User && $user->isLocked()) {
-            $user->currentAccessToken()?->delete();
+            PersistedAccessToken::from($user->currentAccessToken())?->delete();
 
             return response()->json([
                 'message' => 'Tài khoản đã bị khóa.',

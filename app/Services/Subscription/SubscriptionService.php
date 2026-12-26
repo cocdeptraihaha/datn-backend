@@ -7,7 +7,8 @@ use App\Models\PlatformInvoice;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
-use Illuminate\Support\Carbon;
+use App\Services\Platform\TenantPlanResolver;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -59,7 +60,7 @@ class SubscriptionService
 
     public function status(?Subscription $subscription): string
     {
-        return $subscription?->status ?? 'none';
+        return $subscription->status ?? 'none';
     }
 
     public function trialAvailable(User $user): bool
@@ -147,10 +148,11 @@ class SubscriptionService
 
             $subscription->forceFill(['tenant_id' => $tenant->id])->save();
 
-            if ($subscription->status === self::ACTIVE && $subscription->starts_at && $subscription->ends_at) {
+            $startsAt = TenantPlanResolver::periodStart($subscription);
+            if ($subscription->status === self::ACTIVE && $startsAt !== null && $subscription->ends_at !== null) {
                 $this->recordInvoice(
                     $subscription,
-                    $subscription->starts_at->copy(),
+                    $startsAt->copy(),
                     $subscription->ends_at->copy(),
                     'Kích hoạt cửa hàng '.$tenant->id,
                 );
@@ -184,7 +186,7 @@ class SubscriptionService
     private function usable(Subscription $subscription): bool
     {
         if (! in_array($subscription->status, [self::TRIALING, self::ACTIVE], true) || $subscription->plan === null
-            || ($subscription->starts_at !== null && $subscription->starts_at->isFuture())) {
+            || TenantPlanResolver::periodStart($subscription)?->isFuture() === true) {
             return false;
         }
 
@@ -273,7 +275,7 @@ class SubscriptionService
 
     private function trialDays(?Plan $plan = null): int
     {
-        return ($plan?->trial_days ?? 0) > 0 ? (int) $plan->trial_days : max(1, (int) config('subscription.trial_days', 7));
+        return ($plan->trial_days ?? 0) > 0 ? (int) $plan->trial_days : max(1, (int) config('subscription.trial_days', 7));
     }
 
     private function recordInvoice(

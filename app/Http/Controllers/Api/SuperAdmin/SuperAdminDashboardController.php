@@ -188,7 +188,7 @@ class SuperAdminDashboardController extends Controller
         foreach ($labels as $index => $label) {
             $months[] = [
                 'month' => $label,
-                'amount' => round((float) ($row?->{'plan_fee_sum_'.$index} ?? 0), 2),
+                'amount' => round((float) ($row->{'plan_fee_sum_'.$index} ?? 0), 2),
             ];
         }
 

@@ -9,6 +9,7 @@ use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\BankHubPayment;
 use App\Models\Order;
+use App\Support\CustomerRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +23,7 @@ class PaymentResumeController extends Controller
         }
 
         $orderId = (int) $id;
-        $customer = $request->user();
+        $customer = CustomerRequest::customer($request);
 
         if ($customer->orders()->whereKey($orderId)->first() === null) {
             abort(404);
