@@ -17,7 +17,6 @@ use App\Services\Platform\AnalyticsService;
 use App\Services\Platform\PlatformStatsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 
 class SuperAdminDashboardController extends Controller
 {
@@ -32,6 +31,7 @@ class SuperAdminDashboardController extends Controller
             'extended' => 'nullable|boolean',
             'from' => 'nullable|date_format:Y-m-d',
             'to' => 'nullable|date_format:Y-m-d',
+            'all_time' => 'nullable|boolean',
         ]);
 
         $totalTenants = Tenant::assigned()->count();
@@ -92,8 +92,8 @@ class SuperAdminDashboardController extends Controller
             'plan_fees' => ['months' => $this->planFees()],
         ];
 
-        if ($request->boolean('extended') || $request->filled('from') || $request->filled('to')) {
-            $extended = $this->extendedPayload($request);
+        if ($request->boolean('extended') || $request->filled('from') || $request->filled('to') || $request->boolean('all_time')) {
+            $extended = $this->extendedPayload($request, $counts);
             $periodMetrics = $extended['period_metrics'] ?? [];
             unset($extended['period_metrics']);
             $payload['metrics'] = array_merge($payload['metrics'], $periodMetrics);
@@ -106,61 +106,39 @@ class SuperAdminDashboardController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function extendedPayload(Request $request): array
+    private function extendedPayload(Request $request, array $counts): array
     {
-        $timezone = 'Asia/Ho_Chi_Minh';
-        $to = $request->filled('to') ? Carbon::parse($request->input('to'), $timezone)->endOfDay() : now($timezone)->endOfDay();
-        $from = $request->filled('from') ? Carbon::parse($request->input('from'), $timezone)->startOfDay() : $to->copy()->subDays(29)->startOfDay();
-
-        if ($from->greaterThan($to)) {
-            [$from, $to] = [$to->copy()->startOfDay(), $from->copy()->endOfDay()];
-        }
-
-        $tenants = Tenant::assigned()->with('domains')->get();
-        $growth = [];
-
-        foreach ($tenants as $tenant) {
-            $assignedAt = $this->stats->assignedAt($tenant);
-
-            if ($assignedAt->greaterThanOrEqualTo($from) && $assignedAt->lessThanOrEqualTo($to)) {
-                $key = $assignedAt->copy()->setTimezone($timezone)->toDateString();
-                $growth[$key] = ($growth[$key] ?? 0) + 1;
-            }
-        }
-
-        ksort($growth);
-        $growthSeries = collect($growth)->map(fn ($count, $date) => ['date' => $date, 'new_tenants' => $count])->values()->all();
-
-        $analytics = $this->analytics->report($from->toDateString(), $to->toDateString());
+        $analytics = $this->analytics->report(
+            $request->input('from'),
+            $request->input('to'),
+            $request->boolean('all_time'),
+        );
 
         $openTickets = SupportTicket::query()->whereIn('status', ['open', 'pending'])->count();
         $openSystemAlerts = SystemAlert::query()->where('status', 'open')->count();
 
         $alerts = array_values(array_filter([
-            $this->stats->tenantAndSubscriptionCounts()['expired_tenants'] > 0
-                ? ['type' => 'expired_subscriptions', 'count' => $this->stats->tenantAndSubscriptionCounts()['expired_tenants']]
+            $counts['expired_tenants'] > 0
+                ? ['type' => 'expired_subscriptions', 'count' => $counts['expired_tenants']]
                 : null,
-            $this->stats->tenantAndSubscriptionCounts()['suspended_tenants'] > 0
-                ? ['type' => 'suspended_tenants', 'count' => $this->stats->tenantAndSubscriptionCounts()['suspended_tenants']]
+            $counts['suspended_tenants'] > 0
+                ? ['type' => 'suspended_tenants', 'count' => $counts['suspended_tenants']]
                 : null,
             $openTickets > 0 ? ['type' => 'open_support_tickets', 'count' => $openTickets] : null,
             $openSystemAlerts > 0 ? ['type' => 'open_system_alerts', 'count' => $openSystemAlerts] : null,
         ]));
 
         return [
-            'period' => [
-                'from' => $from->toDateString(),
-                'to' => $to->toDateString(),
-                'timezone' => $timezone,
-            ],
+            'period' => $analytics['period'],
             'period_metrics' => [
-                'new_tenants_in_period' => array_sum(array_column($growthSeries, 'new_tenants')),
-                'new_users_in_period' => User::query()
-                    ->whereBetween('created_at', [$from->copy()->utc(), $to->copy()->utc()])
-                    ->count(),
+                'new_tenants_in_period' => $analytics['kpis']['tenants']['new_in_period'],
+                'new_users_in_period' => $analytics['kpis']['users']['new_in_period'],
+                'mrr' => $analytics['kpis']['subscriptions']['mrr'],
+                'arr' => $analytics['kpis']['subscriptions']['arr'],
             ],
             'subscription_status' => $analytics['kpis']['subscriptions']['states'],
-            'growth' => $growthSeries,
+            'growth' => $analytics['growth'],
+            'growth_granularity' => $analytics['growth_granularity'],
             'alerts' => $alerts,
             'support' => [
                 'open_tickets' => $openTickets,
@@ -197,6 +175,7 @@ class SuperAdminDashboardController extends Controller
         }
 
         $row = PlatformInvoice::query()
+            ->where('environment', 'sandbox')
             ->where('status', 'paid')
             ->whereNotNull('paid_at')
             ->where('paid_at', '>=', $first->utc()->toDateTimeString())

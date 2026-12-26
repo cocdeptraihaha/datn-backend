@@ -9,17 +9,20 @@ use App\Models\Tenant;
 use App\Models\TenantDailyMetric;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Stancl\Tenancy\Database\Models\Domain;
 
 class AnalyticsService
 {
     /**
      * @return array<string, mixed>
      */
-    public function report(?string $from, ?string $to): array
+    public function report(?string $from, ?string $to, bool $allTime = false): array
     {
         $timezone = 'Asia/Ho_Chi_Minh';
-        $toDate = $to ? Carbon::parse($to, $timezone)->endOfDay() : now($timezone)->endOfDay();
-        $fromDate = $from ? Carbon::parse($from, $timezone)->startOfDay() : $toDate->copy()->subDays(29)->startOfDay();
+        $toDate = ! $allTime && $to ? Carbon::parse($to, $timezone)->endOfDay() : now($timezone)->endOfDay();
+        $fromDate = $allTime
+            ? $this->earliestReportDate($toDate)
+            : ($from ? Carbon::parse($from, $timezone)->startOfDay() : $toDate->copy()->subDays(29)->startOfDay());
 
         if ($fromDate->greaterThan($toDate)) {
             [$fromDate, $toDate] = [$toDate->copy()->startOfDay(), $fromDate->copy()->endOfDay()];
@@ -28,21 +31,38 @@ class AnalyticsService
         $tenants = Tenant::query()->assigned()->with(['domains', 'subscriptions.plan'])->get();
 
         $stats = app(PlatformStatsService::class);
-        $tenantRows = [];
-        $newTenants = 0;
+        // Use the same assigned-at definition for both the KPI and growth buckets.
+        // Long reports use progressively coarser buckets instead of materializing every day.
+        $days = (int) $fromDate->diffInDays($toDate);
+        $granularity = $days <= 90 ? 'day' : ($days <= 365 * 5 ? 'month' : ($days <= 365 * 60 ? 'year' : 'decade'));
+        $growth = [];
 
         foreach ($tenants as $tenant) {
-            $assignedAt = $stats->assignedAt($tenant);
-            $tenantRows[] = [
-                'id' => $tenant->id,
-                'status' => $tenant->status,
-                'assigned_at' => $assignedAt,
-            ];
+            $assignedAt = $stats->assignedAt($tenant)->copy()->setTimezone($timezone);
 
-            if ($assignedAt->betweenIncluded($fromDate->copy()->setTimezone($assignedAt->timezone), $toDate->copy()->setTimezone($assignedAt->timezone))) {
-                $newTenants++;
+            if ($assignedAt->betweenIncluded($fromDate, $toDate)) {
+                $key = match ($granularity) {
+                    'day' => $assignedAt->toDateString(),
+                    'month' => $assignedAt->format('Y-m'),
+                    'year' => $assignedAt->format('Y'),
+                    default => (string) ((int) floor($assignedAt->year / 10) * 10),
+                };
+                $growth[$key] = ($growth[$key] ?? 0) + 1;
             }
         }
+
+        ksort($growth);
+        $growthSeries = collect($growth)->map(fn (int $count, $bucket) => [
+            'date' => $granularity === 'day' ? (string) $bucket : null,
+            'label' => match ($granularity) {
+                'month' => Carbon::createFromFormat('!Y-m', (string) $bucket, $timezone)->format('m/Y'),
+                'year' => (string) $bucket,
+                'decade' => $bucket.'–'.((int) $bucket + 9),
+                default => null,
+            },
+            'new_tenants' => $count,
+        ])->values()->all();
+        $newTenants = array_sum($growth);
 
         $tenantStatus = [
             'active' => $tenants->where('status', 'active')->count(),
@@ -72,13 +92,16 @@ class AnalyticsService
         $retention = $this->retentionMetrics($tenants, $fromDate, $toDate);
         $trialToPaid = $this->trialToPaidMetrics($fromDate, $toDate);
 
-        $invoices = PlatformInvoice::query()
+        // Platform billing is currently sandbox-only. Do not mix any differently
+        // labelled invoice with the synthetic receipt KPI.
+        $sandboxInvoices = PlatformInvoice::query()
+            ->where('environment', 'sandbox')
             ->where('status', 'paid')
             ->whereNotNull('paid_at')
             ->whereBetween('paid_at', [$fromDate->copy()->utc(), $toDate->copy()->utc()])
-            ->get(['amount', 'refunded_amount', 'environment']);
-
-        $saasCollected = round((float) $invoices->sum(fn (PlatformInvoice $invoice) => (float) $invoice->amount - (float) $invoice->refunded_amount), 2);
+            ->selectRaw('count(*) as invoice_count, coalesce(sum(amount - coalesce(refunded_amount, 0)), 0) as net_collected')
+            ->toBase()->first();
+        $saasCollected = round((float) ($sandboxInvoices?->net_collected ?? 0), 2);
 
         $openTickets = SupportTicket::query()->whereIn('status', ['open', 'pending'])->count();
         $resolvedTickets = SupportTicket::query()
@@ -96,7 +119,7 @@ class AnalyticsService
             );
         }
 
-        $commerce = $this->commerceMetrics($tenants, $fromDate, $toDate);
+        $commerce = $this->commerceMetrics($tenants, $fromDate, $toDate, $allTime);
 
         $partialSources = [];
         if ($commerce['partial']) {
@@ -119,9 +142,12 @@ class AnalyticsService
                 'from' => $fromDate->toDateString(),
                 'to' => $toDate->toDateString(),
                 'timezone' => $timezone,
+                'all_time' => $allTime,
                 'currency' => (string) config('subscription.currency', 'VND'),
                 'generated_at' => now()->toIso8601String(),
             ],
+            'growth' => $growthSeries,
+            'growth_granularity' => $granularity,
             'kpis' => [
                 'tenants' => [
                     'total' => $tenants->count(),
@@ -147,7 +173,7 @@ class AnalyticsService
                 'trial_to_paid' => $trialToPaid,
                 'saas_revenue' => [
                     'collected_net_in_period' => $saasCollected,
-                    'paid_invoices' => $invoices->count(),
+                    'paid_invoices' => (int) ($sandboxInvoices?->invoice_count ?? 0),
                     'environment' => 'sandbox',
                     'note' => 'Hoàn phí đã trừ; là số mô phỏng sandbox, không phải tiền thật.',
                 ],
@@ -160,6 +186,33 @@ class AnalyticsService
             ],
             'partial_sources' => $partialSources,
         ];
+    }
+
+    /** Start at the earliest actual record among the report's sources (including
+     * the oldest domain of assigned tenants). Empty reports use today, not a
+     * fabricated historical date. All-time reports end today in Vietnam time.
+     */
+    private function earliestReportDate(Carbon $toDate): Carbon
+    {
+        $assignedIds = Tenant::query()->assigned()->select('id');
+        $earliest = [
+            Tenant::query()->assigned()->min('created_at'),
+            Domain::query()->whereIn('tenant_id', clone $assignedIds)->min('created_at'),
+            User::query()->min('created_at'),
+            Subscription::query()->min('starts_at'),
+            PlatformInvoice::query()->where('status', 'paid')->min('paid_at'),
+            SupportTicket::query()->min('resolved_at'),
+        ];
+        $timezone = $toDate->timezone;
+        $dates = collect($earliest)->filter()->map(fn ($value) => Carbon::parse($value, 'UTC')->setTimezone($timezone)->startOfDay());
+        // metric_date is already a local calendar day, not a UTC timestamp.
+        $metricDate = TenantDailyMetric::query()->whereIn('tenant_id', $assignedIds)->min('metric_date');
+        if ($metricDate !== null) {
+            $dates->push(Carbon::parse($metricDate, $timezone)->startOfDay());
+        }
+        $dates->push($toDate->copy()->startOfDay());
+
+        return $dates->sort()->first();
     }
 
     /**
@@ -254,37 +307,54 @@ class AnalyticsService
     /**
      * @return array<string, mixed>
      */
-    private function commerceMetrics($tenants, Carbon $fromDate, Carbon $toDate): array
+    private function commerceMetrics($tenants, Carbon $fromDate, Carbon $toDate, bool $allTime): array
     {
         $tenantIds = $tenants->pluck('id')->map(fn ($id) => (string) $id)->values();
         $days = (int) max(1, $fromDate->copy()->startOfDay()->diffInDays($toDate->copy()->startOfDay()) + 1);
         $expectedTenantDays = $tenantIds->count() * $days;
 
-        $rows = TenantDailyMetric::query()
+        if ($allTime) {
+            // A shop is not expected to have daily metrics from before it was assigned.
+            $stats = app(PlatformStatsService::class);
+            $expectedTenantDays = $tenants->sum(function (Tenant $tenant) use ($stats, $fromDate, $toDate) {
+                $start = $stats->assignedAt($tenant)->copy()->setTimezone($fromDate->timezone)->startOfDay()->max($fromDate);
+
+                return $start->gt($toDate) ? 0 : (int) ($start->diffInDays($toDate->copy()->startOfDay()) + 1);
+            });
+        }
+
+        // Aggregate in SQL; an all-time report must not keep every daily metric in PHP memory.
+        $row = TenantDailyMetric::query()
             ->whereIn('tenant_id', $tenantIds)
             ->whereDate('metric_date', '>=', $fromDate->toDateString())
             ->whereDate('metric_date', '<=', $toDate->toDateString())
-            ->get();
+            ->selectRaw("count(*) as recorded, sum(case when source_status = 'ok' then 1 else 0 end) as ok_count,
+                count(distinct case when source_status = 'ok' then tenant_id end) as tenants_measured,
+                sum(case when source_status = 'ok' then orders_count else 0 end) as orders_total,
+                sum(case when source_status = 'ok' then gmv else 0 end) as gmv_total,
+                sum(case when source_status = 'ok' then sandbox_paid_orders else 0 end) as sandbox_orders,
+                sum(case when source_status = 'ok' then sandbox_paid_amount else 0 end) as sandbox_amount")
+            ->toBase()->first();
 
-        $okRows = $rows->where('source_status', 'ok');
-        $errorRows = $rows->where('source_status', '!=', 'ok')->count();
-        $recorded = $rows->count();
-        $missing = max(0, $expectedTenantDays - $recorded) + $errorRows;
-        $partial = $expectedTenantDays > 0 && ($missing > 0 || $recorded < $expectedTenantDays);
-        $available = $okRows->isNotEmpty();
+        $recorded = (int) ($row?->recorded ?? 0);
+        $okCount = (int) ($row?->ok_count ?? 0);
+        $missing = max(0, $expectedTenantDays - $recorded) + ($recorded - $okCount);
+        $partial = $expectedTenantDays > 0 && $missing > 0;
+        $available = $okCount > 0;
+        $tenantsMeasured = (int) ($row?->tenants_measured ?? 0);
 
-        $orders = (int) $okRows->sum('orders_count');
-        $gmv = round((float) $okRows->sum('gmv'), 2);
-        $sandboxPaidOrders = (int) $okRows->sum('sandbox_paid_orders');
-        $sandboxPaidAmount = round((float) $okRows->sum('sandbox_paid_amount'), 2);
+        $orders = (int) ($row?->orders_total ?? 0);
+        $gmv = round((float) ($row?->gmv_total ?? 0), 2);
+        $sandboxPaidOrders = (int) ($row?->sandbox_orders ?? 0);
+        $sandboxPaidAmount = round((float) ($row?->sandbox_amount ?? 0), 2);
         $nonSandboxGmv = round($gmv - $sandboxPaidAmount, 2);
 
         return [
             'available' => $available,
             'partial' => $partial,
             'source' => 'tenant_daily_metrics',
-            'tenants_measured' => $okRows->pluck('tenant_id')->unique()->count(),
-            'tenants_unavailable' => $tenantIds->count() - $okRows->pluck('tenant_id')->unique()->count(),
+            'tenants_measured' => $tenantsMeasured,
+            'tenants_unavailable' => $tenantIds->count() - $tenantsMeasured,
             'tenants_total' => $tenantIds->count(),
             'expected_tenant_days' => $expectedTenantDays,
             'recorded_tenant_days' => $recorded,

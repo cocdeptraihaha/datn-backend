@@ -17,8 +17,9 @@ class AnalyticsController extends Controller
         $validated = $request->validate([
             'from' => 'nullable|date_format:Y-m-d',
             'to' => 'nullable|date_format:Y-m-d',
+            'all_time' => 'nullable|boolean',
         ]);
 
-        return ApiResponse::item($this->analytics->report($validated['from'] ?? null, $validated['to'] ?? null));
+        return ApiResponse::item($this->analytics->report($validated['from'] ?? null, $validated['to'] ?? null, $request->boolean('all_time')));
     }
 }
