@@ -9,6 +9,7 @@ use App\Services\Ai\AiMerchantReadService;
 use App\Services\Ai\AiMerchantService;
 use App\Services\Ai\AiReportPeriod;
 use App\Services\Ai\AiSettingsService;
+use App\Services\Platform\TenantEntitlementService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ class AiAssistantController extends Controller
 {
     public function __construct(
         private readonly AiSettingsService $settings,
+        private readonly TenantEntitlementService $entitlements,
         private readonly AiMerchantService $chat,
         private readonly AiMerchantReadService $readReports,
     ) {}
@@ -28,7 +30,8 @@ class AiAssistantController extends Controller
         $membership = $request->attributes->get('tenant_membership');
         abort_unless($membership instanceof UserTenant, 403, 'Forbidden: You do not belong to this store.');
 
-        $effective = $this->settings->effective($this->settings->get(), $membership->effectivePermissions());
+        $this->entitlements->requireFeature('ai_admin');
+        $effective = $this->settings->effective($this->settings->get(), $membership->effectivePermissions(), $this->entitlements->currentFeatures());
         abort_unless($effective['merchant'], 403, 'Trợ lý cửa hàng đang tắt.');
 
         // Read-only deterministic snapshot: no Gemini, prompts, or settings writes.
@@ -75,8 +78,9 @@ class AiAssistantController extends Controller
             abort(403, 'Forbidden: You do not belong to this store.');
         }
 
+        $this->entitlements->requireFeature('ai_admin');
         $stored = $this->settings->get();
-        $effective = $this->settings->effective($stored, $membership->effectivePermissions());
+        $effective = $this->settings->effective($stored, $membership->effectivePermissions(), $this->entitlements->currentFeatures());
 
         if (! $effective['merchant']) {
             abort(403, 'Trợ lý cửa hàng đang tắt.');

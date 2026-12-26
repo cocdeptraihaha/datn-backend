@@ -24,6 +24,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class MediaController extends Controller
 {
@@ -51,13 +53,20 @@ class MediaController extends Controller
     {
         $validated = $request->validated();
         $file = $request->file('file');
-        $incrementMb = max(1, (int) ceil(((int) $file->getSize()) / 1048576));
+        $sizeBytes = $file->getSize();
+        if (! is_int($sizeBytes) || $sizeBytes < 0) {
+            throw ValidationException::withMessages(['file' => ['Không xác minh được dung lượng tệp.']]);
+        }
 
         $disk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';
         $tenantId = tenant('id');
         $tenant = $tenantId ? Tenant::query()->find($tenantId) : null;
 
-        $save = function () use ($file, $validated, $disk) {
+        if ($tenant === null) {
+            throw ValidationException::withMessages(['subscription' => ['Không xác định được gói dịch vụ của cửa hàng.']]);
+        }
+
+        $save = function () use ($file, $validated, $disk, $sizeBytes) {
             $path = $file->storePubliclyAs(
                 'tenants/'.(tenant('id') ?? 'central').'/media/'.now()->format('Y/m'),
                 Str::uuid().'.'.($file->guessExtension() ?: 'bin'),
@@ -68,19 +77,28 @@ class MediaController extends Controller
                 return null;
             }
 
-            return Media::create([
-                'disk' => $disk,
-                'path' => $path,
-                'url' => Storage::disk($disk)->url($path),
-                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
-                'size_bytes' => $file->getSize(),
-                'alt_text' => $validated['alt_text'] ?? null,
-            ]);
+            try {
+                return Media::create([
+                    'disk' => $disk,
+                    'path' => $path,
+                    'url' => Storage::disk($disk)->url($path),
+                    'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                    'size_bytes' => $sizeBytes,
+                    'alt_text' => $validated['alt_text'] ?? null,
+                ]);
+            } catch (Throwable $exception) {
+                // Remove only this failed request's newly uploaded file.
+                try {
+                    Storage::disk($disk)->delete($path);
+                } catch (Throwable $cleanup) {
+                    report($cleanup);
+                }
+
+                throw $exception;
+            }
         };
 
-        $media = $tenant
-            ? app(QuotaService::class)->enforce($tenant, 'storage_mb', $incrementMb, $save)
-            : $save();
+        $media = app(QuotaService::class)->enforceStorageBytes($tenant, $sizeBytes, $save);
 
         if ($media === null) {
             return response()->json(['message' => 'Không lưu được tệp tin.'], 500);

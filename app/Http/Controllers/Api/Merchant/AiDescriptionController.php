@@ -7,6 +7,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\UserTenant;
 use App\Services\Ai\AiDescriptionService;
 use App\Services\Ai\AiSettingsService;
+use App\Services\Platform\TenantEntitlementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -16,6 +17,7 @@ class AiDescriptionController extends Controller
 {
     public function __construct(
         private readonly AiSettingsService $settings,
+        private readonly TenantEntitlementService $entitlements,
         private readonly AiDescriptionService $description,
     ) {}
 
@@ -49,8 +51,9 @@ class AiDescriptionController extends Controller
             abort(403, 'Forbidden: You do not belong to this store.');
         }
 
+        $this->entitlements->requireFeature('ai_admin');
         $stored = $this->settings->get();
-        $effective = $this->settings->effective($stored, $membership->effectivePermissions());
+        $effective = $this->settings->effective($stored, $membership->effectivePermissions(), $this->entitlements->currentFeatures());
         $permission = $validated['mode'] === 'create' ? 'products.create' : 'products.update';
 
         if (! $effective['merchant'] || ! $effective['descriptions'] || ! $this->can($membership, $permission)) {

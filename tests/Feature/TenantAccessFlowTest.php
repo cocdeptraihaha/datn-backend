@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Mail\StaffInvitationMail;
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Models\UserTenant;
 use Database\Factories\TenantFactory;
@@ -42,6 +44,15 @@ class TenantAccessFlowTest extends TestCase
     public function test_owner_can_list_members_and_invite_a_staff_account(): void
     {
         [$tenant, $owner] = $this->createTenantWithMember('owner');
+        $plan = Plan::create([
+            'name' => 'Staff invitation fixture', 'slug' => 'staff-invitation-fixture',
+            'price' => 100000, 'interval' => 'month', 'is_active' => true,
+            'limits' => ['max_staff' => 1],
+        ]);
+        Subscription::create([
+            'tenant_id' => $tenant->id, 'user_id' => $owner->id, 'plan_id' => $plan->id,
+            'status' => 'active', 'starts_at' => now()->subDay(), 'ends_at' => now()->addMonth(),
+        ]);
         Mail::fake();
         Sanctum::actingAs($owner);
 

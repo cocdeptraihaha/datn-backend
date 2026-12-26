@@ -15,10 +15,12 @@ use App\Models\Location;
 use App\Models\Media;
 use App\Models\Order;
 use App\Models\OrderRefund;
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\SitePage;
+use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
@@ -650,8 +652,25 @@ class TenantDatabaseIsolationTest extends TestCase
 
     private function createTenant(string $domain): Tenant
     {
-        $tenant = Tenant::create(['id' => $domain]);
+        $tenant = Tenant::create(['id' => $domain, 'status' => 'active']);
         $tenant->domains()->create(['domain' => $domain.'.localhost']);
+        // These tests exercise real tenant DB isolation, not expiry. Each
+        // isolated seller explicitly has an assigned effective entitlement.
+        $plan = Plan::firstOrCreate(['slug' => 'schema-isolation-test'], [
+            'name' => 'Schema isolation fixture',
+            'price' => 100000,
+            'interval' => 'month',
+            'limits' => ['max_products' => null, 'max_staff' => null, 'max_storage_mb' => null],
+            'features' => [],
+            'is_active' => true,
+        ]);
+        Subscription::create([
+            'tenant_id' => $tenant->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addMonth(),
+        ]);
 
         return $tenant;
     }

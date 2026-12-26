@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api\Merchant;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\Tenant;
+use App\Services\Platform\QuotaService;
+use App\Services\Platform\TenantEntitlementService;
+use App\Services\Platform\TenantPlanResolver;
 use App\Services\Subscription\SubscriptionManager;
 use App\Services\Subscription\SubscriptionRenewalReminderService;
 use Illuminate\Http\JsonResponse;
@@ -15,6 +18,8 @@ class SubscriptionController extends Controller
     public function __construct(
         private readonly SubscriptionManager $subscriptions,
         private readonly SubscriptionRenewalReminderService $reminders,
+        private readonly TenantEntitlementService $entitlements,
+        private readonly QuotaService $quotas,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -26,6 +31,31 @@ class SubscriptionController extends Controller
         }
 
         return $this->stateResponse($request, $tenant);
+    }
+
+    public function entitlements(): JsonResponse
+    {
+        $tenant = $this->entitlements->currentTenant();
+        if ($tenant === null) {
+            return response()->json(['message' => 'Tenant context missing.'], 400);
+        }
+
+        $latest = TenantPlanResolver::latest($tenant);
+        $plan = $latest?->plan;
+
+        return ApiResponse::item(array_merge($this->quotas->report($tenant, false), [
+            'tenant_id' => (string) $tenant->id,
+            'status' => TenantPlanResolver::status($latest),
+            'active' => $latest !== null && TenantPlanResolver::isEffective($latest),
+            'plan' => $plan === null ? null : [
+                'id' => $plan->id,
+                'name' => $plan->name,
+                'slug' => $plan->slug,
+                'interval' => $plan->interval,
+            ],
+            'ends_at' => $latest === null ? null : TenantPlanResolver::periodEnd($latest)?->toIso8601String(),
+            'features' => $this->entitlements->features($tenant),
+        ]))->header('Cache-Control', 'no-store');
     }
 
     public function updateRenewalReminders(Request $request): JsonResponse
@@ -58,7 +88,7 @@ class SubscriptionController extends Controller
 
         return ApiResponse::item([
             'subscription' => $effective ? $this->subscriptions->row($effective) : null,
-            'status' => $effective?->status ?? 'none',
+            'status' => $effective?->status ?? TenantPlanResolver::status(TenantPlanResolver::latest($tenant)),
             'renewal_reminders_enabled' => (bool) ($effective?->renewal_reminders_enabled ?? false),
             'can_manage_renewal_reminders' => $this->reminders->canManage($effective, $request->user(), (string) $tenant->id),
             'renewal_reminder' => $isOwner && $effective !== null ? $this->reminders->reminderFor($effective) : null,

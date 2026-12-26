@@ -2,11 +2,9 @@
 
 namespace App\Services\Platform;
 
-use App\Models\Plan;
 use App\Models\PuckComponent;
 use App\Models\PuckTemplate;
 use App\Models\SitePage;
-use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Services\SitePage\SitePageService;
 use App\Services\Subscription\SubscriptionManager;
@@ -138,10 +136,6 @@ class TemplateService
             return true;
         }
 
-        if (! Plan::query()->whereKey($template->required_plan_id)->where('is_active', true)->exists()) {
-            return false;
-        }
-
         $subscription = $this->subscriptions->effective($tenant);
         $planId = $subscription?->plan_id;
 
@@ -222,21 +216,9 @@ class TemplateService
 
     private function planSatisfiesRequiredPlanId(int $planId, int $requiredPlanId): bool
     {
-        if ($planId === $requiredPlanId) {
-            return true;
-        }
-
-        $plan = Plan::query()->whereKey($planId)->where('is_active', true)->first();
-        $required = Plan::query()->whereKey($requiredPlanId)->where('is_active', true)->first();
-
-        if ($plan === null || $required === null) {
-            return false;
-        }
-
-        $monthly = $plan->interval === 'year' ? (float) $plan->price / 12 : (float) $plan->price;
-        $requiredMonthly = $required->interval === 'year' ? (float) $required->price / 12 : (float) $required->price;
-
-        return $monthly >= $requiredMonthly;
+        // Price is not a capability level. A template's explicit required
+        // plan ID remains stable when the catalog price is edited.
+        return $planId === $requiredPlanId;
     }
 
     /**
@@ -265,20 +247,17 @@ class TemplateService
 
     private function tenantHasComponentAccess(Tenant $tenant, PuckComponent $component): bool
     {
+        $plan = TenantPlanResolver::current($tenant);
+        if ($plan === null) {
+            return false;
+        }
+
         if ($this->flags->enabled('premium_components', $tenant)) {
             return true;
         }
 
-        if ($component->required_plan_id !== null) {
-            $subscription = Subscription::query()
-                ->where('tenant_id', $tenant->id)
-                ->whereIn('status', ['active', 'trialing'])
-                ->orderByDesc('id')
-                ->first();
-
-            if ($subscription?->plan_id === $component->required_plan_id) {
-                return true;
-            }
+        if ($component->required_plan_id !== null && (int) $plan->id === (int) $component->required_plan_id) {
+            return true;
         }
 
         return $this->flags->enabled($component->key, $tenant)

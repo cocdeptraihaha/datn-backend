@@ -12,6 +12,7 @@ use App\Http\Middleware\EnsureTenantOpenForSales;
 use App\Http\Middleware\IdempotencyMiddleware;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use App\Http\Middleware\RecordApiMetrics;
+use App\Http\Middleware\RequireActiveSubscription;
 use App\Http\Middleware\RestrictTokenActor;
 use App\Http\Middleware\ServerTiming;
 use Illuminate\Foundation\Application;
@@ -35,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.permission' => CheckTenantPermission::class,
             'tenant.writable' => EnforceTenantNotSuspended::class,
             'tenant.open' => EnsureTenantOpenForSales::class,
+            'tenant.subscription' => RequireActiveSubscription::class,
             'superadmin' => EnsureIsSuperAdmin::class,
             'platform.permission' => EnsurePlatformPermission::class,
             'platform.maintenance' => EnsureMaintenanceMode::class,

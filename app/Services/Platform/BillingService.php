@@ -1022,7 +1022,7 @@ class BillingService
 
             if ($latest !== null
                 && (int) $latest->plan_id === (int) $invoice->plan_id
-                && in_array($latest->status, ['active', 'trialing'], true)) {
+                && TenantPlanResolver::isEffective($latest)) {
                 return ['ok' => false, 'issue' => 'plan_superseded', 'received_cents' => $receivedCents, 'expected_cents' => $expectedCents];
             }
         }

@@ -9,6 +9,7 @@ use App\Services\Platform\QuotaService;
 use App\Services\Tenant\StorefrontCache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ProductService
 {
@@ -22,17 +23,18 @@ class ProductService
      */
     public function create(array $validated): Product
     {
-        $slug = $validated['slug'] ?? Str::slug($validated['name']);
-        $baseSlug = $slug;
-        $counter = 1;
+        $create = function () use ($validated): Product {
+            return DB::transaction(function () use ($validated): Product {
+                // Resolve the final slug while the tenant's quota lock is held.
+                $slug = $validated['slug'] ?? Str::slug($validated['name']);
+                $baseSlug = $slug;
+                $counter = 1;
 
-        while (Product::where('slug', $slug)->exists()) {
-            $slug = "{$baseSlug}-{$counter}";
-            $counter++;
-        }
+                while (Product::where('slug', $slug)->exists()) {
+                    $slug = "{$baseSlug}-{$counter}";
+                    $counter++;
+                }
 
-        $create = function () use ($validated, $slug): Product {
-            return DB::transaction(function () use ($validated, $slug): Product {
                 $product = Product::create([
                     'category_id' => $validated['category_id'] ?? null,
                     'name' => $validated['name'],
@@ -59,9 +61,11 @@ class ProductService
 
         // Keep the tenant write inside enforce()'s central lock so two requests
         // racing for the last quota slot cannot both pass the check.
-        $product = $tenant
-            ? $this->quotas->enforce($tenant, 'products', 1, $create)
-            : $create();
+        if ($tenant === null) {
+            throw ValidationException::withMessages(['subscription' => ['Không xác định được gói dịch vụ của cửa hàng.']]);
+        }
+
+        $product = $this->quotas->enforce($tenant, 'products', 1, $create);
 
         StorefrontCache::invalidate();
 

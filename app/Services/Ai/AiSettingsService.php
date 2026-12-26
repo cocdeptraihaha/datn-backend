@@ -51,7 +51,7 @@ class AiSettingsService
      * @param  array<int, string>  $permissions
      * @return array<string, bool>
      */
-    public function effective(array $stored, array $permissions): array
+    public function effective(array $stored, array $permissions, ?array $planFeatures = null): array
     {
         $effective = [
             'storefront' => (bool) ($stored['storefront'] ?? false),
@@ -61,6 +61,17 @@ class AiSettingsService
         foreach (AiCapabilityMap::TOPICS as $topic) {
             $effective[$topic] = (bool) ($stored[$topic] ?? false)
                 && AiCapabilityMap::allows($permissions, $topic);
+        }
+
+        if ($planFeatures !== null) {
+            $admin = $planFeatures['ai_admin'] ?? false;
+            $puck = $planFeatures['ai_puck'] ?? false;
+            $effective['storefront'] = $effective['storefront'] && ($planFeatures['ai_storefront'] ?? false);
+            $effective['merchant'] = $effective['merchant'] && ($admin || $puck);
+
+            foreach (AiCapabilityMap::TOPICS as $topic) {
+                $effective[$topic] = $effective[$topic] && (str_starts_with($topic, 'layout_') ? $puck : $admin);
+            }
         }
 
         // Promotion ideas read the promotions (discounts) source, so the

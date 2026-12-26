@@ -36,7 +36,7 @@ abstract class TenantApiTestCase extends TestCase
 
     protected function actingAsTenantRole(string $role = 'owner'): array
     {
-        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create());
+        $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['status' => 'active']));
         $domain = 'store-'.fake()->unique()->numerify('######').'.localhost';
         $tenant->domains()->create(['domain' => $domain]);
 
@@ -45,6 +45,25 @@ abstract class TenantApiTestCase extends TestCase
             'user_id' => $user->id,
             'tenant_id' => $tenant->id,
             'role' => $role,
+        ]);
+        // Unrelated merchant/storefront tests run under an explicitly
+        // entitled shop. Dedicated subscription tests remove/expire this
+        // assignment to verify rejection; no production bypass is used.
+        $plan = Plan::query()->firstOrCreate(['slug' => 'tenant-api-test-plan'], [
+            'name' => 'Tenant API fixture plan',
+            'price' => 250000,
+            'interval' => 'month',
+            'limits' => ['max_products' => null, 'max_staff' => null, 'max_storage_mb' => null],
+            'features' => [],
+            'is_active' => true,
+        ]);
+        Subscription::create([
+            'user_id' => $user->id,
+            'tenant_id' => $tenant->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+            'ends_at' => now()->addMonth(),
         ]);
         Sanctum::actingAs($user);
         $this->withHeader('X-Tenant-Id', $tenant->id);

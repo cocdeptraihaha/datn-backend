@@ -9,6 +9,7 @@ use App\Services\Ai\AiCapabilityMap;
 use App\Services\Ai\AiGuard;
 use App\Services\Ai\AiLayoutService;
 use App\Services\Ai\AiSettingsService;
+use App\Services\Platform\TenantEntitlementService;
 use App\Services\SitePage\SitePageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,7 @@ class AiLayoutController extends Controller
 
     public function __construct(
         private readonly AiSettingsService $settings,
+        private readonly TenantEntitlementService $entitlements,
         private readonly AiLayoutService $layout,
         private readonly AiGuard $guard,
     ) {}
@@ -111,8 +113,9 @@ class AiLayoutController extends Controller
             abort(403, 'Forbidden: You do not belong to this store.');
         }
 
+        $this->entitlements->requireFeature('ai_puck');
         $stored = $this->settings->get();
-        $effective = $this->settings->effective($stored, $membership->effectivePermissions());
+        $effective = $this->settings->effective($stored, $membership->effectivePermissions(), $this->entitlements->currentFeatures());
 
         if (! ($effective['merchant'] ?? false)) {
             abort(403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');

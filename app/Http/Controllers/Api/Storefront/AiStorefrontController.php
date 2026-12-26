@@ -7,6 +7,7 @@ use App\Http\Responses\ApiResponse;
 use App\Services\Ai\AiSettingsService;
 use App\Services\Ai\AiStorefrontContext;
 use App\Services\Ai\AiStorefrontService;
+use App\Services\Platform\TenantEntitlementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,6 +15,7 @@ class AiStorefrontController extends Controller
 {
     public function __construct(
         private readonly AiSettingsService $settings,
+        private readonly TenantEntitlementService $entitlements,
         private readonly AiStorefrontService $chat,
         private readonly AiStorefrontContext $context,
     ) {}
@@ -21,7 +23,8 @@ class AiStorefrontController extends Controller
     public function status(): JsonResponse
     {
         return ApiResponse::item([
-            'enabled' => (bool) $this->settings->get()['storefront'],
+            'enabled' => (bool) $this->settings->get()['storefront']
+                && $this->entitlements->currentFeatures()['ai_storefront'],
         ]);
     }
 
@@ -36,6 +39,8 @@ class AiStorefrontController extends Controller
         if (! $this->settings->get()['storefront']) {
             return response()->json(['message' => 'Trợ lý cửa hàng đang tắt.'], 403);
         }
+
+        $this->entitlements->requireFeature('ai_storefront');
 
         $session = $validated['conversation_id'] ?? null;
         $receipt = $validated['context_token'] ?? null;

@@ -8,6 +8,7 @@ use App\Models\UserTenant;
 use App\Services\Ai\AiCapabilityMap;
 use App\Services\Ai\AiSettingsService;
 use App\Services\Ai\GeminiClient;
+use App\Services\Platform\TenantEntitlementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -16,6 +17,7 @@ class AiSettingsController extends Controller
 {
     public function __construct(
         private readonly AiSettingsService $settings,
+        private readonly TenantEntitlementService $entitlements,
         private readonly GeminiClient $client,
     ) {}
 
@@ -63,13 +65,15 @@ class AiSettingsController extends Controller
 
         $isOwner = (string) $membership->role === 'owner';
         $permissions = $membership->effectivePermissions();
-        $effective = $this->settings->effective($stored, $permissions);
+        $planFeatures = $this->entitlements->currentFeatures();
+        $effective = $this->settings->effective($stored, $permissions, $planFeatures);
 
         return [
             'owner' => $isOwner,
             'configured' => $this->client->configured(),
             'settings' => $isOwner ? $stored : $effective,
             'capabilities' => $this->settings->capabilities($effective),
+            'plan_features' => $planFeatures,
         ];
     }
 }

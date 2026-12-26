@@ -60,6 +60,7 @@ Route::get('realtime/orders', [RealtimeController::class, '__invoke'])
 
 Route::get('/announcements', [AnnouncementController::class, 'index']);
 Route::get('/subscription', [SubscriptionController::class, 'show']);
+Route::get('/subscription/entitlements', [SubscriptionController::class, 'entitlements']);
 Route::patch('/subscription/renewal-reminders', [SubscriptionController::class, 'updateRenewalReminders'])
     ->middleware('tenant.role:owner');
 
@@ -72,7 +73,7 @@ Route::middleware('tenant.permission:orders.view')->group(function () {
 
 Route::middleware('tenant.permission:site_pages.manage')->prefix('site-pages')->group(function () {
     Route::get('/', [SitePageAdminController::class, 'index']);
-    Route::post('/', [SitePageAdminController::class, 'store']);
+    Route::post('/', [SitePageAdminController::class, 'store'])->middleware('tenant.subscription');
     Route::get('/{slug}/versions', [SitePageAdminController::class, 'versions']);
     Route::post('/{slug}/versions/{version}/restore', [SitePageAdminController::class, 'restoreVersion'])
         ->whereNumber('version');
@@ -106,7 +107,7 @@ Route::middleware('tenant.permission:categories.view')->group(function () {
     Route::get('/categories/{category}', [TenantCategoryController::class, 'show']);
 });
 Route::middleware('tenant.permission:categories.manage')->group(function () {
-    Route::post('/categories', [TenantCategoryController::class, 'store']);
+    Route::post('/categories', [TenantCategoryController::class, 'store'])->middleware('tenant.subscription');
     Route::put('/categories/{category}', [TenantCategoryController::class, 'update']);
     Route::patch('/categories/{category}', [TenantCategoryController::class, 'update']);
     Route::delete('/categories/{category}', [TenantCategoryController::class, 'destroy']);
@@ -117,11 +118,11 @@ Route::middleware('tenant.permission:attributes.view')->group(function () {
     Route::get('/attributes/{attribute}', [AttributeController::class, 'show']);
 });
 Route::middleware('tenant.permission:attributes.manage')->group(function () {
-    Route::post('/attributes', [AttributeController::class, 'store']);
+    Route::post('/attributes', [AttributeController::class, 'store'])->middleware('tenant.subscription');
     Route::put('/attributes/{attribute}', [AttributeController::class, 'update']);
     Route::patch('/attributes/{attribute}', [AttributeController::class, 'update']);
     Route::delete('/attributes/{attribute}', [AttributeController::class, 'destroy']);
-    Route::post('/attributes/{id}/values', [AttributeController::class, 'storeValue']);
+    Route::post('/attributes/{id}/values', [AttributeController::class, 'storeValue'])->middleware('tenant.subscription');
     Route::put('/attributes/values/{valueId}', [AttributeController::class, 'updateValue']);
     Route::delete('/attributes/values/{valueId}', [AttributeController::class, 'destroyValue']);
 });
@@ -133,12 +134,12 @@ Route::middleware('tenant.permission:products.view')->group(function () {
     Route::get('/product-spec-templates', [ProductSpecTemplateController::class, 'index']);
 });
 Route::middleware('tenant.permission:products.create')->post('/products', [ProductController::class, 'store']);
-Route::post('/product-spec-templates', [ProductSpecTemplateController::class, 'store']);
+Route::post('/product-spec-templates', [ProductSpecTemplateController::class, 'store'])->middleware('tenant.subscription');
 Route::middleware('tenant.permission:products.update')->group(function () {
     Route::patch('/product-spec-templates/{template}', [ProductSpecTemplateController::class, 'update'])->whereNumber('template');
     Route::put('/products/{product}', [ProductController::class, 'update']);
     Route::patch('/products/{product}', [ProductController::class, 'update']);
-    Route::post('/products/{id}/variants', [ProductController::class, 'storeVariant']);
+    Route::post('/products/{id}/variants', [ProductController::class, 'storeVariant'])->middleware('tenant.subscription');
     Route::put('/products/{id}/variants/{variantId}', [ProductController::class, 'updateVariant']);
     Route::post('/products/{id}/images', [MediaController::class, 'assignToProduct']);
     Route::patch('/products/{id}/images/{imageId}', [MediaController::class, 'updateProductImage']);
@@ -221,7 +222,7 @@ Route::middleware('tenant.permission:locations.view')->group(function () {
     Route::get('/locations/{location}', [LocationController::class, 'show']);
 });
 Route::middleware('tenant.permission:locations.manage')->group(function () {
-    Route::post('/locations', [LocationController::class, 'store']);
+    Route::post('/locations', [LocationController::class, 'store'])->middleware('tenant.subscription');
     Route::put('/locations/{location}', [LocationController::class, 'update']);
     Route::patch('/locations/{location}', [LocationController::class, 'update']);
     Route::delete('/locations/{location}', [LocationController::class, 'destroy']);
@@ -233,7 +234,8 @@ Route::middleware('tenant.permission:inventory.view')->group(function () {
 });
 Route::post('/inventory/adjust', [InventoryController::class, 'adjust'])->middleware('tenant.permission:inventory.adjust');
 
-Route::apiResource('discounts', DiscountController::class)->middleware('tenant.permission:discounts.manage');
+Route::apiResource('discounts', DiscountController::class)->middleware('tenant.permission:discounts.manage')
+    ->middlewareFor('store', 'tenant.subscription');
 
 Route::middleware('tenant.permission:customers.view')->group(function () {
     Route::get('/customers', [CustomerController::class, 'index']);

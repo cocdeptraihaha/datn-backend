@@ -77,7 +77,7 @@ class SubscriptionService
         }
 
         $date = $subscription->status === self::TRIALING
-            ? $subscription->trial_ends_at
+            ? ($subscription->trial_ends_at ?? $subscription->ends_at)
             : $subscription->ends_at;
 
         if (! $date) {
@@ -109,7 +109,7 @@ class SubscriptionService
 
         $plan = $this->resolvePlan($planId);
         $startsAt = now();
-        $trialEndsAt = $startsAt->copy()->addDays($this->trialDays());
+        $trialEndsAt = $startsAt->copy()->addDays($this->trialDays($plan));
 
         $subscription ??= new Subscription(['user_id' => $user->id, 'tenant_id' => null]);
 
@@ -164,9 +164,9 @@ class SubscriptionService
     {
         $now = now();
 
+        $trialEnd = $subscription->trial_ends_at ?? $subscription->ends_at;
         if ($subscription->status === self::TRIALING
-            && $subscription->trial_ends_at !== null
-            && $subscription->trial_ends_at->lessThanOrEqualTo($now)) {
+            && ($trialEnd === null || $trialEnd->lessThanOrEqualTo($now))) {
             $subscription->forceFill(['status' => self::EXPIRED])->save();
 
             return $subscription;
@@ -183,15 +183,16 @@ class SubscriptionService
 
     private function usable(Subscription $subscription): bool
     {
-        if (! in_array($subscription->status, [self::TRIALING, self::ACTIVE], true)) {
+        if (! in_array($subscription->status, [self::TRIALING, self::ACTIVE], true) || $subscription->plan === null
+            || ($subscription->starts_at !== null && $subscription->starts_at->isFuture())) {
             return false;
         }
 
         $date = $subscription->status === self::TRIALING
-            ? $subscription->trial_ends_at
+            ? ($subscription->trial_ends_at ?? $subscription->ends_at)
             : $subscription->ends_at;
 
-        return $date === null || $date->isFuture();
+        return $date === null ? $subscription->status === self::ACTIVE : $date->isFuture();
     }
 
     /**
@@ -245,6 +246,17 @@ class SubscriptionService
                 ->firstOrFail();
         }
 
+        $plan = $this->defaultPlan();
+
+        if ($plan === null) {
+            throw new RuntimeException('Chưa có gói cước nào đang hoạt động.');
+        }
+
+        return $plan;
+    }
+
+    public function defaultPlan(): ?Plan
+    {
         $slug = config('subscription.default_plan_slug');
         $plan = $slug
             ? Plan::query()->where('slug', $slug)->where('is_active', true)->first()
@@ -256,18 +268,12 @@ class SubscriptionService
             ->orderBy('price')
             ->first();
 
-        $plan ??= Plan::query()->where('is_active', true)->orderBy('price')->first();
-
-        if (! $plan) {
-            throw new RuntimeException('Chưa có gói cước nào đang hoạt động.');
-        }
-
-        return $plan;
+        return $plan ?? Plan::query()->where('is_active', true)->orderBy('price')->first();
     }
 
-    private function trialDays(): int
+    private function trialDays(?Plan $plan = null): int
     {
-        return max(1, (int) config('subscription.trial_days', 7));
+        return ($plan?->trial_days ?? 0) > 0 ? (int) $plan->trial_days : max(1, (int) config('subscription.trial_days', 7));
     }
 
     private function recordInvoice(

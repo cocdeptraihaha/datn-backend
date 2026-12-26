@@ -110,7 +110,7 @@ class AuthSubscriptionContractTest extends TestCase
 
         $this->assertEnvelope($response);
         $this->assertJsonKeys($response, [
-            'status', 'plan', 'is_trial', 'trial_ends_at', 'trial_days',
+            'status', 'plan', 'is_trial', 'trial_ends_at', 'trial_days', 'trial_plan',
             'ends_at', 'days_remaining', 'trial_available', 'can_create_store',
             'can_provision_new_store',
         ]);

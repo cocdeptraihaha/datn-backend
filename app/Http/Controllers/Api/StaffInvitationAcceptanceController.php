@@ -10,6 +10,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Auth\AccessTokenService;
+use App\Services\Platform\QuotaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -30,7 +31,21 @@ class StaffInvitationAcceptanceController extends Controller
             $tokenHash,
             $validated,
         ) {
+            $candidate = StaffInvitation::on($central)
+                ->where('token_hash', $tokenHash)
+                ->first();
+            if (! $candidate || mb_strtolower(trim($candidate->email)) !== $email) {
+                throw ValidationException::withMessages([
+                    'token' => ['Lời mời không hợp lệ hoặc không khớp email.'],
+                ]);
+            }
+
+            // Same central tenant lock order as invite/resend. Re-read the
+            // hash under the lock so a rotation never accepts a stale token.
+            $tenant = Tenant::on($central)->whereKey($candidate->tenant_id)->lockForUpdate()->firstOrFail();
             $invitation = StaffInvitation::on($central)
+                ->where('tenant_id', $tenant->id)
+                ->whereKey($candidate->getKey())
                 ->where('token_hash', $tokenHash)
                 ->lockForUpdate()
                 ->first();
@@ -53,11 +68,15 @@ class StaffInvitationAcceptanceController extends Controller
                 ]);
             }
 
-            if ($invitation->expires_at === null || $invitation->expires_at->isPast()) {
+            if (! $invitation->isOutstanding()) {
                 throw ValidationException::withMessages([
                     'token' => ['Lời mời đã hết hạn.'],
                 ]);
             }
+
+            // A valid outstanding invitation already reserved the seat.
+            // Converting it into a membership is net-neutral after downgrade.
+            app(QuotaService::class)->assertWithin($tenant, 'staff', 0);
 
             $user = User::on($central)->whereRaw('LOWER(email) = ?', [$email])->first();
 
@@ -119,7 +138,7 @@ class StaffInvitationAcceptanceController extends Controller
                 'email' => $user->email,
             ],
             'tenant' => $tenantId,
-            'store_name' => $tenant?->store_name ?? $tenantId,
+            'store_name' => $tenant->store_name ?? $tenantId,
             'domain' => $tenant?->preferredDomain(),
             'role' => 'staff',
         ], 'Tham gia cửa hàng thành công.', [

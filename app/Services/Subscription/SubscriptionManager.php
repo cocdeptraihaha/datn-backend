@@ -8,6 +8,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
 use App\Services\Platform\AuditLogger;
+use App\Services\Platform\TenantPlanResolver;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -22,33 +23,7 @@ class SubscriptionManager
 
     public function effective(Tenant $tenant): ?Subscription
     {
-        $now = now();
-
-        Subscription::query()
-            ->where('tenant_id', $tenant->id)
-            ->where('status', 'trialing')
-            ->whereNotNull('trial_ends_at')
-            ->where('trial_ends_at', '<=', $now)
-            ->update(['status' => 'expired']);
-
-        return Subscription::query()
-            ->with('plan')
-            ->where('tenant_id', $tenant->id)
-            ->where(function ($query) use ($now) {
-                $query->where(function ($trialing) use ($now) {
-                    $trialing->where('status', 'trialing')
-                        ->where(function ($date) use ($now) {
-                            $date->whereNull('trial_ends_at')->orWhere('trial_ends_at', '>', $now);
-                        });
-                })->orWhere(function ($active) use ($now) {
-                    $active->where('status', 'active')
-                        ->where(function ($date) use ($now) {
-                            $date->whereNull('ends_at')->orWhere('ends_at', '>', $now);
-                        });
-                });
-            })
-            ->orderByDesc('id')
-            ->first();
+        return TenantPlanResolver::effectiveSubscription($tenant);
     }
 
     public function history(Tenant $tenant): array
@@ -79,8 +54,8 @@ class SubscriptionManager
             throw ValidationException::withMessages(['status' => ['Trạng thái gói không hợp lệ.']]);
         }
 
-        if ($plan->trashed()) {
-            throw ValidationException::withMessages(['plan_id' => ['Gói đã bị xóa.']]);
+        if ($plan->trashed() || ! $plan->is_active) {
+            throw ValidationException::withMessages(['plan_id' => ['Gói không còn mở đăng ký mới.']]);
         }
 
         return DB::connection($this->centralConnection())->transaction(function () use (

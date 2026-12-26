@@ -8,6 +8,7 @@ use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Platform\BillingService;
+use App\Services\Platform\TenantPlanResolver;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -176,44 +177,17 @@ class MerchantSubscriptionInvoiceService
             ->where('trial_ends_at', '<=', $now)
             ->update(['status' => 'expired']);
 
-        $subscription = Subscription::query()
-            ->with('plan')
-            ->where('tenant_id', $tenant->id)
-            ->where(function ($query) use ($now) {
-                $query->where(function ($trialing) use ($now) {
-                    $trialing->where('status', 'trialing')
-                        ->where(function ($date) use ($now) {
-                            $date->whereNull('trial_ends_at')->orWhere('trial_ends_at', '>', $now);
-                        });
-                })->orWhere(function ($active) use ($now) {
-                    $active->where('status', 'active')
-                        ->where(function ($date) use ($now) {
-                            $date->whereNull('ends_at')->orWhere('ends_at', '>', $now);
-                        });
-                });
-            })
-            ->orderByDesc('id')
-            ->lockForUpdate()
-            ->first();
+        $subscription = TenantPlanResolver::latest($tenant, true);
 
         if ($subscription === null) {
             return null;
         }
 
-        return $this->isEffective($subscription, $now) ? $subscription : null;
-    }
-
-    private function isEffective(Subscription $subscription, Carbon $now): bool
-    {
-        if ($subscription->status === 'trialing') {
-            return $subscription->trial_ends_at === null || $subscription->trial_ends_at->greaterThan($now);
+        if ($subscription->status === 'active' && TenantPlanResolver::status($subscription, $now) === 'expired') {
+            $subscription->forceFill(['status' => 'expired'])->save();
         }
 
-        if ($subscription->status === 'active') {
-            return $subscription->ends_at === null || $subscription->ends_at->greaterThan($now);
-        }
-
-        return false;
+        return TenantPlanResolver::isEffective($subscription, $now) ? $subscription : null;
     }
 
     private function findReusableRenewal(

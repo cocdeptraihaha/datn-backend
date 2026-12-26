@@ -47,7 +47,7 @@ class SubscriptionController extends Controller
 
         return ApiResponse::entity(
             SubscriptionResource::make($subscription),
-            'Đã bắt đầu dùng thử miễn phí '.$this->trialDays().' ngày.',
+            'Đã bắt đầu dùng thử miễn phí '.$this->trialDays($subscription->plan).' ngày.',
             $this->state($request->user(), $subscription),
             201,
         );
@@ -63,12 +63,15 @@ class SubscriptionController extends Controller
 
     private function state(User $user, ?Subscription $subscription): array
     {
+        $trialPlan = $this->subscriptions->defaultPlan();
+
         return [
             'status' => $this->subscriptions->status($subscription),
             'plan' => $subscription?->plan ? PlanResource::make($subscription->plan)->resolve() : null,
             'is_trial' => $subscription?->status === SubscriptionService::TRIALING,
             'trial_ends_at' => $subscription?->trial_ends_at,
-            'trial_days' => $this->trialDays(),
+            'trial_plan' => $trialPlan ? PlanResource::make($trialPlan)->resolve() : null,
+            'trial_days' => $this->trialDays($subscription?->plan ?? $trialPlan),
             'ends_at' => $subscription?->ends_at,
             'days_remaining' => $this->subscriptions->daysRemaining($subscription),
             'trial_available' => $this->subscriptions->trialAvailable($user),
@@ -77,8 +80,8 @@ class SubscriptionController extends Controller
         ];
     }
 
-    private function trialDays(): int
+    private function trialDays(?Plan $plan = null): int
     {
-        return max(1, (int) config('subscription.trial_days', 7));
+        return ($plan?->trial_days ?? 0) > 0 ? (int) $plan->trial_days : max(1, (int) config('subscription.trial_days', 7));
     }
 }

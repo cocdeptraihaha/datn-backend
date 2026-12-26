@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -61,11 +63,24 @@ class StaffInvitation extends Model
         return $this->belongsTo(User::class, 'accepted_user_id');
     }
 
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeOutstanding(Builder $query): Builder
+    {
+        return $query->whereNull('accepted_at')
+            ->whereNull('revoked_at')
+            ->where('expires_at', '>', now());
+    }
+
     public function isOutstanding(): bool
     {
+        $expiry = $this->getAttribute('expires_at');
+
         return $this->accepted_at === null
             && $this->revoked_at === null
-            && $this->expires_at !== null
-            && ! $this->expires_at->isPast();
+            && $expiry instanceof CarbonInterface
+            && $expiry->isFuture();
     }
 }

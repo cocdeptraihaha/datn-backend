@@ -9,6 +9,7 @@ use App\Http\Resources\PlanResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
 use App\Services\Platform\AuditLogger;
+use App\Services\Platform\PlanEntitlementConfig;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -32,6 +33,8 @@ class SuperAdminPlanController extends Controller
             $validated['slug'] = Str::slug($validated['name']);
         }
 
+        $validated['limits'] = PlanEntitlementConfig::limits($validated['limits'] ?? null, creating: true);
+        $validated['features'] = PlanEntitlementConfig::features($validated['features'] ?? null);
         $plan = Plan::create($validated);
 
         $this->audit->record($request->user(), 'plan.created', 'plan', $plan->id, 'success', null, [
@@ -53,7 +56,14 @@ class SuperAdminPlanController extends Controller
     public function update(UpdatePlanRequest $request, Plan $plan): JsonResponse
     {
         $before = $plan->only(['name', 'slug', 'price', 'interval', 'trial_days', 'limits', 'features', 'is_active']);
-        $plan->update($request->validated());
+        $validated = $request->validated();
+        if (array_key_exists('limits', $validated)) {
+            $validated['limits'] = PlanEntitlementConfig::limits($validated['limits'], is_array($plan->limits) ? $plan->limits : []);
+        }
+        if (array_key_exists('features', $validated)) {
+            $validated['features'] = PlanEntitlementConfig::features($validated['features'], is_array($plan->features) ? $plan->features : []);
+        }
+        $plan->update($validated);
 
         $this->audit->record($request->user(), 'plan.updated', 'plan', $plan->id, 'success', null, [
             'before' => $before,
@@ -65,9 +75,9 @@ class SuperAdminPlanController extends Controller
 
     public function destroy(Request $request, Plan $plan): JsonResponse
     {
-        if ($plan->subscriptions()->where('status', 'active')->exists()) {
+        if ($plan->subscriptions()->whereIn('status', ['active', 'trialing'])->exists()) {
             return response()->json([
-                'message' => 'Cannot delete plan with active subscriptions. Deactivate it instead.',
+                'message' => 'Không thể xóa gói đang có đăng ký hoạt động hoặc dùng thử; hãy ngừng bán gói thay vì xóa.',
             ], 422);
         }
 

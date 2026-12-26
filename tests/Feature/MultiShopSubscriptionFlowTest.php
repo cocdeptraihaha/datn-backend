@@ -214,7 +214,9 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->withHeader('X-Tenant-Id', $poolA->id)->getJson('http://localhost/api/admin/subscription')
             ->assertOk()
             ->assertJsonPath('data.subscription', null)
-            ->assertJsonPath('data.status', 'none');
+            ->assertJsonPath('data.status', 'expired');
+        $this->withHeader('X-Tenant-Id', $poolA->id)->getJson('http://localhost/api/admin/subscription/entitlements')
+            ->assertOk()->assertJsonPath('data.active', false)->assertJsonPath('data.limits.products', 0);
         $this->withHeader('X-Tenant-Id', $poolB->id)->getJson('http://localhost/api/admin/subscription')
             ->assertOk()
             ->assertJsonPath('data.subscription.id', $subB->id)

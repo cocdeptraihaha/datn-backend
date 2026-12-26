@@ -50,6 +50,10 @@ class StaffInvitationController extends Controller
             $actorId,
             $validated,
         ) {
+            // Lock the tenant before any invitation row; acceptance/resend
+            // use the same lock order to reserve seats atomically.
+            $tenant = Tenant::on($central)->whereKey($tenantId)->lockForUpdate()->firstOrFail();
+
             if ($this->isMember($central, $tenantId, $email)) {
                 throw ValidationException::withMessages([
                     'email' => ['Email này đã là thành viên của cửa hàng.'],
@@ -75,14 +79,13 @@ class StaffInvitationController extends Controller
                 ->lockForUpdate()
                 ->first();
 
+            app(QuotaService::class)->assertWithin($tenant, 'staff', $invitation?->isOutstanding() ? 0 : 1);
+
             if ($invitation) {
                 $invitation->fill($attributes)->save();
 
                 return $invitation->refresh();
             }
-
-            $tenant = Tenant::on($central)->whereKey($tenantId)->lockForUpdate()->firstOrFail();
-            app(QuotaService::class)->assertWithin($tenant, 'staff', 1);
 
             return StaffInvitation::on($central)->create($attributes + ['tenant_id' => $tenantId]);
         });
@@ -106,7 +109,9 @@ class StaffInvitationController extends Controller
         $token = $this->newToken();
 
         $invitation = DB::connection($central)->transaction(function () use ($central, $invitation, $token) {
+            $tenant = Tenant::on($central)->whereKey($invitation->tenant_id)->lockForUpdate()->firstOrFail();
             $locked = StaffInvitation::on($central)
+                ->where('tenant_id', $tenant->id)
                 ->whereKey($invitation->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -116,6 +121,16 @@ class StaffInvitationController extends Controller
                     'invitation' => ['Lời mời không còn hiệu lực để gửi lại.'],
                 ]);
             }
+
+            if ($this->isMember($central, (string) $tenant->id, mb_strtolower(trim($locked->email)))) {
+                throw ValidationException::withMessages([
+                    'email' => ['Email này đã là thành viên của cửa hàng.'],
+                ]);
+            }
+
+            // An expired invitation released its seat. Resending it reserves
+            // a fresh seat subject to the current subscription and quota.
+            app(QuotaService::class)->assertWithin($tenant, 'staff', $locked->isOutstanding() ? 0 : 1);
 
             $locked->forceFill([
                 'token_hash' => hash('sha256', $token),
@@ -190,7 +205,7 @@ class StaffInvitationController extends Controller
     private function sendInvitation(StaffInvitation $invitation, string $token): bool
     {
         $tenant = Tenant::query()->find($invitation->tenant_id);
-        $storeName = $tenant?->store_name ?? (string) $invitation->tenant_id;
+        $storeName = $tenant->store_name ?? (string) $invitation->tenant_id;
 
         try {
             Mail::to($invitation->email)->queue(new StaffInvitationMail(

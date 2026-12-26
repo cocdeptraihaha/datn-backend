@@ -49,12 +49,14 @@ class PlatformResourceController extends Controller
     public function updateLimits(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
-            'limits' => 'required|array',
+            'limits' => 'required_without:reset|array',
+            'reset' => 'required_without:limits|array',
+            'reset.*' => 'required|string|distinct',
             'reason' => 'nullable|string|max:500',
         ]);
 
         $tenant = Tenant::assigned()->findOrFail($id);
-        $report = $this->quotas->setOverride($tenant, $validated['limits'], $request->user(), $validated['reason'] ?? null);
+        $report = $this->quotas->setOverride($tenant, $validated['limits'] ?? [], $request->user(), $validated['reason'] ?? null, $validated['reset'] ?? []);
 
         return ApiResponse::entity($report, 'Tenant resource limits updated.');
     }

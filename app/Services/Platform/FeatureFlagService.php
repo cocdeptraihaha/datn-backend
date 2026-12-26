@@ -48,8 +48,11 @@ class FeatureFlagService
 
             $plan = TenantPlanResolver::current($tenant);
 
-            if ($plan !== null && $this->planGrantsFeature($plan, $key)) {
-                return true;
+            if ($plan !== null) {
+                $decision = $this->planDecision($plan, $key);
+                if ($decision !== null) {
+                    return $decision;
+                }
             }
         }
 
@@ -57,6 +60,11 @@ class FeatureFlagService
     }
 
     public function planGrantsFeature(Plan $plan, string $key): bool
+    {
+        return $this->planDecision($plan, $key) === true;
+    }
+
+    private function planDecision(Plan $plan, string $key): ?bool
     {
         $features = $plan->features;
 
@@ -72,7 +80,7 @@ class FeatureFlagService
             }
         }
 
-        return false;
+        return null;
     }
 
     /**

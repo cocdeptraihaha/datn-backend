@@ -75,47 +75,22 @@ class PlatformStatsService
 
     public function subscriptionState(Tenant $tenant): string
     {
-        $subscriptions = $tenant->subscriptions->sortByDesc('id');
-        $latest = $subscriptions->first();
+        $latest = $tenant->subscriptions->sortByDesc('id')->first();
+        $status = TenantPlanResolver::status($latest);
 
-        if ($latest === null) {
-            return 'none';
-        }
-
-        $now = now();
-
-        if ($latest->status === 'trialing' && $latest->trial_ends_at !== null && $latest->trial_ends_at->isFuture()) {
-            return 'trialing';
-        }
-
-        if ($latest->status === 'active' && ($latest->ends_at === null || $latest->ends_at->isFuture())) {
+        if ($status === 'active' && $latest !== null) {
             return ((float) ($latest->plan?->price ?? 0)) > 0 ? 'active_paid' : 'active_free';
         }
 
-        if ($latest->status === 'expired' || $latest->status === 'cancelled') {
-            return $latest->status === 'cancelled' ? 'cancelled' : 'expired';
-        }
-
-        if (in_array($latest->status, ['trialing', 'active'], true) && ($latest->trial_ends_at ?? $latest->ends_at) !== null) {
-            $expiry = $latest->status === 'trialing' ? $latest->trial_ends_at : $latest->ends_at;
-
-            if ($expiry !== null && $expiry->lessThanOrEqualTo($now)) {
-                return 'expired';
-            }
-        }
-
-        return $latest->status;
+        return $status;
     }
 
     public function effectivePaidSubscription(Tenant $tenant): ?Subscription
     {
-        $candidates = $tenant->subscriptions
-            ->filter(fn (Subscription $subscription) => $subscription->status === 'active'
-                && ($subscription->ends_at === null || $subscription->ends_at->isFuture())
-                && ((float) ($subscription->plan?->price ?? 0)) > 0)
-            ->sortByDesc('id');
+        $subscription = $this->effectiveSubscription($tenant);
 
-        return $candidates->first();
+        return $subscription !== null && $subscription->status === 'active'
+            && ((float) ($subscription->plan?->price ?? 0)) > 0 ? $subscription : null;
     }
 
     /**
@@ -150,21 +125,9 @@ class PlatformStatsService
 
     public function effectiveSubscription(Tenant $tenant): ?Subscription
     {
-        $candidates = $tenant->subscriptions
-            ->filter(function (Subscription $subscription) {
-                if (! in_array($subscription->status, ['active', 'trialing'], true)) {
-                    return false;
-                }
+        $latest = $tenant->subscriptions->sortByDesc('id')->first();
 
-                $expiry = $subscription->status === 'trialing'
-                    ? $subscription->trial_ends_at
-                    : $subscription->ends_at;
-
-                return $expiry === null || $expiry->isFuture();
-            })
-            ->sortByDesc('id');
-
-        return $candidates->first();
+        return $latest !== null && TenantPlanResolver::isEffective($latest) ? $latest : null;
     }
 
     public function assignedAt(Tenant $tenant): Carbon

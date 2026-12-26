@@ -5,10 +5,13 @@ namespace App\Services\Catalog;
 use App\Models\AttributeValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Tenant;
 use App\Models\VariantAttributeValue;
+use App\Services\Platform\TenantEntitlementService;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ProductVariantService
 {
@@ -103,6 +106,16 @@ class ProductVariantService
 
     public function createVariantForProduct(Product $product, array $variantData): ProductVariant
     {
+        // Creating a variant grows the catalog even though product count
+        // does not change. Retain edits/deletions of existing variants.
+        if (tenancy()->initialized) {
+            $tenant = Tenant::query()->find(tenant('id'));
+            if ($tenant === null) {
+                throw ValidationException::withMessages(['subscription' => ['Không xác định được gói dịch vụ của cửa hàng.']]);
+            }
+            app(TenantEntitlementService::class)->requireActive($tenant);
+        }
+
         $variant = ProductVariant::create([
             'product_id' => $product->id,
             'sku' => $variantData['sku'],
