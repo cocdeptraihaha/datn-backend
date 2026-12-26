@@ -179,7 +179,10 @@ class BankHubIpnSettlementService
                     'is_sandbox' => true,
                     'evidence_type' => 'bank_ipn',
                     'evidence_reference' => (string) $transaction['transaction_id'],
-                    'meta' => ['transfer_code' => $payment->transfer_code],
+                    'meta' => [
+                        'transfer_code' => $payment->transfer_code,
+                        'payment_content' => $this->paymentContent($transaction),
+                    ],
                     'occurred_at' => now(),
                 ]);
 
@@ -359,6 +362,47 @@ class BankHubIpnSettlementService
         ]);
 
         DashboardCache::forgetAfterCommit();
+    }
+
+    /**
+     * Persist only the actual confirmed credit's memo, never the full IPN
+     * payload or the expected payment code. A malformed memo cannot prevent
+     * an otherwise valid settlement. Redact known receiving account identifiers
+     * and explicitly marked credentials; keep the remaining text plain.
+     */
+    private function paymentContent(array $transaction): ?string
+    {
+        $value = $transaction['content'] ?? null;
+        if (! is_string($value) || mb_strlen($value) > 4096) {
+            return null;
+        }
+
+        $memo = preg_replace('/[\p{Cc}\p{Cf}]+/u', ' ', $value);
+        if ($memo === null) {
+            return null;
+        }
+
+        foreach (['account_number', 'bank_account_xid'] as $field) {
+            $identifier = $transaction[$field] ?? null;
+            if (is_string($identifier) && trim($identifier) !== '') {
+                $memo = preg_replace('/(?<![\p{L}\p{N}])'.preg_quote($identifier, '/').'(?![\p{L}\p{N}])/iu', '[đã ẩn]', $memo);
+                if ($memo === null) {
+                    return null;
+                }
+            }
+        }
+        $memo = preg_replace('/\b(?:Authorization\s*:\s*)?(?:Bearer|Apikey)\s+[A-Za-z0-9._~+\/=\-]{8,}/iu', '[đã ẩn]', $memo);
+        if ($memo === null) {
+            return null;
+        }
+        $memo = preg_replace('/\b(?:api[-_]?key|password|secret|(?:access[-_])?token|authorization)\s*[:=]\s*\S+/iu', '[đã ẩn]', $memo);
+        if ($memo === null) {
+            return null;
+        }
+
+        $memo = trim($memo);
+
+        return $memo === '' || mb_strlen($memo) > 4096 ? null : $memo;
     }
 
     private function wholeVnd(mixed $value): ?int

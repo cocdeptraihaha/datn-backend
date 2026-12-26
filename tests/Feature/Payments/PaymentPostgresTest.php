@@ -6,6 +6,7 @@ namespace Tests\Feature\Payments;
 
 use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Api\BankHubIpnController;
+use App\Http\Controllers\Api\Tenant\PaymentNoticeController;
 use App\Models\BankHubConnection;
 use App\Models\BankHubPayment;
 use App\Models\Customer;
@@ -24,6 +25,7 @@ use App\Models\ProductVariant;
 use App\Models\Tenant;
 use App\Services\Orders\BankHubPaymentExpiryService;
 use App\Services\Orders\OrderRefundService;
+use App\Services\Payment\BankHubService;
 use App\Tenancy\DatabaseTenancyBootstrapper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -256,13 +258,15 @@ class PaymentPostgresTest extends TestCase
         $tenantB->run(fn () => $this->assertSame(180000, (int) OrderRefund::query()->findOrFail($refundIdB)->amount_dong));
 
         $this->postIpn('TX-PG-A', $scenarioA, 240000);
-        $tenantA->run(function (): void {
+        $tenantA->run(function () use ($scenarioA): void {
+            $this->assertSame('Thanh toan '.$scenarioA['transfer_code'], $this->currentTenantIpnMemo());
             $this->assertSame('paid', Order::query()->findOrFail(self::IPN_ORDER_ID)->financial_status);
             $this->assertSame('TX-PG-A', BankHubPayment::query()->findOrFail(self::IPN_ORDER_ID)->transaction_id);
             $this->assertSame(1, PaymentEvent::query()->where('order_id', self::IPN_ORDER_ID)->where('event_type', PaymentEvent::BANK_IPN_MATCHED)->count());
             $this->assertSame(2, PaymentNotice::query()->where('order_id', self::IPN_ORDER_ID)->where('event', 'paid')->count());
         });
         $tenantB->run(function (): void {
+            $this->assertNull($this->currentTenantIpnMemo());
             $this->assertSame('pending', Order::query()->findOrFail(self::IPN_ORDER_ID)->financial_status);
             $this->assertSame(0, PaymentNotice::query()->where('order_id', self::IPN_ORDER_ID)->count());
         });
@@ -285,7 +289,8 @@ class PaymentPostgresTest extends TestCase
         });
 
         $this->postIpn('TX-PG-B', $scenarioB, 240000);
-        $tenantB->run(function (): void {
+        $tenantB->run(function () use ($scenarioB): void {
+            $this->assertSame('Thanh toan '.$scenarioB['transfer_code'], $this->currentTenantIpnMemo());
             $this->assertSame('paid', Order::query()->findOrFail(self::IPN_ORDER_ID)->financial_status);
             $this->assertSame(2, PaymentNotice::query()->where('order_id', self::IPN_ORDER_ID)->where('event', 'paid')->count());
             $this->assertSame(0, PaymentReconciliation::query()->count());
@@ -363,6 +368,18 @@ class PaymentPostgresTest extends TestCase
         });
 
         return ['account_xid' => (string) $connection->account_xid, 'account_number' => (string) $connection->account_number, 'transfer_code' => $transferCode];
+    }
+
+    private function currentTenantIpnMemo(): ?string
+    {
+        $request = Request::create('/api/admin/payment-notices', 'GET', [
+            'event' => 'paid',
+            'order_id' => self::IPN_ORDER_ID,
+        ]);
+        $response = app(PaymentNoticeController::class)->index($request, app(BankHubService::class));
+        $this->assertSame(200, $response->getStatusCode());
+
+        return $response->getData(true)['data'][0]['payment_content'] ?? null;
     }
 
     private function postIpn(string $transactionId, array $scenario, int $amount): void

@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
+use App\Models\PaymentEvent;
 use App\Models\PaymentNotice;
+use App\Services\Payment\BankHubService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,7 +14,7 @@ use Illuminate\Validation\Rule;
 
 class PaymentNoticeController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, BankHubService $bankHub): JsonResponse
     {
         $validated = $this->validateFilters($request);
 
@@ -21,7 +23,19 @@ class PaymentNoticeController extends Controller
 
         $this->applyFilters($query, $validated);
 
-        return $this->paginatedResponse($query, $validated);
+        // Order-view staff may read notices but cannot query the owner-only
+        // Bank Hub endpoint. Send only the tenant's last verified link flag,
+        // without calling the provider or exposing bank account details.
+        $connection = $bankHub->enabled() && tenant('id') !== null ? $bankHub->connection() : null;
+        $linked = $connection !== null
+            && filled($connection->company_xid)
+            && filled($connection->account_xid)
+            && $connection->accounts_checked_at !== null
+            && in_array($connection->qr_status, [
+                'ready', 'bank_api_disconnected', 'virtual_account_required', 'account_type_unverified',
+            ], true);
+
+        return $this->paginatedResponse($query, $validated, ['bank_hub_linked' => $linked], true);
     }
 
     public function customer(Request $request): JsonResponse
@@ -67,14 +81,43 @@ class PaymentNoticeController extends Controller
 
     /**
      * @param  Builder<PaymentNotice>  $query
+     * @param  array<string, mixed>  $meta
      */
-    private function paginatedResponse(Builder $query, array $filters): JsonResponse
+    private function paginatedResponse(Builder $query, array $filters, array $meta = [], bool $includePaymentContent = false): JsonResponse
     {
         $notices = $query->orderByDesc('id')
-            ->paginate((int) ($filters['per_page'] ?? 15))
-            ->through(fn (PaymentNotice $notice) => $this->payload($notice));
+            ->paginate((int) ($filters['per_page'] ?? 15));
 
-        return ApiResponse::paginated($notices);
+        // Match only shop paid notices to their exact, tenant-local confirmed
+        // bank event. A refund, COD, a different event/order/amount, an
+        // ambiguous duplicate or an old event without a memo is not evidence.
+        $paid = $notices->getCollection()->whereStrict('event', PaymentNotice::EVENT_PAID);
+        $events = $includePaymentContent && tenant('id') !== null && $paid->isNotEmpty()
+            ? PaymentEvent::query()
+                ->where('event_type', PaymentEvent::BANK_IPN_MATCHED)
+                ->where('actor_type', 'system')
+                ->where('evidence_type', 'bank_ipn')
+                ->whereIn('order_id', $paid->pluck('order_id'))
+                ->whereIn('evidence_reference', $paid->pluck('reference'))
+                ->get(['order_id', 'evidence_reference', 'amount_dong', 'meta'])
+            : collect();
+
+        $notices->through(function (PaymentNotice $notice) use ($includePaymentContent, $events): array {
+            $payload = $this->payload($notice);
+            if ($includePaymentContent) {
+                $matches = $notice->event === PaymentNotice::EVENT_PAID
+                    ? $events->filter(fn (PaymentEvent $event): bool => (int) $event->order_id === (int) $notice->order_id
+                        && $event->evidence_reference === $notice->reference
+                        && (int) $event->amount_dong === (int) $notice->amount_dong)
+                    : collect();
+                $memo = $matches->count() === 1 ? ($matches->first()->meta['payment_content'] ?? null) : null;
+                $payload['payment_content'] = is_string($memo) && trim($memo) !== '' ? $memo : null;
+            }
+
+            return $payload;
+        });
+
+        return ApiResponse::paginated($notices, $meta);
     }
 
     /**
