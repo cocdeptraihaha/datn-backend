@@ -147,32 +147,21 @@ class QuotaService
      */
     private function collectUsage(Tenant $tenant, bool $includeMonitoring = true): array
     {
-        $products = $this->measuredUsage($tenant, 'products');
-        $storageBytes = $this->measuredUsage($tenant, 'storage_mb');
-        $staff = $this->measuredUsage($tenant, 'staff');
-        $domains = $includeMonitoring ? $this->measuredUsage($tenant, 'domains') : null;
+        $products = null;
+        $storageBytes = null;
+        $staff = null;
+        $domains = null;
         $databaseMb = null;
         $databaseSource = 'unavailable';
 
         if ($includeMonitoring) {
-            try {
-                [$databaseMb, $databaseSource] = $this->inTenant($tenant, function (): array {
-                    $connection = DB::connection();
-                    if ($connection->getDriverName() === 'pgsql') {
-                        $bytes = $this->measurePostgresSchemaBytes($connection->getName());
-
-                        return [(int) ceil($bytes / self::BYTES_PER_MB), 'actual'];
-                    }
-
-                    if (! Schema::hasTable('site_pages')) {
-                        return [null, 'unavailable'];
-                    }
-
-                    return [(int) ceil(((int) DB::table('site_pages')->count() * 4) / 1024), 'estimate'];
-                });
-            } catch (Throwable) {
-                // Monitoring data unavailable is not an observed zero.
-            }
+            [$products, $storageBytes, $databaseMb, $databaseSource] = $this->measureReportUsage($tenant);
+            $staff = $this->measuredUsage($tenant, 'staff');
+            $domains = $this->measuredUsage($tenant, 'domains');
+        } else {
+            $products = $this->measuredUsage($tenant, 'products');
+            $storageBytes = $this->measuredUsage($tenant, 'storage_mb');
+            $staff = $this->measuredUsage($tenant, 'staff');
         }
 
         $usage = [
@@ -188,6 +177,59 @@ class QuotaService
         }
 
         return ['usage' => $usage, 'sources' => $sources, 'storage_bytes' => $storageBytes];
+    }
+
+    /**
+     * @return array{0: int|null, 1: int|null, 2: int|null, 3: string}
+     */
+    private function measureReportUsage(Tenant $tenant): array
+    {
+        try {
+            return $this->inTenant($tenant, function (): array {
+                $products = null;
+                try {
+                    if (Schema::hasTable('products')) {
+                        $products = Product::query()->count();
+                    }
+                } catch (Throwable) {
+                    $products = null;
+                }
+
+                $storageBytes = null;
+                try {
+                    if (Schema::hasTable('media') && Schema::hasColumn('media', 'size_bytes')) {
+                        // A damaged negative or null measurement is not usable.
+                        if (! Media::query()->whereNull('size_bytes')->orWhere('size_bytes', '<', 0)->exists()) {
+                            $storageBytes = $this->parseLimit('products', Media::query()->sum('size_bytes'));
+                        }
+                    }
+                } catch (Throwable) {
+                    $storageBytes = null;
+                }
+
+                $databaseMb = null;
+                $databaseSource = 'unavailable';
+                try {
+                    $connection = DB::connection();
+                    if ($connection->getDriverName() === 'pgsql') {
+                        $bytes = $this->measurePostgresSchemaBytes($connection->getName());
+                        $databaseMb = (int) ceil($bytes / self::BYTES_PER_MB);
+                        $databaseSource = 'actual';
+                    } elseif (Schema::hasTable('site_pages')) {
+                        $databaseMb = (int) ceil(((int) DB::table('site_pages')->count() * 4) / 1024);
+                        $databaseSource = 'estimate';
+                    }
+                } catch (Throwable) {
+                    $databaseMb = null;
+                    $databaseSource = 'unavailable';
+                }
+
+                return [$products, $storageBytes, $databaseMb, $databaseSource];
+            });
+        } catch (Throwable) {
+            // Monitoring data unavailable is not an observed zero.
+            return [null, null, null, 'unavailable'];
+        }
     }
 
     /**

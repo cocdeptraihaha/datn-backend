@@ -7,24 +7,47 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Tenant;
 use App\Services\Platform\FeatureFlagService;
 use App\Services\Platform\QuotaService;
+use App\Services\Platform\ResourceOverviewService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class PlatformResourceController extends Controller
 {
     public function __construct(
         private readonly QuotaService $quotas,
         private readonly FeatureFlagService $flags,
+        private readonly ResourceOverviewService $overview,
     ) {}
 
-    public function overview(): JsonResponse
+    public function overview(Request $request): JsonResponse
     {
-        $tenants = Tenant::assigned()->orderBy('id')->get()->map(fn (Tenant $tenant) => $this->tenantReport($tenant))->all();
+        $hasParameters = $request->query->has('page')
+            || $request->query->has('per_page')
+            || $request->query->has('search')
+            || $request->query->has('status')
+            || $request->query->has('refresh');
 
-        return ApiResponse::item([
-            'generated_at' => now()->toIso8601String(),
-            'tenants' => $tenants,
+        if (! $hasParameters) {
+            return ApiResponse::item($this->overview->legacy());
+        }
+
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'string', Rule::in(['over', 'near', 'ok', 'invalid', 'unknown'])],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'refresh' => ['nullable', 'boolean'],
         ]);
+
+        return ApiResponse::item($this->overview->paginated(
+            $request->user(),
+            $validated['search'] ?? null,
+            $validated['status'] ?? null,
+            (int) ($validated['page'] ?? 1),
+            (int) ($validated['per_page'] ?? 10),
+            $request->boolean('refresh'),
+        ));
     }
 
     private function tenantReport(Tenant $tenant): array
@@ -57,6 +80,7 @@ class PlatformResourceController extends Controller
 
         $tenant = Tenant::assigned()->findOrFail($id);
         $report = $this->quotas->setOverride($tenant, $validated['limits'] ?? [], $request->user(), $validated['reason'] ?? null, $validated['reset'] ?? []);
+        $this->overview->forget($tenant);
 
         return ApiResponse::entity($report, 'Tenant resource limits updated.');
     }
