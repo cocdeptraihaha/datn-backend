@@ -79,6 +79,9 @@ class CheckTenantifyHealthTest extends TestCase
         $this->assertSame(1, $summary['other_inactive_tenants']);
         $this->assertSame(3, $summary['managed_hosts']);
         $this->assertSame(3, $summary['healthy_hosts']);
+        $this->assertSame(2, $summary['active_with_verified_managed_host']);
+        $this->assertSame(0, $summary['active_without_verified_managed_host']);
+        $this->assertSame(0, $summary['active_with_subscription_closed_only_managed_host']);
         $this->assertSame('all_discovered_active_managed_hosts_healthy', $summary['storefront_coverage']);
         $this->assertSame('required_probes_passed', $summary['overall_status']);
         $this->assertSame('passed', $summary['merchant_auth_gate']);
@@ -340,6 +343,10 @@ class CheckTenantifyHealthTest extends TestCase
         [$exit, $summary] = $this->runHealth();
         $this->assertSame(0, $exit);
         $this->assertSame(1, $summary['subscription_closed_hosts']);
+        $this->assertSame(1, $summary['active_with_verified_managed_host']);
+        $this->assertSame(1, $summary['active_with_subscription_closed_only_managed_host']);
+        $this->assertSame(0, $summary['active_without_verified_managed_host']);
+        $this->assertSame(1, $summary['active_without_healthy_managed_host']);
         $this->assertSame(0, $summary['closed_hosts']);
         $this->assertSame(0, $summary['healthy_hosts']);
         $this->assertSame(0, $summary['failed_hosts']);
@@ -353,6 +360,72 @@ class CheckTenantifyHealthTest extends TestCase
         $this->assertSame(1, $exit);
         $this->assertSame(0, $summary['subscription_closed_hosts']);
         $this->assertSame(1, $summary['failed_hosts']);
+        $this->assertSame(1, $summary['active_without_verified_managed_host']);
+
+    }
+
+    public function test_verified_open_and_closed_aliases_count_tenants_separately_from_hosts(): void
+    {
+        $expired = $this->tenant('expired', 'active', ['expired.'.self::ROOT, 'expired-alias.'.self::ROOT]);
+        $this->tenant('paid', 'active', ['paid.'.self::ROOT]);
+        Subscription::query()->where('tenant_id', $expired->id)->update(['ends_at' => now()->subSecond()]);
+        $this->fakeHealthy(function (Request $request) {
+            $host = $request->header('X-Tenant-Host')[0] ?? '';
+            if (str_starts_with($host, 'expired') && in_array($request->url(), [
+                'https://'.self::API.'/api/storefront-status', 'https://'.self::API.'/api/shop-info',
+            ], true)) {
+                return Http::response(['data' => [
+                    'tenant' => 'expired', 'tenant_id' => 'expired', 'status' => 'active', 'domain' => $host,
+                    'open_for_sales' => false, 'notice' => ['code' => 'subscription_required'],
+                ]], 200);
+            }
+
+            return null;
+        });
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(0, $exit);
+        $this->assertSame(2, $summary['active_tenants']);
+        $this->assertSame(3, $summary['managed_hosts']);
+        $this->assertSame(1, $summary['healthy_hosts']);
+        $this->assertSame(2, $summary['subscription_closed_hosts']);
+        $this->assertSame(1, $summary['active_with_subscription_closed_only_managed_host']);
+        $this->assertSame(1, $summary['active_with_healthy_managed_host']);
+        $this->assertSame(2, $summary['active_with_verified_managed_host']);
+        $this->assertSame(0, $summary['active_without_verified_managed_host']);
+        $this->assertSame(0, $summary['active_with_mixed_sale_policy_managed_hosts']);
+    }
+
+    public function test_subscription_closure_with_wrong_identity_is_not_verified(): void
+    {
+        $tenant = $this->tenant('one', 'active', ['one.'.self::ROOT]);
+        Subscription::query()->where('tenant_id', $tenant->id)->update(['ends_at' => now()->subSecond()]);
+        $this->fakeHealthy(function (Request $request) {
+            if (in_array($request->url(), ['https://'.self::API.'/api/storefront-status', 'https://'.self::API.'/api/shop-info'], true)) {
+                return Http::response(['data' => [
+                    'tenant' => 'other', 'tenant_id' => 'other', 'status' => 'active', 'domain' => 'one.'.self::ROOT,
+                    'open_for_sales' => false, 'notice' => ['code' => 'subscription_required'],
+                ]], 200);
+            }
+
+            return null;
+        });
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(1, $exit);
+        $this->assertSame(1, $summary['failed_hosts']);
+        $this->assertSame(0, $summary['subscription_closed_hosts']);
+        $this->assertSame(1, $summary['active_without_verified_managed_host']);
+    }
+
+    public function test_stale_open_api_for_expired_subscription_fails_health(): void
+    {
+        $tenant = $this->tenant('one', 'active', ['one.'.self::ROOT]);
+        Subscription::query()->where('tenant_id', $tenant->id)->update(['ends_at' => now()->subSecond()]);
+        $this->fakeHealthy();
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(1, $exit);
+        $this->assertSame(1, $summary['failed_hosts']);
+        $this->assertSame(0, $summary['healthy_hosts']);
+        $this->assertSame(1, $summary['active_without_verified_managed_host']);
     }
 
     public function test_expired_command_deadline_does_not_start_another_probe(): void
@@ -435,6 +508,15 @@ class CheckTenantifyHealthTest extends TestCase
     private function tenant(string $id, string $status, array $domains): Tenant
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => $id, 'status' => $status]));
+        if ($status === 'active') {
+            $plan = Plan::firstOrCreate(['slug' => 'entitled-health-fixture'], [
+                'name' => 'Entitled health fixture', 'price' => 100000, 'interval' => 'month', 'is_active' => true,
+            ]);
+            Subscription::create([
+                'tenant_id' => $tenant->id, 'user_id' => User::factory()->create()->id, 'plan_id' => $plan->id,
+                'status' => 'active', 'starts_at' => now()->subDay(), 'ends_at' => now()->addMonth(),
+            ]);
+        }
         foreach ($domains as $domain) {
             $tenant->domains()->create(['domain' => $domain]);
             $this->storeIds[$domain] = $id;

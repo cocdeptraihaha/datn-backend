@@ -1,0 +1,8 @@
+# Managed-storefront health-only probe
+
+Versioned source for the existing root-owned `/usr/local/libexec/tenantify-health-ci-probe` deployment helper. It runs the same fixed, anonymous `tenantify:health-check` command as `www-data`, with no arguments, restricted environment, lock, timeout and anonymized result. The separate forced entry, SSH key, sudo rule and host-key pinning are not changed by this source or by the application deployment.
+
+- Schema 1: original all-managed-hosts-open gate, unchanged for pre-entitlement backends.
+- Schema 2: verifies every managed host, all three HTTP 200 results, tenant identity and effective subscription. `healthy` means open to new orders; `subscription_closed` means reachable with an independently verified entitlement restriction. They are counted separately. Missing, mixed, inconsistent, unexpected, failed, maintenance or unchecked rows do not pass the required deployment scope. This is not a browser UI or checkout test.
+
+Run isolated parser tests with `python3 -B scripts/health-ci/test_probe.py`. Frontend CI independently validates the anonymous result with its jq contract tests. Installation is a separately authorized root operation: inspect the currently installed file and its ownership/mode, verify the candidate hash and syntax/tests, retain a protected backup, copy the tested candidate to a temporary file in the same directory preserving the original ownership/mode, and replace atomically. Run the unchanged forced health command against the currently deployed backend before and after replacement; restore the backup atomically if any verification fails. Never grant new shell access or log raw Artisan output.

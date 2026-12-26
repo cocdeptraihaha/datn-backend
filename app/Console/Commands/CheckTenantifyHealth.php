@@ -63,6 +63,10 @@ class CheckTenantifyHealth extends Command
             'active_without_eligible_managed_host' => 0,
             'active_with_healthy_managed_host' => 0,
             'active_without_healthy_managed_host' => 0,
+            'active_with_verified_managed_host' => 0,
+            'active_without_verified_managed_host' => 0,
+            'active_with_subscription_closed_only_managed_host' => 0,
+            'active_with_mixed_sale_policy_managed_hosts' => 0,
             'storefront_coverage' => 'not_checked',
             'overall_status' => 'failed',
         ];
@@ -138,6 +142,7 @@ class CheckTenantifyHealth extends Command
             || $summary['deadline_unchecked_hosts'] > 0
             || $summary['active_without_domains'] > 0
             || $summary['active_without_eligible_managed_host'] > 0
+            || $summary['active_with_mixed_sale_policy_managed_hosts'] > 0
             || $summary['invalid_registered_domains'] > 0;
 
         $summary['overall_status'] = $failed ? 'failed' : (
@@ -276,6 +281,7 @@ class CheckTenantifyHealth extends Command
         }
 
         $healthyForTenant = 0;
+        $subscriptionClosedForTenant = 0;
         foreach ($eligible as $host) {
             $summary['managed_hosts']++;
             if ((hrtime(true) / 1000000000) >= $this->deadline) {
@@ -297,6 +303,8 @@ class CheckTenantifyHealth extends Command
                 $summary[$outcome.'_hosts']++;
                 if ($outcome === 'healthy') {
                     $healthyForTenant++;
+                } elseif ($outcome === 'subscription_closed') {
+                    $subscriptionClosedForTenant++;
                 }
             }
 
@@ -308,6 +316,21 @@ class CheckTenantifyHealth extends Command
             $summary['active_with_healthy_managed_host']++;
         } else {
             $summary['active_without_healthy_managed_host']++;
+        }
+
+        if ($healthyForTenant + $subscriptionClosedForTenant > 0) {
+            $summary['active_with_verified_managed_host']++;
+        } else {
+            $summary['active_without_verified_managed_host']++;
+        }
+        if ($subscriptionClosedForTenant > 0) {
+            if ($healthyForTenant === 0) {
+                $summary['active_with_subscription_closed_only_managed_host']++;
+            } else {
+                // A concurrent entitlement transition across multiple aliases
+                // must be retried, not reported as a consistent storefront.
+                $summary['active_with_mixed_sale_policy_managed_hosts']++;
+            }
         }
     }
 
@@ -337,8 +360,14 @@ class CheckTenantifyHealth extends Command
         }
 
         if (($statusData['status'] ?? null) === 'active' && ($infoData['status'] ?? null) === 'active'
-            && ($statusData['open_for_sales'] ?? null) === true) {
-            return $maintenance ? 'maintenance' : 'healthy';
+            && ($statusData['open_for_sales'] ?? null) === true
+            && ($infoData['open_for_sales'] ?? null) === true) {
+            $fresh = Tenant::query()->find($tenant->id);
+            if ($fresh !== null && $fresh->status === 'active' && app(TenantEntitlementService::class)->hasActive($fresh)) {
+                return $maintenance ? 'maintenance' : 'healthy';
+            }
+
+            return 'failed';
         }
 
         // A valid but non-selling shop with an expired/missing plan is

@@ -21,6 +21,7 @@ class InfoController extends Controller
         abort_if($record === null, 404);
 
         $status = (string) $record->status;
+        $openForSales = $status === 'active' && $this->sales->hasActive($record);
         $storeName = tenant('store_name') ?? $tenantId;
 
         $payload = [
@@ -35,13 +36,12 @@ class InfoController extends Controller
             'schema' => tenant('tenancy_db_name'),
             'theme_color' => tenant('theme_color') ?? '#000000',
             'status' => $status,
+            'open_for_sales' => $openForSales,
         ];
 
         if ($status === 'suspended') {
-            $payload['open_for_sales'] = false;
             $payload['notice'] = $this->suspendedNotice($record);
-        } elseif ($status === 'active' && ! $this->sales->hasActive($record)) {
-            $payload['open_for_sales'] = false;
+        } elseif ($status === 'active' && ! $openForSales) {
             $payload['notice'] = $this->subscriptionNotice();
         }
 
