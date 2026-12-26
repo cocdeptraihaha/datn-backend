@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Tenant;
 use App\Services\Platform\HealthCheckHttp;
+use App\Services\Platform\TenantEntitlementService;
 use App\Support\HealthCheckDomains;
 use App\Support\TenantDomains;
 use Illuminate\Console\Command;
@@ -45,6 +46,7 @@ class CheckTenantifyHealth extends Command
             'healthy_hosts' => 0,
             'maintenance_hosts' => 0,
             'closed_hosts' => 0,
+            'subscription_closed_hosts' => 0,
             'failed_hosts' => 0,
             'deadline_unchecked_hosts' => 0,
             'custom_domains_unchecked' => 0,
@@ -116,7 +118,7 @@ class CheckTenantifyHealth extends Command
         $uncovered = $summary['custom_domains_unchecked'] + $summary['unverified_domains_unchecked']
             + $summary['unrouted_domains_unchecked'] + $summary['invalid_domains_unchecked']
             + $summary['legacy_nonpublic_aliases_unchecked'] + $summary['active_without_eligible_managed_host'];
-        $notHealthy = $summary['failed_hosts'] + $summary['deadline_unchecked_hosts'] + $summary['maintenance_hosts'] + $summary['closed_hosts'];
+        $notHealthy = $summary['failed_hosts'] + $summary['deadline_unchecked_hosts'] + $summary['maintenance_hosts'] + $summary['closed_hosts'] + $summary['subscription_closed_hosts'];
 
         if ($summary['managed_hosts'] === 0) {
             $summary['storefront_coverage'] = 'skipped_no_eligible_managed_host';
@@ -337,6 +339,21 @@ class CheckTenantifyHealth extends Command
         if (($statusData['status'] ?? null) === 'active' && ($infoData['status'] ?? null) === 'active'
             && ($statusData['open_for_sales'] ?? null) === true) {
             return $maintenance ? 'maintenance' : 'healthy';
+        }
+
+        // A valid but non-selling shop with an expired/missing plan is
+        // reachable, not failed and not an open storefront pass. Verify
+        // both responses and central entitlement; don't hide API failures
+        // or an unexpected closure of a currently entitled shop.
+        if (($statusData['status'] ?? null) === 'active' && ($infoData['status'] ?? null) === 'active'
+            && ($statusData['open_for_sales'] ?? null) === false
+            && ($infoData['open_for_sales'] ?? null) === false
+            && ($statusData['notice']['code'] ?? null) === 'subscription_required'
+            && ($infoData['notice']['code'] ?? null) === 'subscription_required') {
+            $fresh = Tenant::query()->find($tenant->id);
+            if ($fresh !== null && $fresh->status === 'active' && ! app(TenantEntitlementService::class)->hasActive($fresh)) {
+                return 'subscription_closed';
+            }
         }
 
         // A concurrent real suspension after discovery is expected, never a healthy/open pass.

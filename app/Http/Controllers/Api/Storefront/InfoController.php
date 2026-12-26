@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Api\Storefront;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\Tenant;
+use App\Services\Checkout\SalesEntitlementService;
 use App\Services\Platform\PlatformSettingsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class InfoController extends Controller
 {
+    public function __construct(private readonly SalesEntitlementService $sales) {}
+
     public function show(Request $request): JsonResponse
     {
         $tenantId = tenant('id');
@@ -37,6 +40,9 @@ class InfoController extends Controller
         if ($status === 'suspended') {
             $payload['open_for_sales'] = false;
             $payload['notice'] = $this->suspendedNotice($record);
+        } elseif ($status === 'active' && ! $this->sales->hasActive($record)) {
+            $payload['open_for_sales'] = false;
+            $payload['notice'] = $this->subscriptionNotice();
         }
 
         return ApiResponse::item($payload);
@@ -49,14 +55,31 @@ class InfoController extends Controller
         abort_if($record === null, 404);
 
         $status = (string) $record->status;
+        $openForSales = $status === 'active' && $this->sales->hasActive($record);
+        $notice = $status === 'suspended'
+            ? $this->suspendedNotice($record)
+            : ($status === 'active' && ! $openForSales ? $this->subscriptionNotice() : null);
 
         return ApiResponse::item([
             'tenant' => $tenantId,
             'tenant_id' => $tenantId,
             'status' => $status,
-            'open_for_sales' => $status === 'active',
-            'notice' => $status === 'suspended' ? $this->suspendedNotice($record) : null,
+            'open_for_sales' => $openForSales,
+            'notice' => $notice,
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function subscriptionNotice(): array
+    {
+        return [
+            'code' => SalesEntitlementService::CODE,
+            'message' => SalesEntitlementService::MESSAGE,
+            'suspended' => false,
+            'support_email' => app(PlatformSettingsService::class)->supportEmail(),
+        ];
     }
 
     /**

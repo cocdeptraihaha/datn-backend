@@ -17,6 +17,7 @@ use App\Services\Checkout\CheckoutSubmissionService;
 use App\Services\Checkout\DiscountService;
 use App\Services\Checkout\OrderPlacementService;
 use App\Services\Checkout\QuoteService;
+use App\Services\Checkout\SalesEntitlementService;
 use App\Services\Customer\CustomerSessionService;
 use App\Services\Tenant\DashboardCache;
 use Illuminate\Database\QueryException;
@@ -36,6 +37,7 @@ class CheckoutController extends Controller
         private readonly OrderPlacementService $placement,
         private readonly CheckoutSubmissionService $submissions,
         private readonly CustomerSessionService $customers,
+        private readonly SalesEntitlementService $sales,
     ) {}
 
     /**
@@ -45,6 +47,12 @@ class CheckoutController extends Controller
     {
         $validated = $request->validated();
         $sessionId = (string) $validated['session_id'];
+
+        try {
+            $this->sales->assertActive();
+        } catch (CheckoutException $exception) {
+            return $this->checkoutError($exception);
+        }
 
         $cart = Cart::query()->where('session_id', $sessionId)->first();
 
@@ -103,6 +111,17 @@ class CheckoutController extends Controller
             }
         }
 
+        // The matching completed replay above is allowed after entitlement
+        // expires. Only a *new* sale needs a current plan. A blocked attempt
+        // must not leave an uncompleted idempotency submission.
+        try {
+            $this->sales->assertActive();
+        } catch (CheckoutException $exception) {
+            $this->submissions->release((int) $begin['submission']->id);
+
+            return $this->checkoutError($exception);
+        }
+
         $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
 
         if (($validated['quote_token'] ?? null) !== null && $quote === null) {
@@ -133,6 +152,12 @@ class CheckoutController extends Controller
      */
     private function placeWithoutSubmission(array $validated, string $sessionId, ?Customer $customer = null): JsonResponse
     {
+        try {
+            $this->sales->assertActive();
+        } catch (CheckoutException $exception) {
+            return $this->checkoutError($exception);
+        }
+
         $quote = $this->quotes->findUsable($validated['quote_token'] ?? null, $sessionId);
 
         if (($validated['quote_token'] ?? null) !== null && $quote === null) {
@@ -216,6 +241,7 @@ class CheckoutController extends Controller
     {
         try {
             $computed = $compute();
+            $this->sales->assertActive();
             $persisted = $this->quotes->persist($computed, $sessionId);
 
             // Suggestions are optional: rollout lag in one tenant must not block checkout.

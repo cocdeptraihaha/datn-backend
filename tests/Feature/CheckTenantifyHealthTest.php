@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\CheckTenantifyHealth;
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\TenantDomain;
+use App\Models\User;
 use App\Services\Platform\HealthCheckDns;
 use App\Services\Platform\HealthCheckHttp;
 use App\Support\HealthCheckDomains;
@@ -308,6 +311,48 @@ class CheckTenantifyHealthTest extends TestCase
         $this->assertSame(1, $summary['closed_hosts']);
         $this->assertSame(0, $summary['healthy_hosts']);
         $this->assertSame('incomplete', $summary['storefront_coverage']);
+    }
+
+    public function test_confirmed_subscription_closure_is_reachable_not_open_or_failed(): void
+    {
+        $host = 'one.'.self::ROOT;
+        $tenant = $this->tenant('one', 'active', [$host]);
+        $owner = User::factory()->create();
+        $plan = Plan::create(['name' => 'Health fixture', 'slug' => 'health-fixture', 'price' => 100000, 'interval' => 'month']);
+        $subscription = Subscription::create([
+            'tenant_id' => $tenant->id, 'user_id' => $owner->id, 'plan_id' => $plan->id,
+            'status' => 'active', 'starts_at' => now()->subMonth(), 'ends_at' => now()->subSecond(),
+        ]);
+
+        $this->fakeHealthy(function (Request $request) use ($host) {
+            if (in_array($request->url(), [
+                'https://'.self::API.'/api/storefront-status', 'https://'.self::API.'/api/shop-info',
+            ], true)) {
+                return Http::response(['data' => [
+                    'tenant' => 'one', 'tenant_id' => 'one', 'status' => 'active', 'domain' => $host,
+                    'open_for_sales' => false, 'notice' => ['code' => 'subscription_required'],
+                ]], 200);
+            }
+
+            return null;
+        });
+
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(0, $exit);
+        $this->assertSame(1, $summary['subscription_closed_hosts']);
+        $this->assertSame(0, $summary['closed_hosts']);
+        $this->assertSame(0, $summary['healthy_hosts']);
+        $this->assertSame(0, $summary['failed_hosts']);
+        $this->assertSame('incomplete', $summary['storefront_coverage']);
+        $this->assertSame('required_probes_passed_with_incomplete_coverage', $summary['overall_status']);
+
+        // A shop with a valid plan must not have an unexplained closure
+        // accepted as an expected subscription block.
+        $subscription->update(['ends_at' => now()->addDay()]);
+        [$exit, $summary] = $this->runHealth();
+        $this->assertSame(1, $exit);
+        $this->assertSame(0, $summary['subscription_closed_hosts']);
+        $this->assertSame(1, $summary['failed_hosts']);
     }
 
     public function test_expired_command_deadline_does_not_start_another_probe(): void

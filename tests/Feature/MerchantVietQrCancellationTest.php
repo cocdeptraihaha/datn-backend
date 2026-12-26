@@ -11,6 +11,7 @@ use App\Models\OrderRefund;
 use App\Models\OrderServiceRequest;
 use App\Models\PaymentEvent;
 use App\Models\PaymentReconciliation;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Models\UserTenant;
 use Illuminate\Support\Facades\Http;
@@ -34,6 +35,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
     {
         [$tenant] = $this->actingAsTenantRole();
         [$order, $level, $reservation, $ipn] = $this->fixture($tenant->id);
+        Subscription::where('tenant_id', $tenant->id)->update(['ends_at' => now()->subSecond()]);
         $this->notify($ipn);
         $this->assertSame('paid', $order->fresh()->financial_status);
         $show = $this->getJson($this->adminUrl('admin/orders/'.$order->id))->assertOk()
@@ -63,6 +65,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
     {
         [$tenant] = $this->actingAsTenantRole();
         [$order, $level, $reservation, $ipn] = $this->fixture($tenant->id);
+        Subscription::where('tenant_id', $tenant->id)->update(['ends_at' => now()->subSecond()]);
         $this->cancel($order)->assertOk();
         $this->notify($ipn);
         $this->cancel($order)->assertOk();

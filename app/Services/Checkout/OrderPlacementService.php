@@ -24,6 +24,7 @@ class OrderPlacementService
         private readonly QuoteService $quotes,
         private readonly InventoryService $inventory,
         private readonly BankHubService $bankHub,
+        private readonly SalesEntitlementService $sales,
     ) {}
 
     /**
@@ -41,6 +42,11 @@ class OrderPlacementService
                 /** @var Cart|null $cart */
                 $cart = Cart::query()->where('session_id', $sessionId)->lockForUpdate()->first();
                 $cart?->load('items.variant.product');
+
+                // Re-check after any wait on the cart lock. A quote made
+                // before expiry cannot reserve stock or place a new order
+                // after the shop loses its sales entitlement.
+                $this->sales->assertActive();
 
                 if ($cart === null || $cart->items->isEmpty()) {
                     throw new CheckoutException('cart_empty', 'Giỏ hàng trống hoặc không tồn tại');
@@ -110,6 +116,9 @@ class OrderPlacementService
             }
         }
 
+        // New checkout is still entitled immediately before customer,
+        // inventory, discount, order or payment mutations.
+        $this->sales->assertActive();
         $orderNumber = 'ORD-'.strtoupper(Str::random(4)).'-'.date('YmdHis');
 
         if ($customer === null) {

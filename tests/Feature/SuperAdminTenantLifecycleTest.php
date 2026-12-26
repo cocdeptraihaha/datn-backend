@@ -33,6 +33,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $tenant->domains()->create(['domain' => 'shopsuspend.localhost']);
         $owner = User::factory()->create();
         UserTenant::create(['user_id' => $owner->id, 'tenant_id' => $tenant->id, 'role' => 'owner']);
+        $this->giveActiveSubscription($owner)->update(['tenant_id' => $tenant->id]);
         $superadmin = User::factory()->create(['is_super_admin' => true]);
 
         Sanctum::actingAs($superadmin);
@@ -94,6 +95,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
     {
         $tenant = Event::fakeFor(fn () => TenantFactory::new()->create(['id' => 'stale-shop', 'status' => 'active']));
         $tenant->domains()->create(['domain' => 'stale-shop.localhost']);
+        $this->giveActiveSubscription(User::factory()->create())->update(['tenant_id' => $tenant->id]);
 
         $this->getJson($this->tenantUrl('stale-shop.localhost', 'storefront-status'))
             ->assertOk()->assertJsonPath('data.open_for_sales', true);
@@ -206,6 +208,7 @@ class SuperAdminTenantLifecycleTest extends TenantApiTestCase
         $tenant->domains()->create(['domain' => 'role-status-shop.localhost']);
         $owner = User::factory()->create();
         UserTenant::create(['user_id' => $owner->id, 'tenant_id' => $tenant->id, 'role' => 'owner']);
+        $this->giveActiveSubscription($owner)->update(['tenant_id' => $tenant->id]);
         $token = $owner->createToken('browser')->plainTextToken;
 
         $this->app['auth']->forgetGuards();

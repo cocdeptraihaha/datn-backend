@@ -10,9 +10,11 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\ProductVariant;
+use App\Services\Checkout\SalesEntitlementService;
 use App\Services\Inventory\InventoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class CartController extends Controller
@@ -22,7 +24,10 @@ class CartController extends Controller
         'items.variant.attributeValues.attribute',
     ];
 
-    public function __construct(private readonly InventoryService $inventory) {}
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly SalesEntitlementService $sales,
+    ) {}
 
     private function getOrCreateCart(Request $request): Cart
     {
@@ -75,6 +80,9 @@ class CartController extends Controller
     public function addItem(AddCartItemRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        if (! $this->sales->hasActive()) {
+            return $this->salesUnavailable();
+        }
 
         $variant = ProductVariant::with('product')->findOrFail($validated['variant_id']);
 
@@ -120,35 +128,50 @@ class CartController extends Controller
     public function updateItem(UpdateCartItemRequest $request, int $itemId): JsonResponse
     {
         $validated = $request->validated();
-
         $cart = $this->getOrCreateCart($request);
-        $item = CartItem::where('cart_id', $cart->id)->where('id', $itemId)->firstOrFail();
 
-        $item->load('variant.product');
-        $variant = $item->variant;
+        return DB::transaction(function () use ($validated, $cart, $itemId): JsonResponse {
+            $item = CartItem::where('cart_id', $cart->id)->where('id', $itemId)->lockForUpdate()->firstOrFail();
 
-        if ($variant === null || ! $this->isSellable($variant)) {
-            return response()->json(['message' => 'Sản phẩm hoặc biến thể không còn kinh doanh.'], 422);
-        }
+            // Read the current quantity under lock: even simultaneous cart
+            // edits must not increase an item while sales are closed.
+            if ((int) $validated['quantity'] > (int) $item->quantity && ! $this->sales->hasActive()) {
+                return $this->salesUnavailable();
+            }
 
-        $available = $this->inventory->availableFor((int) $variant->id);
+            $item->load('variant.product');
+            $variant = $item->variant;
 
-        if ($available < $validated['quantity']) {
-            return response()->json([
-                'message' => 'Số lượng tồn kho không đủ (còn '.$available.' sản phẩm)',
-            ], 422);
-        }
+            if ($variant === null || ! $this->isSellable($variant)) {
+                return response()->json(['message' => 'Sản phẩm hoặc biến thể không còn kinh doanh.'], 422);
+            }
 
-        $item->quantity = $validated['quantity'];
-        $item->save();
+            $available = $this->inventory->availableFor((int) $variant->id);
 
-        $cart->load(self::CART_RELATIONS);
+            if ($available < $validated['quantity']) {
+                return response()->json([
+                    'message' => 'Số lượng tồn kho không đủ (còn '.$available.' sản phẩm)',
+                ], 422);
+            }
 
-        return ApiResponse::entity(
-            $this->cartResource($cart),
-            'Cập nhật giỏ hàng thành công',
-            ['session_id' => $cart->session_id],
-        );
+            $item->quantity = $validated['quantity'];
+            $item->save();
+            $cart->load(self::CART_RELATIONS);
+
+            return ApiResponse::entity(
+                $this->cartResource($cart),
+                'Cập nhật giỏ hàng thành công',
+                ['session_id' => $cart->session_id],
+            );
+        });
+    }
+
+    private function salesUnavailable(): JsonResponse
+    {
+        return response()->json([
+            'message' => SalesEntitlementService::MESSAGE,
+            'code' => SalesEntitlementService::CODE,
+        ], SalesEntitlementService::STATUS);
     }
 
     public function removeItem(Request $request, int $itemId): JsonResponse
