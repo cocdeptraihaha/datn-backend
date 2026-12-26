@@ -23,6 +23,7 @@ class SuperAdminSubscriptionController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:255'],
             'filter' => ['sometimes', 'nullable', 'string', 'in:active,expiring,expired'],
             'plan_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'tenant_id' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -50,6 +51,15 @@ class SuperAdminSubscriptionController extends Controller
                     ->orWhereHas('tenant', fn ($tenant) => $tenant->assigned());
             })
             ->with(['tenant:id,data', 'plan:id,name']);
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+            $query->where(function ($q) use ($search) {
+                $q->whereLike('tenant_id', "%{$search}%")
+                    ->orWhereHas('tenant', fn ($tq) => $tq->whereLike('data->store_name', "%{$search}%"))
+                    ->orWhereHas('plan', fn ($pq) => $pq->whereLike('name', "%{$search}%"));
+            });
+        }
 
         if ($planId !== null) {
             $query->where('plan_id', $planId);

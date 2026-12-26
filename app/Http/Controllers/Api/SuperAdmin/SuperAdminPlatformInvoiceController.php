@@ -26,6 +26,7 @@ class SuperAdminPlatformInvoiceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'string', Rule::in(['paid', 'pending', 'failed', 'cancelled'])],
             'tenant_id' => ['nullable', 'string', 'max:255'],
             'invoice_id' => ['nullable', 'integer', 'min:1'],
@@ -48,6 +49,15 @@ class SuperAdminPlatformInvoiceController extends Controller
             ])
             ->with(['tenant:id,data', 'plan:id,name'])
             ->orderByDesc('id');
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+            $query->where(function ($q) use ($search) {
+                $q->whereLike('tenant_id', "%{$search}%")
+                    ->orWhereHas('tenant', fn ($tq) => $tq->whereLike('data->store_name', "%{$search}%"))
+                    ->orWhereLike('invoice_number', "%{$search}%");
+            });
+        }
 
         if (($validated['status'] ?? null) !== null) {
             $query->where('status', $validated['status']);
