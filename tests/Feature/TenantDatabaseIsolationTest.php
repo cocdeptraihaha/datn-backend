@@ -12,8 +12,11 @@ use App\Models\Discount;
 use App\Models\InventoryLevel;
 use App\Models\InventoryMovement;
 use App\Models\Location;
+use App\Models\Media;
 use App\Models\Order;
+use App\Models\OrderRefund;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\SitePage;
 use App\Models\Tenant;
@@ -36,6 +39,38 @@ class TenantDatabaseIsolationTest extends TestCase
     private ?string $temporaryDatabaseDirectory = null;
 
     private ?string $originalDatabasePath = null;
+
+    public function test_order_image_and_refund_links_are_scoped_to_tenant_even_when_ids_overlap(): void
+    {
+        $tenants = [$this->createTenant('order-presentation-a'), $this->createTenant('order-presentation-b')];
+        $owner = User::factory()->create();
+        $orders = [];
+        foreach ($tenants as $index => $tenant) {
+            UserTenant::create(['user_id' => $owner->id, 'tenant_id' => $tenant->id, 'role' => 'owner']);
+            tenancy()->initialize($tenant);
+            $product = Product::create(['name' => "Product {$index}", 'slug' => "product-{$index}", 'base_price' => 100000, 'is_active' => true]);
+            $variant = ProductVariant::create(['product_id' => $product->id, 'sku' => "SKU-{$index}", 'price' => 100000, 'stock_quantity' => 1, 'is_active' => true]);
+            $media = Media::create(['disk' => 'public', 'path' => "tenant-{$index}.png", 'url' => "https://cdn.example.test/tenant-{$index}.png", 'mime_type' => 'image/png', 'size_bytes' => 100]);
+            ProductImage::create(['product_id' => $product->id, 'variant_id' => $variant->id, 'media_id' => $media->id, 'is_thumbnail' => true, 'sort_order' => 0]);
+            $order = Order::create(['order_number' => "ORDER-{$index}", 'customer_name' => 'Test customer', 'customer_phone' => '0900000001', 'subtotal' => 100000, 'grand_total' => 100000, 'shipping_address' => ['city' => 'Test City']]);
+            $order->items()->create(['variant_id' => $variant->id, 'product_name' => $product->name, 'sku' => $variant->sku, 'price' => 100000, 'quantity' => 1, 'total' => 100000]);
+            OrderRefund::create(['order_id' => $order->id, 'amount_dong' => 1000, 'reason' => 'Refund fixture', 'status' => $index === 0 ? 'pending' : 'confirmed', 'requested_by' => $owner->id]);
+            $orders[] = $order->id;
+            tenancy()->end();
+        }
+
+        $this->assertSame($orders[0], $orders[1]);
+        Sanctum::actingAs($owner);
+        foreach ($tenants as $index => $tenant) {
+            $this->withHeader('X-Tenant-Id', $tenant->id)
+                ->getJson('/api/admin/orders/'.$orders[$index])->assertOk()
+                ->assertJsonPath('data.items.0.image_url', "https://cdn.example.test/tenant-{$index}.png");
+            $this->withHeader('X-Tenant-Id', $tenant->id)
+                ->getJson('/api/admin/orders')->assertOk()
+                ->assertJsonPath('data.0.refund_links.0.status', $index === 0 ? 'pending' : 'confirmed')
+                ->assertJsonPath('data.0.item_preview.image_url', "https://cdn.example.test/tenant-{$index}.png");
+        }
+    }
 
     public function test_tenant_a_cannot_read_or_update_records_that_exist_only_in_tenant_b(): void
     {

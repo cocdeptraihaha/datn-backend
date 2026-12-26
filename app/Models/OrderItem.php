@@ -32,6 +32,14 @@ class OrderItem extends Model
         'options_snapshot' => 'array',
     ];
 
+    /** @return array<string, \Closure> */
+    public static function imageRelations(): array
+    {
+        return [
+            'variant.product.images' => fn ($query) => $query->orderBy('id')->with('media:id,url,mime_type'),
+        ];
+    }
+
     /**
      * @return BelongsTo<Order, $this>
      */

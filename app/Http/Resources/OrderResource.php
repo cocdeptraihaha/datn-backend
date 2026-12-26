@@ -6,10 +6,12 @@ use App\Models\Order;
 use App\Models\OrderRefund;
 use App\Models\UserTenant;
 use App\Services\AfterSales\AfterSaleAccountingService;
+use App\Services\Orders\MerchantOrderCancellationService;
 use App\Services\Orders\OrderLifecycleService;
 use App\Support\OrderRequestData;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 
 /**
  * @mixin Order
@@ -19,6 +21,15 @@ class OrderResource extends JsonResource
     protected bool $adminDetail = false;
 
     protected bool $includeAllowedActions = false;
+
+    protected bool $includeRefundLinks = false;
+
+    protected bool $includeItemPreview = false;
+
+    protected bool $includeItemImages = false;
+
+    /** @var array{allowed:bool,refund_dong:int,reason:?string,code:?string}|null */
+    private ?array $cancellationPreview = null;
 
     public function withAdminDetail(bool $enabled = true): self
     {
@@ -30,6 +41,27 @@ class OrderResource extends JsonResource
     public function withAllowedActions(bool $enabled = true): self
     {
         $this->includeAllowedActions = $enabled;
+
+        return $this;
+    }
+
+    public function withRefundLinks(): self
+    {
+        $this->includeRefundLinks = true;
+
+        return $this;
+    }
+
+    public function withItemPreview(): self
+    {
+        $this->includeItemPreview = true;
+
+        return $this;
+    }
+
+    public function withItemImages(): self
+    {
+        $this->includeItemImages = true;
 
         return $this;
     }
@@ -69,9 +101,34 @@ class OrderResource extends JsonResource
                         $resource->withReturnableQuantity((int) ($returnable[$item->id] ?? 0));
                     }
 
+                    if ($this->adminDetail || $this->includeItemImages) {
+                        $resource->withImageUrl();
+                    }
+
                     return $resource->resolve();
                 })->all();
             }),
+            'item_preview' => $this->when(
+                $this->includeItemPreview && $this->relationLoaded('items'),
+                function () {
+                    $item = $this->items->first();
+
+                    return $item ? Arr::only(OrderItemResource::make($item)->withImageUrl()->resolve(), [
+                        'product_name', 'variant_title', 'options_snapshot', 'image_url',
+                    ]) : null;
+                },
+            ),
+            'other_items_count' => $this->when(
+                $this->includeItemPreview && $this->relationLoaded('items'),
+                fn () => max(0, $this->items->count() - 1),
+            ),
+            'refund_links' => $this->when(
+                $this->includeRefundLinks && $this->relationLoaded('refunds'),
+                fn () => $this->refunds->sortByDesc('id')->values()->map(fn (OrderRefund $refund): array => [
+                    'id' => $refund->id,
+                    'status' => $refund->status,
+                ])->all(),
+            ),
             'returns' => OrderReturnResource::collection($this->whenLoaded('returns')),
             'refunds' => $this->when($this->adminDetail, function () {
                 $refunds = $this->relationLoaded('refunds')
@@ -102,6 +159,10 @@ class OrderResource extends JsonResource
                 'completed_at' => $this->completed_at?->toIso8601String(),
                 'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             ]),
+            'merchant_cancellation' => $this->when(
+                ($this->adminDetail || $this->includeAllowedActions) && $this->canManageOrders(),
+                fn () => $this->merchantCancellationPreview(),
+            ),
             'allowed_actions' => $this->when(
                 $this->adminDetail || $this->includeAllowedActions,
                 fn () => $this->allowedActions(),
@@ -115,7 +176,7 @@ class OrderResource extends JsonResource
                     'evidence_type' => $event->evidence_type,
                     'evidence_reference' => $event->evidence_reference,
                     'note' => $event->note,
-                    'occurred_at' => $event->occurred_at?->toIso8601String(),
+                    'occurred_at' => $event->occurred_at->toIso8601String(),
                 ])->all(),
             ),
         ];
@@ -154,7 +215,7 @@ class OrderResource extends JsonResource
                 $actions[] = 'complete';
             }
 
-            if ($legal('status', 'cancelled')) {
+            if ($this->merchantCancellationPreview()['allowed']) {
                 $actions[] = 'cancel';
             }
 
@@ -221,6 +282,23 @@ class OrderResource extends JsonResource
         }
 
         return $result;
+    }
+
+    private function canManageOrders(): bool
+    {
+        $membership = request()->attributes->get('tenant_membership');
+        if (! $membership instanceof UserTenant) {
+            return false;
+        }
+        $permissions = $membership->effectivePermissions();
+
+        return in_array('*', $permissions, true) || in_array('orders.update_status', $permissions, true);
+    }
+
+    /** @return array{allowed:bool,refund_dong:int,reason:?string,code:?string} */
+    private function merchantCancellationPreview(): array
+    {
+        return $this->cancellationPreview ??= app(MerchantOrderCancellationService::class)->preview($this->resource);
     }
 
     private function lifecycleAllows(string $axis, string $target): bool

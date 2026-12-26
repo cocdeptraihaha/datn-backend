@@ -10,6 +10,7 @@ use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Services\Orders\OrderLifecycleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,8 +29,10 @@ class CustomerAccountController extends Controller
 
         $direction = ($validated['sort'] ?? 'newest') === 'oldest' ? 'asc' : 'desc';
 
-        $orders = $request->user()->orders()
-            ->with(['items'])
+        $customer = $this->authenticatedCustomer($request);
+
+        $orders = $customer->orders()
+            ->with(['items' => fn ($query) => $query->orderBy('id')->with(OrderItem::imageRelations())])
             ->when(isset($validated['status']), fn ($query) => $query->where('status', $validated['status']))
             ->when(isset($validated['fulfillment_status']), fn ($query) => $query->where('fulfillment_status', $validated['fulfillment_status']))
             ->when(isset($validated['financial_status']), fn ($query) => $query->where('financial_status', $validated['financial_status']))
@@ -39,18 +42,30 @@ class CustomerAccountController extends Controller
             ->appends($validated);
 
         return ApiResponse::paginated(
-            $orders->through(fn (Order $order) => OrderResource::make($order)->resolve()),
+            $orders->through(fn (Order $order) => OrderResource::make($order)->withItemImages()->resolve()),
         );
     }
 
     public function showOrder(Request $request, $orderNumber): JsonResponse
     {
-        $order = $request->user()->orders()
-            ->with(['items'])
+        $customer = $this->authenticatedCustomer($request);
+
+        $order = $customer->orders()
+            ->with(['items' => fn ($query) => $query->orderBy('id')->with(OrderItem::imageRelations())])
             ->where('order_number', $orderNumber)
             ->firstOrFail();
 
-        return ApiResponse::item(OrderResource::make($order));
+        return ApiResponse::item(OrderResource::make($order)->withItemImages());
+    }
+
+    private function authenticatedCustomer(Request $request): Customer
+    {
+        // customer.auth replaces the default central-user resolver with the
+        // tenant Customer resolved from the verified CustomerAccount token.
+        $customer = ($request->getUserResolver())();
+        abort_unless($customer instanceof Customer, 403, 'Tài khoản không phải khách hàng.');
+
+        return $customer;
     }
 
     public function updateProfile(UpdateCustomerProfileRequest $request): JsonResponse

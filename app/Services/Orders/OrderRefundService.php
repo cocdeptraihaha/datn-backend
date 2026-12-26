@@ -74,6 +74,41 @@ class OrderRefundService
         });
     }
 
+    /**
+     * Create the non-rejectable, pending obligation within the merchant
+     * cancellation transaction, after payment evidence and order locks.
+     * No transfer or financial status transition occurs here.
+     */
+    public function requestCancellationRefund(Order $order, int $actorId, int $verifiedPaidDong, int $amountDong, bool $isSandbox): OrderRefund
+    {
+        $paid = $this->paidDong($order);
+        $held = (int) OrderRefund::query()
+            ->where('order_id', $order->id)
+            ->whereIn('status', [OrderRefund::PENDING, OrderRefund::APPROVED, OrderRefund::CONFIRMED])
+            ->sum('amount_dong');
+        $requestHolds = app(AfterSaleAccountingService::class)->requestLevelHeldDong($order);
+
+        if ($verifiedPaidDong <= 0 || $paid !== $verifiedPaidDong || $amountDong <= 0
+            || $requestHolds !== 0 || $paid - $held !== $amountDong) {
+            throw new CheckoutException('cancel_refund_state_conflict', 'Số tiền hoàn trước đó đã thay đổi. Hãy tải lại và kiểm tra trước khi hủy.');
+        }
+
+        $reason = 'Hủy đơn VietQR trước khi giao; hoàn lại khoản tiền đã nhận còn thiếu.';
+        $refund = OrderRefund::create([
+            'order_id' => $order->id,
+            'cancellation_order_id' => $order->id,
+            'amount_dong' => $amountDong,
+            'reason' => $reason,
+            'status' => OrderRefund::PENDING,
+            'is_sandbox' => $isSandbox,
+            'requested_by' => $actorId,
+        ]);
+
+        $this->audit($refund, 'refund_requested', $actorId, 'attestation', null, $reason);
+
+        return $refund;
+    }
+
     public function approve(int $refundId, int $actorId): OrderRefund
     {
         return DB::transaction(function () use ($refundId, $actorId) {
@@ -103,6 +138,10 @@ class OrderRefundService
             $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
 
             $this->assertNotAfterSaleManaged($refund);
+
+            if ($refund->cancellation_order_id !== null) {
+                throw new CheckoutException('cancellation_refund_required', 'Không thể từ chối nghĩa vụ hoàn tiền của đơn đã hủy; chủ cửa hàng cần xử lý và xác nhận chứng từ hoàn tiền.');
+            }
 
             if (! in_array($refund->status, [OrderRefund::PENDING, OrderRefund::APPROVED], true)) {
                 throw new CheckoutException('invalid_refund_state', 'Yêu cầu hoàn tiền này không thể từ chối.');
@@ -183,6 +222,12 @@ class OrderRefundService
                 ]);
 
                 $fresh = $refund->fresh();
+
+                // Only actual owner-confirmed proof can mark a cancellation refund complete.
+                if ($refund->cancellation_order_id !== null && $confirmedDong + (int) $refund->amount_dong === $paidDong
+                    && in_array((string) $order->financial_status, ['paid', 'partially_refunded'], true)) {
+                    $order->update(['financial_status' => 'refunded']);
+                }
 
                 $this->audit(
                     $fresh,

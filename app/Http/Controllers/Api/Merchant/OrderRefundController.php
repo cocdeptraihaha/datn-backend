@@ -17,7 +17,14 @@ class OrderRefundController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'refund_id' => ['sometimes', 'required', 'integer', 'min:1'],
+        ]);
         $query = OrderRefund::query()->with('order:id,order_number');
+
+        if (isset($validated['refund_id'])) {
+            $query->whereKey((int) $validated['refund_id']);
+        }
 
         if ($request->filled('status')) {
             $query->where('status', (string) $request->input('status'));

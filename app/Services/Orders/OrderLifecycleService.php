@@ -31,7 +31,7 @@ class OrderLifecycleService
         'refunded' => [],
     ];
 
-    public function assertStatusTransition(Order $order, string $target): void
+    public function assertStatusTransition(Order $order, string $target, bool $verifiedMerchantBankCancellation = false): void
     {
         $allowed = self::STATUS_TRANSITIONS[$order->status] ?? [];
 
@@ -70,7 +70,9 @@ class OrderLifecycleService
             );
         }
 
-        if ($target === 'cancelled' && $order->financial_status === 'paid') {
+        if ($target === 'cancelled'
+            && in_array((string) $order->financial_status, ['paid', 'partially_refunded', 'refunded'], true)
+            && ! ($verifiedMerchantBankCancellation && $order->payment_method === 'banking')) {
             throw new CheckoutException(
                 'cancel_after_payment',
                 'Đơn đã thanh toán. Hoàn tiền/hủy sau thanh toán thuộc quy trình P3.',

@@ -10,9 +10,12 @@ use App\Http\Resources\OrderResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Fulfillment;
 use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\OrderRefund;
 use App\Models\UserTenant;
 use App\Services\Inventory\InventoryService;
 use App\Services\Orders\CodCollectionService;
+use App\Services\Orders\MerchantOrderCancellationService;
 use App\Services\Orders\OrderLifecycleService;
 use App\Services\Tenant\DashboardCache;
 use Illuminate\Http\JsonResponse;
@@ -25,11 +28,12 @@ class OrderController extends Controller
         private readonly OrderLifecycleService $lifecycle,
         private readonly InventoryService $inventory,
         private readonly CodCollectionService $cod,
+        private readonly MerchantOrderCancellationService $cancellation,
     ) {}
 
     public function index(Request $request): JsonResponse
     {
-        $query = Order::with(['items', 'customer'])->withExists('bankHubPayment as uses_bank_hub');
+        $query = Order::with(['items' => fn ($query) => $query->orderBy('id'), 'customer', 'refunds:id,order_id,status'])->withExists('bankHubPayment as uses_bank_hub');
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -73,15 +77,20 @@ class OrderController extends Controller
 
         $orders = $query->latest('created_at')->paginate($request->input('per_page', 15));
 
+        // Preserve the existing list's item snapshots for consumers, but fetch
+        // catalog images only for the first line of each order, in one batch.
+        $firstItems = $orders->getCollection()->map(fn (Order $order) => $order->items->first())->filter()->values()->all();
+        (new OrderItem)->newCollection($firstItems)->load(OrderItem::imageRelations());
+
         return ApiResponse::paginated(
-            $orders->through(fn (Order $order) => OrderResource::make($order)->resolve()),
+            $orders->through(fn (Order $order) => OrderResource::make($order)->withRefundLinks()->withItemPreview()->resolve()),
             ['status_counts' => $statusCounts],
         );
     }
 
     public function show(int $id): JsonResponse
     {
-        $order = Order::with(['items.variant.product.thumbnail.media', 'customer', 'returns', 'refunds.order:id,order_number', 'paymentEvents'])
+        $order = Order::with(['items' => fn ($query) => $query->orderBy('id')->with(OrderItem::imageRelations()), 'customer', 'returns', 'refunds.order:id,order_number', 'paymentEvents'])
             ->withExists('bankHubPayment as uses_bank_hub')->findOrFail($id);
 
         // Only the merchant-admin detail exposes COD evidence and allowed actions.
@@ -110,6 +119,22 @@ class OrderController extends Controller
         }
 
         try {
+            if (($validated['status'] ?? null) === 'cancelled') {
+                $order = $this->cancellation->cancel($id, (int) $request->user()->id, $validated);
+
+                $hasOutstandingCancellationRefund = OrderRefund::query()
+                    ->where('cancellation_order_id', $order->id)
+                    ->whereIn('status', [OrderRefund::PENDING, OrderRefund::APPROVED])
+                    ->exists();
+
+                return ApiResponse::entity(
+                    OrderResource::make($order->fresh(['items', 'customer']))->withAllowedActions(),
+                    $hasOutstandingCancellationRefund
+                        ? 'Đã hủy đơn; nghĩa vụ hoàn tiền chưa hoàn tất (chưa chuyển tiền tự động).'
+                        : 'Đã hủy đơn.',
+                );
+            }
+
             $order = DB::transaction(function () use ($id, $validated) {
                 $order = Order::with('items')->lockForUpdate()->findOrFail($id);
 
@@ -129,20 +154,9 @@ class OrderController extends Controller
 
                 $this->lifecycle->assertTransitionSet($order, $validated);
 
-                $previousStatus = $order->status;
                 $previousFulfillment = $order->fulfillment_status;
 
                 $this->lifecycle->apply($order, $validated);
-
-                // Stock effects follow the transition, using the same inventory
-                // truth as checkout, and only for the branch that just happened.
-                if (($validated['status'] ?? null) === 'cancelled' && $previousStatus !== 'cancelled') {
-                    if (! $this->inventory->hasReservationHistory($order)) {
-                        $this->inventory->restoreLegacyStock($order);
-                    } else {
-                        $this->inventory->releaseForOrder($order);
-                    }
-                }
 
                 if (($validated['fulfillment_status'] ?? null) === 'fulfilled'
                     && $previousFulfillment === 'unfulfilled') {

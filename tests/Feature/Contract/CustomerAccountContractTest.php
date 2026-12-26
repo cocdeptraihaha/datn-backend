@@ -5,7 +5,10 @@ namespace Tests\Feature\Contract;
 use App\Mail\CustomerLoginOtpMail;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
+use App\Models\Media;
 use App\Models\Order;
+use App\Models\ProductImage;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\Concerns\AssertsJsonShape;
 use Tests\TenantApiTestCase;
@@ -121,6 +124,43 @@ class CustomerAccountContractTest extends TenantApiTestCase
         $this->withBearer($session['token'])
             ->getJson($this->tenantUrl($domain, 'customer/orders/ORD-OWNER-OTHER'))
             ->assertNotFound();
+    }
+
+    public function test_authenticated_customer_sees_only_owned_order_images_and_queries_are_batched(): void
+    {
+        [$domain, $session] = $this->loginWithOtp();
+        $customerId = $session['customer']['id'];
+        $owned = $this->makeOrder($customerId, 'ORD-IMAGE-MINE');
+        $second = $this->makeOrder($customerId, 'ORD-IMAGE-SECOND');
+        $other = Customer::create(['name' => 'Another buyer', 'email' => 'other-image@example.test', 'phone' => '0900999999']);
+        $foreign = $this->makeOrder($other->id, 'ORD-IMAGE-OTHER');
+        foreach ([$owned, $second, $foreign] as $index => $order) {
+            $variant = $this->makeCheckoutVariant();
+            $media = Media::create(['disk' => 'public', 'path' => "item-{$index}.png", 'url' => "https://cdn.example.test/item-{$index}.png", 'mime_type' => 'image/png', 'size_bytes' => 100]);
+            ProductImage::create(['product_id' => $variant->product_id, 'variant_id' => $variant->id, 'media_id' => $media->id, 'is_thumbnail' => true, 'sort_order' => 0]);
+            $order->items()->create(['variant_id' => $variant->id, 'sku' => $variant->sku, 'product_name' => "Snapshot {$index}", 'price' => 100000, 'quantity' => 1, 'total' => 100000]);
+        }
+        $owned->items()->create(['variant_id' => null, 'sku' => 'HISTORIC', 'product_name' => 'Deleted variant', 'price' => 100000, 'quantity' => 1, 'total' => 100000]);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $list = $this->withBearer($session['token'])->getJson($this->tenantUrl($domain, 'customer/orders'))->assertOk();
+        $queries = collect(DB::getQueryLog());
+        DB::disableQueryLog();
+        $list->assertJsonPath('meta.total', 2);
+        $rows = collect($list->json('data'))->keyBy('order_number');
+        $this->assertSame('https://cdn.example.test/item-0.png', $rows['ORD-IMAGE-MINE']['items'][0]['image_url']);
+        $this->assertNull($rows['ORD-IMAGE-MINE']['items'][1]['image_url']);
+        $this->assertSame('https://cdn.example.test/item-1.png', $rows['ORD-IMAGE-SECOND']['items'][0]['image_url']);
+        $this->assertFalse($rows->has('ORD-IMAGE-OTHER'));
+        $this->assertStringNotContainsString('item-2.png', $list->getContent());
+        foreach (['order_items', 'product_variants', 'products', 'product_images', 'media'] as $table) {
+            $this->assertSame(1, $queries->filter(fn (array $entry): bool => str_contains(strtolower($entry['query']), 'from "'.$table.'"'))->count(), "Expected one batched {$table} query");
+        }
+        $this->withBearer($session['token'])->getJson($this->tenantUrl($domain, 'customer/orders/ORD-IMAGE-MINE'))->assertOk()
+            ->assertJsonPath('data.items.0.image_url', 'https://cdn.example.test/item-0.png')->assertJsonPath('data.items.1.image_url', null);
+        $this->withBearer($session['token'])->getJson($this->tenantUrl($domain, 'customer/orders/ORD-IMAGE-OTHER'))->assertNotFound();
+        $this->getJson($this->tenantUrl($domain, 'orders/ORD-IMAGE-MINE'))->assertOk()->assertJsonMissingPath('data.items.0.image_url');
     }
 
     /**

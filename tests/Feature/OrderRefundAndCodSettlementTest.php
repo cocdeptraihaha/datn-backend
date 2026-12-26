@@ -30,7 +30,7 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
 
     private const REFUND_KEYS = [
         'id', 'order_id', 'order_number', 'return_id', 'after_sale_request_id', 'amount_dong', 'reason', 'status',
-        'is_sandbox', 'requested_by', 'approved_by', 'approved_at', 'rejected_by',
+        'is_sandbox', 'is_cancellation_refund', 'requested_by', 'approved_by', 'approved_at', 'rejected_by',
         'rejected_at', 'rejection_reason', 'confirmed_by', 'confirmed_at', 'reference',
         'proof_note', 'created_at', 'updated_at',
     ];
@@ -169,6 +169,36 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
         $index->assertJsonPath('meta.total', 3);
         $this->assertNotNull($index->json('data.0.order_number'));
         $this->assertNotNull($third->json('data.id'));
+    }
+
+    public function test_refund_id_filter_returns_exact_record_and_requires_orders_view(): void
+    {
+        [$tenant, $owner] = $this->actingAsTenantRole('owner');
+        $order = $this->makePaidCodOrder('ORD-EXACT-REFUND', 100000);
+        $first = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
+            'amount' => 20000, 'reason' => 'Fixture first refund',
+        ])->assertCreated()->json('data.id');
+        $second = $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
+            'amount' => 30000, 'reason' => 'Fixture second refund',
+        ])->assertCreated()->json('data.id');
+
+        $this->getJson($this->adminUrl('admin/refunds?refund_id='.$first))
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $first)
+            ->assertJsonPath('meta.total', 1);
+        $this->getJson($this->adminUrl('admin/refunds?refund_id='.$second))
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $second);
+        $this->getJson($this->adminUrl('admin/refunds?refund_id=99999999'))
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->adminUrl('admin/refunds?refund_id=abc'))->assertUnprocessable();
+        $this->getJson($this->adminUrl('admin/refunds?refund_id='))->assertUnprocessable();
+        $this->getJson($this->adminUrl('admin/refunds?refund_id=0'))->assertUnprocessable();
+
+        $this->actAsRole($tenant->id, 'staff', ['orders.view']);
+        $this->getJson($this->adminUrl('admin/refunds?refund_id='.$first))
+            ->assertOk()->assertJsonPath('data.0.id', $first);
+        $this->actAsRole($tenant->id, 'staff', ['products.view']);
+        $this->getJson($this->adminUrl('admin/refunds?refund_id='.$first))->assertForbidden();
+        Sanctum::actingAs($owner);
     }
 
     public function test_refund_approval_rejection_and_confirmation_are_owner_only(): void
