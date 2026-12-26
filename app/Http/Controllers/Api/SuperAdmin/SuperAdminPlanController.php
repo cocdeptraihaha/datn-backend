@@ -8,15 +8,20 @@ use App\Http\Requests\SuperAdmin\UpdatePlanRequest;
 use App\Http\Resources\PlanResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Plan;
+use App\Models\Subscription;
 use App\Services\Platform\AuditLogger;
 use App\Services\Platform\PlanEntitlementConfig;
+use App\Services\Platform\ResourceOverviewService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class SuperAdminPlanController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly ResourceOverviewService $overview,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -64,6 +69,9 @@ class SuperAdminPlanController extends Controller
             $validated['features'] = PlanEntitlementConfig::features($validated['features'], is_array($plan->features) ? $plan->features : []);
         }
         $plan->update($validated);
+        if ($plan->wasChanged('limits')) {
+            $this->forgetAffectedTenantReports($plan);
+        }
 
         $this->audit->record($request->user(), 'plan.updated', 'plan', $plan->id, 'success', null, [
             'before' => $before,
@@ -71,6 +79,25 @@ class SuperAdminPlanController extends Controller
         ]);
 
         return ApiResponse::entity(PlanResource::make($plan->fresh()->loadCount('subscriptions')), 'SaaS Plan updated successfully.');
+    }
+
+    private function forgetAffectedTenantReports(Plan $plan): void
+    {
+        $latestIds = Subscription::query()
+            ->selectRaw('MAX(id)')
+            ->whereNotNull('tenant_id')
+            ->groupBy('tenant_id');
+
+        $subscriptions = Subscription::query()
+            ->select('tenant_id')
+            ->where('plan_id', $plan->id)
+            ->whereNotNull('tenant_id')
+            ->whereIn('id', $latestIds)
+            ->cursor();
+
+        foreach ($subscriptions as $subscription) {
+            $this->overview->forget((string) $subscription->tenant_id);
+        }
     }
 
     public function destroy(Request $request, Plan $plan): JsonResponse
