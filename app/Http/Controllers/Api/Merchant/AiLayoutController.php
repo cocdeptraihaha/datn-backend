@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class AiLayoutController extends Controller
 {
-    private const MAX_PROMPT_LENGTH = 500;
+    private const MAX_PROMPT_LENGTH = AiLayoutService::MAX_PROMPT_LENGTH;
 
     private const NODE_TEXT_LIMITS = [
         'slot' => 50,
@@ -251,6 +251,11 @@ class AiLayoutController extends Controller
             }
 
             foreach (self::NODE_TEXT_LIMITS as $field => $limit) {
+                // Preserve the entire safe AI-generated RichText body for a
+                // subsequent rewrite, without expanding any other block's context.
+                if ($field === 'description' && $type === 'RichTextSection') {
+                    $limit = AiLayoutService::MAX_RICH_TEXT_BODY;
+                }
                 if (! array_key_exists($field, $node) || $node[$field] === null) {
                     continue;
                 }

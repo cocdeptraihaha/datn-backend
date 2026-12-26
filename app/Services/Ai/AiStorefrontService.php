@@ -293,13 +293,13 @@ class AiStorefrontService
         if ($budget['max_price'] !== null) {
             $parts[] = 'giá niêm yết '.($budget['max_exclusive'] ? 'dưới ' : 'không quá ').$this->price((float) $budget['max_price']);
         }
-        $description = $parts === [] ? '' : ' ('.implode('; ', $parts).')';
-        $assumption = $assumed ? ' Tôi hiểu mức đầu là nghìn đồng ('.$this->price((float) $budget['min_price']).').' : '';
+        $description = $parts === [] ? '' : "\n\nBộ lọc:\n".AiAnswerText::bullets($parts);
+        $assumption = $assumed ? "\n\nTôi hiểu mức đầu là nghìn đồng (".$this->price((float) $budget['min_price']).').' : '';
 
         if ($products === []) {
             return [
                 'kind' => 'empty',
-                'answer' => 'Tôi chưa tìm thấy sản phẩm phù hợp'.$description.'.'.$assumption,
+                'answer' => 'Tôi chưa tìm thấy sản phẩm phù hợp.'.$description.$assumption,
                 'products' => [],
                 'topic' => 'product_search',
             ];
@@ -310,7 +310,7 @@ class AiStorefrontService
 
         return $this->remember([
             'kind' => 'answer',
-            'answer' => 'Tôi tìm thấy '.count($cards).' sản phẩm phù hợp'.$description.': '.implode('; ', $items).'.'.$assumption,
+            'answer' => 'Tôi tìm thấy '.count($cards).' sản phẩm phù hợp.'.$description.$assumption."\n\nSản phẩm:\n".AiAnswerText::numbered($items),
             'products' => $cards,
             'topic' => 'product_search',
         ], $query, $budget, $categoryId);
@@ -379,7 +379,7 @@ class AiStorefrontService
 
         return [
             'kind' => 'answer',
-            'answer' => 'So sánh sản phẩm: '.implode('; ', $parts).'.',
+            'answer' => "So sánh sản phẩm:\n\n".AiAnswerText::numbered($parts),
             'products' => $cards,
             'topic' => 'product_compare',
         ];
@@ -443,7 +443,7 @@ class AiStorefrontService
 
         return [
             'kind' => 'answer',
-            'answer' => 'Một số sản phẩm tương tự '.$this->label($source->name, (int) $source->id).': '.implode('; ', $items).'.',
+            'answer' => 'Một số sản phẩm tương tự '.$this->label($source->name, (int) $source->id).":\n\n".AiAnswerText::numbered($items),
             'products' => $cards,
             'topic' => 'product_similar',
         ];

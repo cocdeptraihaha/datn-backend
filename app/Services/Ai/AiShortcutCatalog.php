@@ -4,9 +4,9 @@ namespace App\Services\Ai;
 
 final class AiShortcutCatalog
 {
-    public const MERCHANT_DESCRIPTION_CLARIFICATION = 'Vui lòng cho biết tên sản phẩm bạn muốn viết mô tả. Bạn có thể gửi ngay câu đầy đủ. Ví dụ: Viết mô tả cho Nồi chiên không dầu 5 lít.';
+    public const MERCHANT_DESCRIPTION_CLARIFICATION = "Vui lòng cho biết tên sản phẩm bạn muốn viết mô tả. Bạn có thể gửi ngay câu đầy đủ.\n\nVí dụ: Viết mô tả cho Nồi chiên không dầu 5 lít.";
 
-    public const STOREFRONT_COMPARE_CLARIFICATION = 'Vui lòng cho biết tên hai sản phẩm bạn muốn so sánh. Bạn có thể gửi ngay câu đầy đủ. Ví dụ: So sánh Nồi chiên A và Nồi chiên B.';
+    public const STOREFRONT_COMPARE_CLARIFICATION = "Vui lòng cho biết tên hai sản phẩm bạn muốn so sánh. Bạn có thể gửi ngay câu đầy đủ.\n\nVí dụ: So sánh Nồi chiên A và Nồi chiên B.";
 
     /** @var array<string, string> Ordered allowlist for merchant UI suggestions. */
     public const MERCHANT_TOPICS = [

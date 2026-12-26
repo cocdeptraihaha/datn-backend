@@ -10,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 class AiLayoutService
 {
     /** @var array<int, string> */
-    public const ALLOWED_TYPES = ['HeroSection', 'CategoryGrid', 'ProductGrid', 'PromoBanner'];
+    public const ALLOWED_TYPES = ['HeroSection', 'CategoryGrid', 'ProductGrid', 'PromoBanner', 'RichTextSection'];
 
     /** @var array<int, string> */
     public const EXTENDED_TYPES = [
@@ -22,6 +22,7 @@ class AiLayoutService
         'CategoryShowcase',
         'ImageGallery',
         'GridSection',
+        'RichTextSection',
     ];
 
     /** @var array<int, string> */
@@ -57,7 +58,7 @@ class AiLayoutService
     /** @var array<string, string> */
     private const BLOCK_TYPE_HINTS = [
         'HeroSection' => 'Hero banner with headline, description, call to action and image',
-        'RichTextSection' => 'Rich text or paragraph content',
+        'RichTextSection' => 'Text block (Văn bản): optional heading/title and plain-text body/content; the heading is a real semantic heading, not a separate block',
         'ImageSection' => 'Single image section with optional caption',
         'ProductGrid' => 'Grid of products',
         'CategoryGrid' => 'Grid of product categories',
@@ -106,6 +107,10 @@ class AiLayoutService
                     : ($type === 'CollectionListing' ? $page === 'collection' : true)),
         ));
     }
+
+    public const MAX_PROMPT_LENGTH = 2000;
+
+    public const MAX_RICH_TEXT_BODY = 3000;
 
     private const MAX_SECTION_TEXT = 500;
 
@@ -201,7 +206,7 @@ class AiLayoutService
             throw new AiUnavailableException;
         }
 
-        $cleanPrompt = $this->guard->sanitizeUntrusted($prompt, 500);
+        $cleanPrompt = $this->guard->sanitizeUntrusted($prompt, self::MAX_PROMPT_LENGTH, preserveLineBreaks: true);
         $schemaActions = $isAuto ? array_merge($allowedActions, ['unsupported', 'ambiguous']) : [$action];
         $expectMedia = $action === 'create';
         $autoExtensions = $isAuto && in_array('create', $allowedActions, true);
@@ -264,7 +269,7 @@ class AiLayoutService
                 ? 'Yêu cầu chưa rõ ràng. Vui lòng nói cụ thể hơn, ví dụ: "Đưa lưới sản phẩm lên đầu trang" hoặc "Viết lại tiêu đề ngắn gọn hơn".'
                 : 'Yêu cầu này chưa được hỗ trợ. Bạn có thể yêu cầu tạo bố cục, sắp xếp lại khối, viết lại nội dung hoặc đổi màu.';
 
-            $cleanMessage = trim($message) === '' ? null : $this->guard->cleanGeneratedText($message, 1, 500);
+            $cleanMessage = trim($message) === '' ? null : $this->guard->cleanGeneratedText($message, 1, 500, preserveLineBreaks: true);
 
             throw ValidationException::withMessages(['layout' => [$cleanMessage ?? $fallback]]);
         }
@@ -288,7 +293,7 @@ class AiLayoutService
                 $this->fail();
             }
 
-            $validated = $this->validateAutoCreate($sections, $cleanBlocks, $page, $catalog);
+            $validated = $this->validateAutoCreate($sections, $cleanBlocks, $page, $catalog, count($treeBlocks ?? $cleanBlocks));
             $result = ['action' => 'create', 'sections' => $validated['sections'], 'colors' => null];
 
             if ($validated['referenced_media_ids'] !== []) {
@@ -303,7 +308,7 @@ class AiLayoutService
             'reorder' => ['action' => 'reorder', 'sections' => $treeBlocks !== null
                 ? $this->validateTreeReorder($sections, $treeBlocks, $context['nodes'])
                 : $this->validateReorder($sections, $cleanBlocks), 'colors' => null],
-            'copy' => ['action' => 'copy', 'sections' => $this->validateCopy($sections, $cleanBlocks), 'colors' => null],
+            'copy' => ['action' => 'copy', 'sections' => $this->validateCopy($sections, $treeBlocks ?? $cleanBlocks), 'colors' => null],
             default => $this->fail(),
         };
     }
@@ -459,8 +464,8 @@ class AiLayoutService
         $properties = [
             'id' => ['type' => 'string'],
             'type' => ['type' => 'string', 'enum' => $typeEnum],
-            'title' => ['type' => 'string'],
-            'subtitle' => ['type' => 'string'],
+            'title' => ['type' => 'string', 'description' => 'Heading/title up to 255 characters; shorter type-specific limits still apply.'],
+            'subtitle' => ['type' => 'string', 'description' => 'RichTextSection body up to '.self::MAX_RICH_TEXT_BODY.' characters; other block subtitles up to '.self::MAX_SECTION_TEXT.' characters.'],
             'cta' => ['type' => 'string'],
         ];
         $required = ['id', 'type', 'title', 'subtitle', 'cta'];
@@ -688,7 +693,7 @@ class AiLayoutService
         foreach ($availableTypes as $type) {
             $fields = match ($type) {
                 'HeroSection', 'PromoBanner', 'SplitHeroSection' => 'title, description, buttonLabel, allowed media and known category slug; links unchanged for reused blocks',
-                'RichTextSection' => 'title and content; manual heading level/size/weight/body size/weight/alignment',
+                'RichTextSection' => 'title = heading up to 255 characters (optional on create), subtitle = body/content up to '.self::MAX_RICH_TEXT_BODY.' characters (required on create); plain text paragraphs; no CTA, media or arbitrary styling; copy changes only non-empty fields while retaining existing ID, parent, slot and typography',
                 'ProductGrid' => 'title and known category slug; manual source and item limit',
                 'CategoryGrid' => 'title and manual item limit',
                 'CategoryShowcase' => 'known category item title, slug, optional allowed media',
@@ -741,7 +746,7 @@ class AiLayoutService
      * @param  array<string, mixed>  $catalog
      * @return array{sections: array<int, array<string, mixed>>, referenced_media_ids: array<int, int>}
      */
-    private function validateAutoCreate(array $rows, array $blocks, string $page, array $catalog): array
+    private function validateAutoCreate(array $rows, array $blocks, string $page, array $catalog, int $existingTreeCount): array
     {
         $count = count($rows);
 
@@ -812,9 +817,11 @@ class AiLayoutService
             }
         }
 
+        $sections = $this->preserveTextAdditions($sections, $blocks, $existingTreeCount);
         if (in_array($page, ['product', 'collection'], true)) {
+            $retained = array_column($sections, 'id');
             foreach ($blocks as $block) {
-                if (! isset($seen[$block['id']])) {
+                if (! in_array($block['id'], $retained, true)) {
                     $this->fail();
                 }
             }
@@ -824,6 +831,40 @@ class AiLayoutService
             'sections' => $sections,
             'referenced_media_ids' => array_values(array_unique($referenced)),
         ];
+    }
+
+    /**
+     * A text-only creation is additive, even on home/custom pages. If the
+     * model omits or rearranges existing references, append the verified new
+     * text blocks instead of deleting or reordering any of the draft.
+     *
+     * @param  array<int, array<string, mixed>>  $sections
+     * @param  array<int, array{id: string, type: string, title: string|null}>  $blocks
+     * @return array<int, array<string, mixed>>
+     */
+    private function preserveTextAdditions(array $sections, array $blocks, int $existingTreeCount): array
+    {
+        $new = array_values(array_filter($sections, static fn (array $section): bool => $section['id'] === null));
+        if ($new === [] || array_filter($new, static fn (array $section): bool => $section['type'] !== 'RichTextSection') !== []) {
+            return $sections;
+        }
+        if ($existingTreeCount + count($new) > SitePageService::MAX_BLOCKS) {
+            $this->fail();
+        }
+
+        $existing = array_values(array_filter($sections, static fn (array $section): bool => $section['id'] !== null));
+        if (array_column($existing, 'id') === array_column($blocks, 'id')) {
+            return $sections;
+        }
+
+        return array_merge(array_map(static fn (array $block): array => [
+            'id' => $block['id'],
+            'type' => $block['type'],
+            'title' => $block['title'],
+            'subtitle' => null,
+            'cta' => null,
+            'media_id' => null,
+        ], $blocks), $new);
     }
 
     /**
@@ -846,6 +887,11 @@ class AiLayoutService
 
             $title = null;
             $subtitle = null;
+            $cta = null;
+        } elseif ($type === 'RichTextSection') {
+            $this->assertRichTextExtras($row);
+            $title = $this->text($titleRaw, 1, 255, false);
+            $subtitle = $this->text($subtitleRaw, 1, self::MAX_RICH_TEXT_BODY, true, preserveLineBreaks: true);
             $cta = null;
         } else {
             $titleMax = in_array($type, ['SplitHeroSection', 'CategoryShowcase'], true) ? 180 : 255;
@@ -1218,19 +1264,25 @@ class AiLayoutService
                 $mediaId = $supportsMedia && $rawMedia > 0 ? $rawMedia : null;
             }
 
+            if ($type === 'RichTextSection') {
+                $this->assertRichTextExtras($row);
+            }
+
             $sections[] = [
                 'id' => null,
                 'type' => $type,
-                'title' => $this->text($title, 1, 255, true),
-                'subtitle' => $this->text($subtitle, 1, self::MAX_SECTION_TEXT, false),
+                'title' => $this->text($title, 1, 255, $type !== 'RichTextSection'),
+                'subtitle' => $this->text($subtitle, 1, $type === 'RichTextSection' ? self::MAX_RICH_TEXT_BODY : self::MAX_SECTION_TEXT, $type === 'RichTextSection', preserveLineBreaks: $type === 'RichTextSection'),
                 'cta' => $this->text($cta, 1, self::MAX_CTA_TEXT, false),
                 'media_id' => $mediaId,
             ];
         }
 
+        $sections = $this->preserveTextAdditions($sections, $blocks, count($blocks));
         if (in_array($page, ['product', 'collection'], true)) {
+            $retained = array_column($sections, 'id');
             foreach ($blocks as $block) {
-                if (! isset($seen[$block['id']])) {
+                if (! in_array($block['id'], $retained, true)) {
                     $this->fail();
                 }
             }
@@ -1351,17 +1403,17 @@ class AiLayoutService
             $type = $block['type'];
 
             $seen[$id] = true;
-            $title = $this->text($row['title'], 1, 255, true);
+            $title = $this->text($row['title'], 1, 255, $type !== 'RichTextSection');
 
             if (in_array($type, ['HeroSection', 'PromoBanner'], true)) {
                 $subtitle = $this->text($subtitleRaw, 1, self::MAX_SECTION_TEXT, false);
                 $cta = $this->text($ctaRaw, 1, self::MAX_CTA_TEXT, false);
             } elseif ($type === 'RichTextSection') {
-                if (trim($ctaRaw) !== '') {
+                $this->assertRichTextExtras($row);
+                $subtitle = $this->text($subtitleRaw, 1, self::MAX_RICH_TEXT_BODY, false, preserveLineBreaks: true);
+                if ($title === null && $subtitle === null) {
                     $this->fail();
                 }
-
-                $subtitle = $this->text($subtitleRaw, 1, self::MAX_SECTION_TEXT, false);
                 $cta = null;
             } else {
                 if (trim($subtitleRaw) !== '' || trim($ctaRaw) !== '') {
@@ -1528,7 +1580,19 @@ class AiLayoutService
         ));
     }
 
-    private function text(mixed $value, int $min, int $max, bool $required): ?string
+    /** @param  array<string, mixed>  $row */
+    private function assertRichTextExtras(array $row): void
+    {
+        if (trim($this->optionalRowString($row, 'cta')) !== ''
+            || ! in_array($row['media_id'] ?? null, [null, 0], true)
+            || ! in_array($row['category_slug'] ?? null, [null, ''], true)
+            || ! in_array($row['items'] ?? null, [null, []], true)
+            || ! in_array($row['columns'] ?? null, [null, []], true)) {
+            $this->fail();
+        }
+    }
+
+    private function text(mixed $value, int $min, int $max, bool $required, bool $preserveLineBreaks = false): ?string
     {
         if (! is_string($value)) {
             $this->fail();
@@ -1542,7 +1606,7 @@ class AiLayoutService
             return null;
         }
 
-        $clean = $this->guard->cleanGeneratedText($value, $min, $max);
+        $clean = $this->guard->cleanGeneratedText($value, $min, $max, $preserveLineBreaks);
 
         if ($clean === null) {
             $this->fail();

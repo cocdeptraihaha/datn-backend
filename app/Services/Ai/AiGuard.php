@@ -200,7 +200,7 @@ class AiGuard
             && ! $this->containsOffTopicDomain($folded);
     }
 
-    public function sanitizeUntrusted(?string $value, int $max = 120): string
+    public function sanitizeUntrusted(?string $value, int $max = 120, bool $preserveLineBreaks = false): string
     {
         if ($value === null) {
             return '';
@@ -215,13 +215,18 @@ class AiGuard
             return '';
         }
 
-        $text = (string) preg_replace('/\s+/u', ' ', $text);
-        $text = trim($text);
+        if ($preserveLineBreaks) {
+            $text = str_replace(["\r\n", "\r", "\u{2028}", "\u{2029}"], "\n", $text);
+            $lines = array_map(static fn (string $line): string => trim((string) preg_replace('/\h+/u', ' ', $line)), explode("\n", $text));
+            $text = trim((string) preg_replace('/\n{3,}/', "\n\n", implode("\n", $lines)));
+        } else {
+            $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        }
 
         return mb_substr($text, 0, $max);
     }
 
-    public function cleanGeneratedText(mixed $value, int $min, int $max): ?string
+    public function cleanGeneratedText(mixed $value, int $min, int $max, bool $preserveLineBreaks = false): ?string
     {
         if (! is_string($value)) {
             return null;
@@ -242,7 +247,16 @@ class AiGuard
             return null;
         }
 
-        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        if ($preserveLineBreaks) {
+            // Preserve intentional plain-text paragraphs/lists, while
+            // normalizing CRLF and horizontal whitespace. Existing safety
+            // validation still runs on the entire (folded) answer.
+            $text = str_replace(["\r\n", "\r", "\u{2028}", "\u{2029}"], "\n", $text);
+            $lines = array_map(static fn (string $line): string => trim((string) preg_replace('/\h+/u', ' ', $line)), explode("\n", $text));
+            $text = trim((string) preg_replace('/\n{3,}/', "\n\n", implode("\n", $lines)));
+        } else {
+            $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        }
         $length = mb_strlen($text);
 
         if ($length < $min || $length > $max) {

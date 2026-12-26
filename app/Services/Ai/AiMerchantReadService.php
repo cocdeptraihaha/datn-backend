@@ -87,7 +87,7 @@ class AiMerchantReadService
             $overview = $this->overview($capabilities);
             $lines = array_map(static fn (array $item) => $item['label'].': '.$item['value'].' ('.$item['detail'].')', $overview['items']);
 
-            return 'Tổng quan '.$overview['period_label'].":\n".implode("\n", $lines).'.';
+            return 'Tổng quan '.$overview['period_label'].":\n".AiAnswerText::bullets($lines);
         }
 
         // Snapshot operations explicitly say they refer to the present, not
@@ -96,15 +96,15 @@ class AiMerchantReadService
             return 'Hiện tại có '.$this->reports->openOrdersCount().' đơn chờ xác nhận (trạng thái open). Đây là số đơn đang chờ, không giới hạn theo ngày tạo.';
         }
         if ($topic === 'reconciliations') {
-            return 'Hiện tại có '.$this->reports->openReconciliationsCount().' ngoại lệ đối soát thanh toán đang mở. Xem mục Đối soát thanh toán để xử lý; trợ lý không tự thay đổi giao dịch.';
+            return 'Hiện tại có '.$this->reports->openReconciliationsCount()." ngoại lệ đối soát thanh toán đang mở.\n\nXem mục Đối soát thanh toán để xử lý; trợ lý không tự thay đổi giao dịch.";
         }
         if ($topic === 'cod_pending') {
             $text = 'Hiện tại có '.$this->reports->codPendingRemittanceCount().' đơn COD đã thu từ khách nhưng chưa ghi nhận chuyển tiền về shop.';
             if (in_array('revenue', $capabilities, true)) {
-                $text .= ' Tổng số tiền đã ghi nhận thu từ các đơn này: '.$this->money($this->reports->codPendingRemittanceAmount()).'.';
+                $text .= "\n\nTổng số tiền đã ghi nhận thu từ các đơn này: ".$this->money($this->reports->codPendingRemittanceAmount()).'.';
             }
 
-            return $text.' Đây là khoản đang chờ, chưa phải tiền thực thu của shop.';
+            return $text."\n\nĐây là khoản đang chờ, chưa phải tiền thực thu của shop.";
         }
 
         $parsed = AiReportPeriod::parse($message, now());
@@ -140,12 +140,19 @@ class AiMerchantReadService
             $inQty = $aggregate === null ? 0 : (int) $aggregate->getAttribute('in_qty');
             $outQty = $aggregate === null ? 0 : (int) $aggregate->getAttribute('out_qty');
 
-            return 'Lịch sử tồn kho '.$label.': '.$movementCount.' biến động đã ghi nhận, tăng '.$inQty.' đơn vị, giảm '.$outQty.' đơn vị, chênh lệch '.($inQty - $outQty).' đơn vị. Bao gồm điều chỉnh, xuất/nhập và khôi phục có trong nhật ký; không suy ra lịch sử bị thiếu.';
+            return 'Lịch sử tồn kho '.$label.":\n".AiAnswerText::bullets([
+                $movementCount.' biến động đã ghi nhận',
+                'Tổng: tăng '.$inQty.' đơn vị, giảm '.$outQty.' đơn vị',
+                'Chênh lệch '.($inQty - $outQty).' đơn vị',
+            ])."\n\nBao gồm điều chỉnh, xuất/nhập và khôi phục có trong nhật ký; không suy ra lịch sử bị thiếu.";
         }
 
         $receipts = $this->reports->receiptsBetween($period['start'], $period['end'], $inclusive);
 
-        return 'Tiền thực thu '.$label.': '.$this->money($receipts['real']).' (COD đã chuyển '.$this->money($receipts['cod']).', chuyển khoản xác nhận '.$this->money($receipts['bank']).'). Không gồm sandbox hay trừ hoàn tiền; không phải giá trị đơn đặt.';
+        return 'Tiền thực thu '.$label.': '.$this->money($receipts['real'])."\n".AiAnswerText::bullets([
+            'COD đã chuyển: '.$this->money($receipts['cod']),
+            'Chuyển khoản xác nhận: '.$this->money($receipts['bank']),
+        ])."\n\nKhông gồm sandbox hay trừ hoàn tiền; không phải giá trị đơn đặt.";
     }
 
     /** @return array{key:string,label:string,value:string,detail:string} */
