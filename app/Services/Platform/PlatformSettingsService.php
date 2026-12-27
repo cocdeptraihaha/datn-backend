@@ -5,6 +5,7 @@ namespace App\Services\Platform;
 use App\Models\PlatformSetting;
 use App\Models\PlatformSettingHistory;
 use App\Models\User;
+use Closure;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 
@@ -64,6 +65,25 @@ class PlatformSettingsService
      * @param  array<string, mixed>  $settings
      */
     public function update(array $settings, User $actor, ?string $reason = null): array
+    {
+        if (! array_key_exists('platform.maintenance', $settings)) {
+            return $this->writeSettings($settings, $actor, $reason);
+        }
+
+        return $this->withMaintenanceLock($actor, function () use ($settings, $actor, $reason): array {
+            $command = $settings['platform.maintenance'];
+
+            // Turning off is global: ignore the client's draft and preserve the applied configuration.
+            if (is_array($command) && ($command['enabled'] ?? null) === false) {
+                $settings['platform.maintenance'] = array_replace($this->maintenance(), ['enabled' => false]);
+            }
+
+            return $this->writeSettings($settings, $actor, $reason);
+        });
+    }
+
+    /** @param array<string, mixed> $settings */
+    private function writeSettings(array $settings, User $actor, ?string $reason): array
     {
         if ($settings === []) {
             throw ValidationException::withMessages(['settings' => ['Không có cấu hình nào để cập nhật.']]);
@@ -153,6 +173,15 @@ class PlatformSettingsService
     public function restore(int $historyId, User $actor, ?string $reason = null): array
     {
         $entry = PlatformSettingHistory::query()->findOrFail($historyId);
+        if ($entry->key === 'platform.maintenance') {
+            return $this->withMaintenanceLock($actor, fn (): array => $this->restoreEntry($entry, $actor, $reason));
+        }
+
+        return $this->restoreEntry($entry, $actor, $reason);
+    }
+
+    private function restoreEntry(PlatformSettingHistory $entry, User $actor, ?string $reason): array
+    {
         $definition = $this->definitions()[$entry->key] ?? null;
 
         if ($definition === null) {
@@ -160,6 +189,10 @@ class PlatformSettingsService
         }
 
         $target = $this->decodeValue($definition, $entry->old_value);
+        if ($entry->key === 'platform.maintenance') {
+            $this->validateValue($entry->key, $definition, $target);
+        }
+
         $current = $this->get($entry->key);
         if ($this->sameValue($entry->key, $current, $target)) {
             return $this->publicSettings();
@@ -230,6 +263,25 @@ class PlatformSettingsService
         return is_string($default) ? $default : '';
     }
 
+    /** @param Closure(): array $write */
+    private function withMaintenanceLock(User $actor, Closure $write): array
+    {
+        $key = 'platform.maintenance';
+        $definition = $this->definitions()[$key];
+
+        return (new PlatformSetting)->getConnection()->transaction(function () use ($key, $definition, $actor, $write): array {
+            // A new deployment can still be using the config default (no row to lock).
+            PlatformSetting::query()->firstOrCreate(['key' => $key], [
+                'value' => $this->encodeForStorage($definition, $definition['default']),
+                'is_secret' => false,
+                'updated_by' => $actor->id,
+            ]);
+            PlatformSetting::query()->where('key', $key)->lockForUpdate()->firstOrFail();
+
+            return $write();
+        }, 3);
+    }
+
     private function validateValue(string $key, array $definition, mixed $value): void
     {
         $type = $definition['type'] ?? 'string';
@@ -249,22 +301,23 @@ class PlatformSettingsService
                 $fail('Email không hợp lệ.');
             }
         } elseif ($type === 'maintenance') {
-            if (! is_array($value)) {
-                $fail('Cấu hình bảo trì phải là object.');
+            if (! is_array($value) || ! is_bool($value['enabled'] ?? null)
+                || array_diff(array_keys($value), ['enabled', 'scopes', 'message']) !== []) {
+                $fail('Cấu hình bảo trì không hợp lệ.');
             }
 
-            if (array_key_exists('enabled', $value) && ! is_bool($value['enabled'])) {
-                $fail('enabled phải là boolean.');
+            $scopes = $value['scopes'] ?? [];
+            if (! is_array($scopes) || ! array_is_list($scopes) || ($value['enabled'] && $scopes === [])) {
+                $fail('Vui lòng chọn phạm vi bảo trì.');
             }
-
-            if (isset($value['scopes'])) {
-                if (! is_array($value['scopes']) || array_diff($value['scopes'], ['storefront', 'merchant_admin']) !== []) {
-                    $fail('scopes chỉ gồm storefront và merchant_admin.');
+            foreach ($scopes as $scope) {
+                if (! in_array($scope, ['storefront', 'merchant_admin'], true)) {
+                    $fail('Phạm vi bảo trì không hợp lệ.');
                 }
             }
 
             if (isset($value['message']) && (! is_string($value['message']) || mb_strlen($value['message']) > 500)) {
-                $fail('message phải là chuỗi tối đa 500 ký tự.');
+                $fail('Thông báo bảo trì tối đa 500 ký tự.');
             }
         }
     }

@@ -10,6 +10,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 class PlatformSettingController extends Controller
 {
@@ -30,6 +33,10 @@ class PlatformSettingController extends Controller
             'reason' => 'nullable|string|max:500',
         ]);
 
+        if (array_key_exists('platform.maintenance', $validated['settings'])) {
+            $this->confirmMaintenancePassword($request);
+        }
+
         $settings = $this->settings->update($validated['settings'], $request->user(), $validated['reason'] ?? null);
 
         if (isset($validated['settings']['platform.maintenance'])) {
@@ -49,6 +56,10 @@ class PlatformSettingController extends Controller
         $entry = PlatformSettingHistory::query()->findOrFail($history);
         $validated = $request->validate(['reason' => 'nullable|string|max:500']);
 
+        if ($entry->key === 'platform.maintenance') {
+            $this->confirmMaintenancePassword($request);
+        }
+
         $settings = $this->settings->restore($history, $request->user(), $validated['reason'] ?? null);
 
         if ($entry->key === 'platform.maintenance') {
@@ -56,6 +67,29 @@ class PlatformSettingController extends Controller
         }
 
         return ApiResponse::entity(['settings' => $settings, 'maintenance' => $this->settings->maintenance()], 'Platform settings restored.');
+    }
+
+    private function confirmMaintenancePassword(Request $request): void
+    {
+        // Both writes and history restores share the same attempt budget per administrator.
+        $key = 'platform:maintenance:confirm:'.$request->user()->getAuthIdentifier();
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw new TooManyRequestsHttpException(RateLimiter::availableIn($key), 'Vui lòng thử lại sau.');
+        }
+
+        try {
+            $request->validate(
+                ['current_password' => ['bail', 'required', 'string', 'max:1024', 'current_password:sanctum']],
+                ['current_password.*' => 'Không thể xác nhận mật khẩu.'],
+            );
+        } catch (ValidationException $exception) {
+            RateLimiter::hit($key, 60);
+
+            throw $exception;
+        }
+
+        RateLimiter::clear($key);
     }
 
     public function supportContact(): JsonResponse
