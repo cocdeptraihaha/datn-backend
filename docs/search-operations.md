@@ -50,6 +50,9 @@ Các khóa trong `config/semantic-search.php` (biến môi trường tương ứ
 | `connect_timeout` / `query_timeout` / `product_timeout` | `EMBEDDING_CONNECT_TIMEOUT` / `EMBEDDING_QUERY_TIMEOUT` / `EMBEDDING_PRODUCT_TIMEOUT` | Timeout riêng cho kết nối, truy vấn và tạo vector sản phẩm |
 | `query_cache_ttl` / `cache_ttl` | `EMBEDDING_QUERY_CACHE_TTL` / `SEMANTIC_SEARCH_CACHE_TTL` | Cache embedding truy vấn theo tenant và cache kết quả tìm kiếm |
 | `candidates` / `min_length` | `SEMANTIC_SEARCH_CANDIDATES` / `SEMANTIC_SEARCH_MIN_LENGTH` | Số ứng viên vector và độ dài tối thiểu trước khi gọi AI |
+| `vi_filter_enabled` / `vi_min_similarity` | `SEMANTIC_VI_FILTER_ENABLED` / `SEMANTIC_VI_MIN_SIMILARITY` | Mặc định true / 0,61; lọc từng ứng viên semantic cho truy vấn tiếng Việt đủ chắc chắn, hiệu chỉnh với EmbeddingGemma Q4 |
+
+Với truy vấn mua sắm được bộ nhận diện cục bộ xác định chắc chắn là tiếng Việt, các semantic candidate có cosine similarity dưới 0,61 bị loại **trước RRF**. Nhánh keyword (bao gồm exact SKU/name) không bị loại vì cosine thấp. Truy vấn tiếng Anh, hỗn hợp, mơ hồ hoặc có từ ngoài từ vựng nhận diện giữ hành vi hybrid cũ; không gọi model để nhận diện ngôn ngữ. Đây không phải bộ nhận diện ngôn ngữ tổng quát. Nếu đổi embedding model, bộ lọc tự ngừng vì chưa hiệu chỉnh thang điểm model mới. Có thể tắt bằng `SEMANTIC_VI_FILTER_ENABLED=false`; khóa cache chứa phiên bản chính sách và ngưỡng hiệu lực để không tái sử dụng kết quả cũ. Không thay đổi truy vấn vector của related products hoặc cách lưu embedding.
 
 `EmbeddingService` chịu trách nhiệm cache truy vấn theo tenant, khóa chống trùng và cầu dao (breaker) khi service lỗi; caller chịu trách nhiệm kiểm tra feature flag. Khi AI lỗi/timeout/503, service trả `null` và tìm kiếm tiếp tục bằng từ khóa; không ghi vector vào log. Không gọi health check trước mỗi truy vấn.
 

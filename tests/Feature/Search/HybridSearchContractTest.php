@@ -140,7 +140,7 @@ class HybridSearchContractTest extends TenantApiTestCase
         $nearer = $this->makeProduct('Sản phẩm gần', 100000, true, $living->id);
         $this->embed($nearer, [1.0, 0.0, 0.0]);
         $eligible = $this->makeProduct('Bình giữ nhiệt', 100000, true, $grandchild->id);
-        $this->embed($eligible, [0.0, 1.0, 0.0]);
+        $this->embed($eligible, [0.8, 0.6, 0.0]);
 
         $mock = Mockery::mock(EmbeddingService::class);
         $mock->shouldReceive('embedQuery')->once()->andReturn([1.0, 0.0, 0.0]);

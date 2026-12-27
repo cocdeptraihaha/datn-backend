@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant;
 
+use App\Services\Search\VietnameseSemanticFilter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -19,7 +20,7 @@ class StorefrontCache
 
     public static function searchKey(string $fingerprint, string $model = 'default'): string
     {
-        return 'search:'.(tenant('id') ?? 'central').':'.static::version().':'.$model.':category_tree_v2:'.$fingerprint;
+        return 'search:'.(tenant('id') ?? 'central').':'.static::version().':'.$model.':category_tree_v2:'.VietnameseSemanticFilter::cacheSignature().':'.$fingerprint;
     }
 
     public static function version(): string

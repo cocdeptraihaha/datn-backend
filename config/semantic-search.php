@@ -18,5 +18,7 @@ return [
     'cache_ttl' => (int) env('SEMANTIC_SEARCH_CACHE_TTL', 300),
     'candidates' => (int) env('SEMANTIC_SEARCH_CANDIDATES', 50),
     'min_length' => (int) env('SEMANTIC_SEARCH_MIN_LENGTH', 3),
+    'vi_filter_enabled' => filter_var(env('SEMANTIC_VI_FILTER_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+    'vi_min_similarity' => env('SEMANTIC_VI_MIN_SIMILARITY', 0.61),
     'indexing_enabled' => $indexingEnabled,
 ];

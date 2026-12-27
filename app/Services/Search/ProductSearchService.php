@@ -18,6 +18,7 @@ class ProductSearchService
         private readonly SemanticProductSearch $semanticSearch,
         private readonly HybridRankingService $ranking,
         private readonly EmbeddingService $embedding,
+        private readonly VietnameseSemanticFilter $vietnameseFilter,
     ) {}
 
     public function search(
@@ -127,6 +128,8 @@ class ProductSearchService
         } catch (\Throwable) {
             return ['ids' => [], 'rows' => [], 'used' => false, 'cacheable' => false];
         }
+
+        $rows = $this->vietnameseFilter->filter($normalized['normalized'], $rows);
 
         $ids = [];
 

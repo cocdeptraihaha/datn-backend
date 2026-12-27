@@ -97,6 +97,36 @@ class SearchTenantIsolationTest extends TestCase
         $this->assertSame([920001], $service->search('item', $filters, 'relevance', 1, 12, true)['ids']);
     }
 
+    public function test_vietnamese_similarity_floor_stays_within_current_tenant(): void
+    {
+        config([
+            'semantic-search.vi_filter_enabled' => true,
+            'semantic-search.vi_min_similarity' => 0.61,
+            'semantic-search.indexing_enabled' => false,
+        ]);
+
+        $connectionA = $this->makeTenantConnection();
+        $connectionB = $this->makeTenantConnection();
+        $this->seedTenant($connectionA, 930001, 'Item A');
+        $this->seedTenant($connectionB, 940001, 'Item B');
+
+        DB::connection($connectionA)->table('product_embeddings')->where('product_id', 930001)
+            ->update(['embedding' => json_encode([0.6, 0.8, 0.0])]);
+
+        $mock = Mockery::mock(EmbeddingService::class);
+        $mock->shouldReceive('embedQuery')->andReturn([1.0, 0.0, 0.0]);
+        $this->app->instance(EmbeddingService::class, $mock);
+        $service = app(ProductSearchService::class);
+
+        DB::setDefaultConnection($connectionA);
+        $this->assertSame([], $service->rank('bình giữ nhiệt')['ids']);
+        $this->assertSame([930001], $service->rank('insulated bottle')['ids']);
+
+        DB::setDefaultConnection($connectionB);
+        $this->assertSame([940001], $service->rank('bình giữ nhiệt')['ids']);
+        $this->assertSame([940001], $service->rank('insulated bottle')['ids']);
+    }
+
     public function test_search_cache_key_is_scoped_by_tenant(): void
     {
         config(['tenancy.bootstrappers' => []]);
