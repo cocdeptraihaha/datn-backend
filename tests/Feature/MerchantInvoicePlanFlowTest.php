@@ -31,7 +31,6 @@ class MerchantInvoicePlanFlowTest extends TestCase
             'tenancy.bootstrappers' => [],
             'services.sepay_saas.environment' => 'sandbox',
             'services.sepay_saas.webhook_secret' => 'whsec-merchant',
-            'platform.billing.invoice_expiry_days' => 7,
             'subscription.default_plan_slug' => 'starter',
         ]);
     }
@@ -90,6 +89,75 @@ class MerchantInvoicePlanFlowTest extends TestCase
         ], $raw)->assertOk();
 
         return (string) $response->json('outcome');
+    }
+
+    public function test_merchant_purchase_change_and_renewal_share_default_expiry_and_can_retry_after_timeout(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->assertSame(15, config('platform.billing.invoice_expiry_minutes'));
+        $tenant = $this->makeTenant('invoice-expiry-shop');
+        $owner = $this->addOwner($tenant);
+        $plan = $this->plan('expiry-plan', 100000);
+        $otherPlan = $this->plan('expiry-plan-2', 200000);
+        $otherTenant = $this->makeTenant('invoice-expiry-other');
+        $otherOwner = $this->addOwner($otherTenant);
+        $url = 'http://localhost/api/subscription/invoices';
+        $payload = ['tenant_id' => $tenant->id, 'plan_id' => $plan->id, 'idempotency_key' => 'expiry-first'];
+
+        Sanctum::actingAs($owner);
+        $first = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.kind', 'plan_change')
+            ->assertJsonPath('data.expires_at', now()->addMinutes(15)->toIso8601String())
+            ->json('data');
+
+        $this->travel(899)->seconds();
+        $this->getJson($url.'/'.$first['id'])->assertOk()->assertJsonPath('data.status', 'pending');
+        $this->travel(1)->seconds();
+        $this->getJson($url.'/'.$first['id'])->assertOk()->assertJsonPath('data.status', 'expired');
+        $this->assertSame('expired', $this->payViaWebhook($first));
+        $this->assertSame('pending', PlatformInvoice::findOrFail($first['id'])->status);
+        $this->assertSame(0, SaasTransaction::query()->where('platform_invoice_id', $first['id'])->count());
+        $this->assertSame(0, Subscription::query()->where('tenant_id', $tenant->id)->count());
+
+        // The same submission remains idempotent, even after expiration.
+        $this->postJson($url, $payload)->assertOk()
+            ->assertJsonPath('data.id', $first['id'])
+            ->assertJsonPath('data.status', 'expired')
+            ->assertJsonPath('data.expires_at', $first['expires_at']);
+        // A deliberate new attempt has a new reference and independent payment window.
+        $payload['idempotency_key'] = 'expiry-second';
+        $second = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.expires_at', now()->addMinutes(15)->toIso8601String())->json('data');
+        $this->assertNotSame($first['id'], $second['id']);
+        $this->assertNotSame($first['invoice_number'], $second['invoice_number']);
+        $this->assertSame($first['expires_at'], PlatformInvoice::findOrFail($first['id'])->expires_at->toIso8601String());
+
+        // Scoped plan filtering must not expose invoices from other tenants or plans.
+        Sanctum::actingAs($otherOwner);
+        $this->postJson($url, ['tenant_id' => $otherTenant->id, 'plan_id' => $plan->id])->assertCreated();
+        Sanctum::actingAs($owner);
+        $this->postJson($url, ['tenant_id' => $tenant->id, 'plan_id' => $otherPlan->id])->assertCreated();
+        $this->getJson($url.'?tenant_id='.$tenant->id.'&plan_id='.$plan->id.'&per_page=1')
+            ->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $second['id']);
+        $this->getJson($url.'?plan_id='.$plan->id.'&status=expired')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $first['id']);
+
+        $this->assertSame('processed', $this->payViaWebhook($second));
+        $subscription = Subscription::query()->where('tenant_id', $tenant->id)->sole();
+        $this->postJson($url, [
+            'tenant_id' => $tenant->id,
+            'plan_id' => $plan->id,
+            'renewal_subscription_id' => $subscription->id,
+            'idempotency_key' => 'expiry-renewal',
+        ])->assertCreated()->assertJsonPath('data.kind', 'renewal')
+            ->assertJsonPath('data.expires_at', now()->addMinutes(15)->toIso8601String());
+        $this->postJson($url, [
+            'tenant_id' => $tenant->id,
+            'plan_id' => $otherPlan->id,
+            'idempotency_key' => 'expiry-switch',
+        ])->assertCreated()->assertJsonPath('data.kind', 'plan_change')
+            ->assertJsonPath('data.expires_at', now()->addMinutes(15)->toIso8601String());
     }
 
     public function test_merchant_invoice_rejects_client_amount_expiry_and_inactive_plan_and_validates_coupons(): void

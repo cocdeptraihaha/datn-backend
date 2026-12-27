@@ -322,7 +322,7 @@ class SubscriptionService
             'payment_method' => null,
             'transaction_id' => null,
             'paid_at' => null,
-            'expires_at' => now()->addDays(max(1, (int) config('platform.billing.invoice_expiry_days', 7))),
+            'expires_at' => now()->addMinutes(max(1, (int) config('platform.billing.invoice_expiry_minutes', 15))),
             'billing_start' => $billingStart->toDateString(),
             'billing_end' => $billingEnd->toDateString(),
             'environment' => 'sandbox',

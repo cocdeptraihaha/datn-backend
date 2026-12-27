@@ -15,8 +15,6 @@ use Illuminate\Validation\ValidationException;
 
 class MerchantSubscriptionInvoiceService
 {
-    public const RENEWAL_INVOICE_TTL_MINUTES = 15;
-
     public function __construct(
         private readonly BillingService $billing,
         private readonly SubscriptionManager $subscriptions,
@@ -128,7 +126,7 @@ class MerchantSubscriptionInvoiceService
                     $billingStart,
                     $billingEnd,
                     $actor,
-                    $now->copy()->addMinutes(self::RENEWAL_INVOICE_TTL_MINUTES),
+                    null,
                     'renewal',
                     $subscription->id,
                     $idempotencyKey,

@@ -133,7 +133,7 @@ class BillingService
             }
 
             $total = round($subtotal - $discount, 2);
-            $expires = $expiresAt ?? now()->addDays(max(1, (int) config('platform.billing.invoice_expiry_days', 7)));
+            $expires = $expiresAt ?? now()->addMinutes(max(1, (int) config('platform.billing.invoice_expiry_minutes', 15)));
 
             $invoice = PlatformInvoice::create([
                 'tenant_id' => $tenant->id,
@@ -187,6 +187,10 @@ class BillingService
 
             if ($locked->status !== 'pending') {
                 throw ValidationException::withMessages(['invoice' => ['Chỉ hoá đơn đang chờ thanh toán mới có thể hủy.']]);
+            }
+
+            if ($locked->expires_at === null || $locked->effectiveStatus() === 'expired') {
+                throw ValidationException::withMessages(['invoice' => ['Hoá đơn không còn trong thời hạn thanh toán.']]);
             }
 
             $before = $locked->only(['status']);
@@ -585,6 +589,8 @@ class BillingService
             ->where('plan_id', $subscription->plan_id)
             ->where('subscription_id', $subscription->id)
             ->where('status', 'pending')
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '>', now())
             ->where('kind', 'renewal')
             ->whereNotNull('billing_start')
             ->whereNotNull('billing_end')
@@ -776,7 +782,9 @@ class BillingService
         if ($invoice->status === 'pending') {
             $status = $reconciliations->where('status', SaasPaymentReconciliation::OPEN)->isNotEmpty()
                 ? 'needs_reconciliation'
-                : ($transactions->isEmpty() ? 'awaiting_payment' : 'pending_with_transactions');
+                : ($invoice->effectiveStatus() === 'expired' || $invoice->expires_at === null
+                    ? 'not_payable'
+                    : ($transactions->isEmpty() ? 'awaiting_payment' : 'pending_with_transactions'));
         } elseif ($invoice->status === 'paid') {
             $status = (round($payments, 2) === round($amount, 2) && round($refunds, 2) === round($refunded, 2))
                 ? 'matched'
@@ -790,10 +798,10 @@ class BillingService
                 'id' => $invoice->id,
                 'invoice_number' => $invoice->invoice_number,
                 'tenant_id' => $invoice->tenant_id,
-                'status' => $invoice->status,
+                'status' => $invoice->effectiveStatus(),
                 'amount' => (string) $invoice->amount,
                 'discount_amount' => (string) $invoice->discount_amount,
-                'refunded_amount' => (string) $invoice->refunded_amount,
+                'refunded_amount' => (string) ($invoice->refunded_amount ?? '0.00'),
                 'currency' => $invoice->currency ?: 'VND',
                 'environment' => $invoice->environment ?: 'sandbox',
                 'expires_at' => $invoice->expires_at?->toIso8601String(),

@@ -124,7 +124,7 @@ Merchant admin (host root, auth merchant + tenant context):
 - `GET /subscriptions/{id}/renew-preview` (quyền `subscriptions.manage`, chỉ đọc) → trả
   `data: {billing_start, billing_end, amount, preview_token, invoices:[{id, invoice_number,
   amount, billing_start, billing_end}]}`. Kỳ mới tính từ `max(now, ends_at)` và chu kỳ gói
-  (month/year không tràn). `invoices` là các hoá đơn `pending`, `kind=renewal`, cùng tenant,
+  (month/year không tràn). `invoices` là các hoá đơn `pending` có `expires_at > now`, `kind=renewal`, cùng tenant,
   subscription và plan, có đủ `billing_start`/`billing_end` với `start < end` và nằm trọn
   trong kỳ mới (biên bao gồm), sắp theo `id`. `preview_token` là token xác nhận tất định
   phủ subscription id/`ends_at`, ngày kỳ mới, giá và danh sách ứng viên.
@@ -204,9 +204,9 @@ Merchant subscription / multi-shop:
   `environment=sandbox`, mặc định `amount=invoice.amount`, `reference=invoice.invoice_number`,
   `environment=sandbox`), `POST /invoices/{id}/refund` `{amount, reason?, idempotency_key?}`,
   `GET /invoices/{id}/reconcile`, `GET /invoices/{id}/payment-instructions`
-- `POST /invoices/{id}/cancel` (body rỗng, quyền `billing.manage`): chỉ hoá đơn `pending` (kể cả hoá đơn đã bị superseded) được huỷ sang `cancelled`; hoá đơn khác trả 422. Không xoá hoá đơn, không đổi subscription, ghi audit `invoice.cancelled`. Danh sách merchant/Super Admin lọc được `status=cancelled`; hoá đơn `cancelled` không có hướng dẫn thanh toán, không thanh toán/mô phỏng và không được ghi nhận thanh toán đến muộn.
+- `POST /invoices/{id}/cancel` (body rỗng, quyền `billing.manage`): chỉ hoá đơn `pending` có `expires_at > now` (kể cả hoá đơn đã bị superseded) được huỷ sang `cancelled`; hoá đơn hết hạn, thiếu hạn hoặc trạng thái khác trả 422. Không xoá hoá đơn, không đổi subscription, ghi audit `invoice.cancelled`. Danh sách merchant/Super Admin lọc được `status=cancelled`; hoá đơn `cancelled` không có hướng dẫn thanh toán, không thanh toán/mô phỏng và không được ghi nhận thanh toán đến muộn.
 - `POST /invoices` `{tenant_id, plan_id?, amount?, coupon_code?, subscription_id?, notes?, billing_start?, billing_end?, expires_at?}`
-  → tạo hóa đơn pending (`expires_at` mặc định now + `platform.billing.invoice_expiry_days`),
+  → tạo hóa đơn pending (`expires_at` mặc định now + `platform.billing.invoice_expiry_minutes`, 15 phút theo `PLATFORM_INVOICE_EXPIRY_MINUTES`; thời hạn chỉ áp dụng hoá đơn mới, hạn hợp lệ được chỉ định rõ vẫn giữ nguyên),
   áp coupon (kiểm hạn mức, hiệu lực, tăng redeemed_count).
 - `GET /transactions`, `GET /transactions/{id}`, `GET /billing/reconciliation?status=open|resolved`
 - `GET|POST|PUT|DELETE /coupons` (`code`, `discount_type: percent|fixed`, `value`,
@@ -253,20 +253,21 @@ Hướng dẫn thanh toán sandbox VietQR:
   `payment_instructions_available` true/false, không fake khi chưa cấu hình.
 
 Merchant invoice endpoints (host root, auth merchant; `/api/subscription/invoices`):
-- `GET /api/subscription/invoices?tenant_id&status&page&per_page` (`status`: paid|pending|failed|cancelled|expired|active)
+- `GET /api/subscription/invoices?tenant_id&plan_id&status&page&per_page` (`status`: paid|pending|failed|cancelled|expired|active)
   → hoá đơn các shop user là owner/admin, scope theo tenant user quản lý (`tenant_id` ngoài quyền bị bỏ qua),
   mới nhất trước (`id` giảm dần), `meta.total` theo bộ lọc; không truyền `status` trả tất cả (giữ tương thích).
-  Bộ lọc và trường `status` trả về dùng chung `invoiceStatus` (chỉ tính khi đọc, không ghi lại cột `status` lưu):
+  `plan_id` tuỳ chọn lọc trong phạm vi tenant đã được uỷ quyền (dùng tìm lần thanh toán mới nhất).
+  Bộ lọc và trường `status` trả về dùng chung `PlatformInvoice::effectiveStatus` (chỉ tính khi đọc, không ghi lại cột `status` lưu):
   `status=active` gồm hoá đơn `paid` (kể cả đã quá `expires_at`) và hoá đơn `pending` chưa quá hạn
   (`expires_at` null hoặc `> now`); `status=expired` gồm hoá đơn lưu `status=expired` và hoá đơn `pending`
   có `expires_at <= now` (mọi `kind`, kể cả legacy `manual`/`plan_change`); `status=pending` gồm hoá đơn
   `pending` có `expires_at` null hoặc `> now`; `paid|failed|cancelled` lọc theo cột `status` lưu.
-  Hoá đơn `pending` đã quá hạn hiển thị `status=expired` trong danh sách/chi tiết nhưng dữ liệu lưu vẫn `pending`.
+  Hoá đơn `pending` đã quá hạn hiển thị `status=expired` trong danh sách/chi tiết nhưng dữ liệu lưu vẫn `pending`. Superadmin cũng dùng trạng thái hiệu lực này, trả `expires_at` và `refunded_amount` trong danh sách, và hỗ trợ lọc `expired`.
 - `POST /api/subscription/invoices` `{tenant_id?, plan_id, renewal_subscription_id?, coupon_code?, notes?, idempotency_key?}`:
   - `plan_id` **bắt buộc** và phải là gói `is_active=1`, chưa xoá. Giá, `subtotal`, chu kỳ
     (`billing_start`/`billing_end` theo `interval` month|year) và `expires_at` do server suy ra từ gói;
     client gửi `amount` hoặc `expires_at` bị **422** (`prohibited`). `expires_at` là now +
-    `platform.billing.invoice_expiry_days` cho `plan_change` và now + 15 phút cho hoá đơn `renewal` mới.
+    `platform.billing.invoice_expiry_minutes` (mặc định 15 phút) cho cả `plan_change` và `renewal` mới.
   - `renewal_subscription_id?`: id gói hiệu lực (active/trialing còn hạn) đúng `plan_id` của tenant;
     sai hoặc không còn là gói hiệu lực trả 422 `renewal_subscription_id`.
   - Tenant phải do user làm owner và đang `assigned` (active/suspended); nếu không 403/404.
@@ -283,7 +284,7 @@ Merchant invoice endpoints (host root, auth merchant; `/api/subscription/invoice
     plan, subscription và kỳ `billing_start`/`billing_end`, `expires_at > now`) trả **HTTP 200** đúng hoá
     đơn cũ, không tạo trùng và **không cộng thêm hạn/gia hạn subscription** (`ends_at` giữ nguyên).
     Không có hoá đơn dùng lại được thì trả **HTTP 201** hoá đơn pending sandbox mới với `expires_at` =
-    now + 15 phút (chưa ghi nhận thanh toán).
+    now + `platform.billing.invoice_expiry_minutes` (mặc định 15 phút; chưa ghi nhận thanh toán).
 - `GET /api/subscription/invoices/{invoice}` → trạng thái + `kind`, `subscription_id`,
   `source_subscription_id`, `payment_instructions`/`payment_instructions_available`/
   `payment_instructions_reason` (`unconfigured`|`not_payable`) + `reconciliation`.

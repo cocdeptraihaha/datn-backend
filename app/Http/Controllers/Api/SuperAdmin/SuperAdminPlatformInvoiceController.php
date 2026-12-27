@@ -27,13 +27,14 @@ class SuperAdminPlatformInvoiceController extends Controller
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
-            'status' => ['nullable', 'string', Rule::in(['paid', 'pending', 'failed', 'cancelled'])],
+            'status' => ['nullable', 'string', Rule::in(['paid', 'pending', 'failed', 'cancelled', 'expired'])],
             'tenant_id' => ['nullable', 'string', 'max:255'],
             'invoice_id' => ['nullable', 'integer', 'min:1'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
+        $now = now();
         $query = PlatformInvoice::query()
             ->select([
                 'id',
@@ -41,7 +42,11 @@ class SuperAdminPlatformInvoiceController extends Controller
                 'plan_id',
                 'invoice_number',
                 'amount',
+                'refunded_amount',
+                'currency',
+                'environment',
                 'status',
+                'expires_at',
                 'billing_start',
                 'billing_end',
                 'paid_at',
@@ -60,7 +65,7 @@ class SuperAdminPlatformInvoiceController extends Controller
         }
 
         if (($validated['status'] ?? null) !== null) {
-            $query->where('status', $validated['status']);
+            $query->whereEffectiveStatus($validated['status'], $now);
         }
 
         if (($validated['tenant_id'] ?? null) !== null) {
@@ -76,14 +81,18 @@ class SuperAdminPlatformInvoiceController extends Controller
         $invoices = $query
             ->paginate($perPage, ['*'], 'page', $validated['page'] ?? 1)
             ->withQueryString()
-            ->through(function (PlatformInvoice $invoice) {
+            ->through(function (PlatformInvoice $invoice) use ($now) {
                 $storeName = trim((string) ($invoice->tenant->store_name ?? ''));
 
                 return [
                     'id' => (int) $invoice->id,
                     'invoice_number' => $invoice->invoice_number,
                     'amount' => (string) $invoice->amount,
-                    'status' => $invoice->status,
+                    'status' => $invoice->effectiveStatus($now),
+                    'expires_at' => $invoice->expires_at?->toIso8601String(),
+                    'refunded_amount' => (string) ($invoice->refunded_amount ?? '0.00'),
+                    'currency' => $invoice->currency ?: 'VND',
+                    'environment' => $invoice->environment ?: 'sandbox',
                     'billing_start' => $invoice->billing_start?->format('Y-m-d'),
                     'billing_end' => $invoice->billing_end?->format('Y-m-d'),
                     'paid_at' => $invoice->paid_at?->toIso8601String(),

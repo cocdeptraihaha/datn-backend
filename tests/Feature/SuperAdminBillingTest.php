@@ -40,6 +40,123 @@ class SuperAdminBillingTest extends TestCase
         return $tenant;
     }
 
+    public function test_invoice_listing_respects_actual_expiry_and_refund_balance_without_rewriting_history(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        config([
+            'services.sepay_saas.environment' => 'sandbox',
+            'platform.billing.vietqr.bank_bin' => '970422',
+            'platform.billing.vietqr.account_number' => '123456789',
+            'platform.billing.vietqr.account_holder' => 'TEST ONLY',
+        ]);
+        Sanctum::actingAs($this->superadmin);
+        $owner = User::factory()->create();
+        $tenant = $this->makeTenant('invoice-expiry-admin', $owner);
+        $plan = Plan::create(['name' => 'Expiry', 'slug' => 'expiry-admin', 'price' => 100000, 'interval' => 'month']);
+        $url = 'http://platform.localhost/api/superadmin/invoices';
+        $payload = ['tenant_id' => $tenant->id, 'plan_id' => $plan->id];
+
+        $first = $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.expires_at', now()->addMinutes(15)->toIso8601String())->json('data');
+        $legacyExpiry = now()->addDays(7)->toIso8601String();
+        $legacy = $this->postJson($url, [...$payload, 'expires_at' => $legacyExpiry])->assertCreated()
+            ->assertJsonPath('data.expires_at', $legacyExpiry)->json('data');
+        $paid = $this->postJson($url, $payload)->assertCreated()->json('data');
+        $this->postJson($url.'/'.$paid['id'].'/pay')->assertOk();
+        $this->postJson($url.'/'.$paid['id'].'/refund', ['amount' => 25000, 'reason' => 'Test partial'])
+            ->assertOk();
+        $this->getJson($url.'?invoice_id='.$paid['id'])->assertOk()
+            ->assertJsonPath('data.0.refunded_amount', '25000.00')
+            ->assertJsonPath('data.0.status', 'paid');
+        $this->postJson($url.'/'.$paid['id'].'/refund', ['amount' => 75000, 'reason' => 'Test remaining'])
+            ->assertOk();
+        $this->getJson($url.'?invoice_id='.$paid['id'])->assertOk()
+            ->assertJsonPath('data.0.refunded_amount', '100000.00');
+
+        $this->travel(899)->seconds();
+        $this->getJson($url.'?status=pending&invoice_id='.$first['id'])->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.status', 'pending')
+            ->assertJsonPath('data.0.expires_at', $first['expires_at'])
+            ->assertJsonPath('data.0.refunded_amount', '0.00');
+        $this->getJson($url.'/'.$first['id'].'/payment-instructions')->assertOk();
+        $this->travel(1)->seconds();
+        $this->getJson($url.'?status=expired&invoice_id='.$first['id'])->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.status', 'expired');
+        $this->getJson($url.'?status=pending&invoice_id='.$first['id'])->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson($url.'/'.$first['id'])->assertOk()->assertJsonPath('data.status', 'expired');
+        $this->getJson($url.'/'.$first['id'].'/reconcile')->assertOk()
+            ->assertJsonPath('data.invoice.status', 'expired')->assertJsonPath('data.status', 'not_payable');
+        $this->getJson($url.'/'.$first['id'].'/payment-instructions')->assertUnprocessable();
+        $this->postJson($url.'/'.$first['id'].'/cancel')->assertUnprocessable();
+        $this->postJson($url.'/'.$first['id'].'/pay')->assertUnprocessable();
+        $this->postJson('http://platform.localhost/api/superadmin/billing/sepay-sandbox/events', [
+            'event_id' => 'late-invoice-expiry-test', 'type' => 'invoice.paid',
+            'payload' => ['invoice_id' => $first['id'], 'reference' => $first['invoice_number'],
+                'amount' => $first['amount'], 'environment' => 'sandbox'],
+        ])->assertOk()->assertJsonPath('data.outcome', 'expired');
+        $this->getJson($url.'/'.$first['id'].'/reconcile')->assertOk()
+            ->assertJsonPath('data.invoice.status', 'expired')->assertJsonPath('data.status', 'needs_reconciliation');
+        $this->assertSame('pending', PlatformInvoice::findOrFail($first['id'])->status);
+        $this->assertSame(0, SaasTransaction::query()->where('platform_invoice_id', $first['id'])->count());
+
+        // Paid invoices never become expired; an older explicit window is untouched.
+        $this->getJson($url.'?invoice_id='.$paid['id'])->assertOk()->assertJsonPath('data.0.status', 'paid');
+        $this->getJson($url.'?invoice_id='.$legacy['id'])->assertOk()
+            ->assertJsonPath('data.0.status', 'pending')->assertJsonPath('data.0.expires_at', $legacyExpiry);
+        $this->postJson($url.'/'.$legacy['id'].'/cancel')->assertOk()->assertJsonPath('data.status', 'cancelled');
+
+        config(['platform.billing.invoice_expiry_minutes' => 20]);
+        $this->postJson($url, $payload)->assertCreated()
+            ->assertJsonPath('data.expires_at', now()->addMinutes(20)->toIso8601String());
+
+        Sanctum::actingAs($owner);
+        $this->getJson($url)->assertForbidden();
+        $this->postJson($url.'/'.$first['id'].'/cancel')->assertForbidden();
+    }
+
+    public function test_superadmin_renewal_preview_never_reclassifies_expired_invoices_as_cancelled(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $owner = User::factory()->create();
+        $tenant = $this->makeTenant('expiry-renew-preview', $owner);
+        $plan = Plan::create(['name' => 'Renew', 'slug' => 'expiry-renew-preview', 'price' => 100000, 'interval' => 'month', 'is_active' => true]);
+        $subscription = Subscription::create([
+            'tenant_id' => $tenant->id,
+            'user_id' => $owner->id,
+            'plan_id' => $plan->id,
+            'status' => 'active',
+            'starts_at' => now(),
+            'ends_at' => now()->addMonth(),
+        ]);
+        $merchantUrl = 'http://localhost/api/subscription/invoices';
+        $payload = ['tenant_id' => $tenant->id, 'plan_id' => $plan->id, 'renewal_subscription_id' => $subscription->id];
+        Sanctum::actingAs($owner);
+        $old = $this->postJson($merchantUrl, [...$payload, 'idempotency_key' => 'preview-old'])->assertCreated()->json('data');
+
+        Sanctum::actingAs($this->superadmin);
+        $url = 'http://platform.localhost/api/superadmin/subscriptions/'.$subscription->id;
+        $oldPreview = $this->getJson($url.'/renew-preview')->assertOk()
+            ->assertJsonPath('data.invoices.0.id', $old['id'])->json('data');
+        $this->travel(15)->minutes();
+        $this->getJson($url.'/renew-preview')->assertOk()->assertJsonCount(0, 'data.invoices');
+        $this->postJson($url.'/renew', [
+            'preview_token' => $oldPreview['preview_token'],
+            'idempotency_key' => 'late-preview-rejected',
+        ])->assertStatus(409)->assertJsonPath('code', 'renewal_preview_stale');
+        $this->assertSame('pending', PlatformInvoice::findOrFail($old['id'])->status);
+
+        Sanctum::actingAs($owner);
+        $new = $this->postJson($merchantUrl, [...$payload, 'idempotency_key' => 'preview-new'])->assertCreated()->json('data');
+        Sanctum::actingAs($this->superadmin);
+        $preview = $this->getJson($url.'/renew-preview')->assertOk()
+            ->assertJsonCount(1, 'data.invoices')->assertJsonPath('data.invoices.0.id', $new['id'])->json('data');
+        $this->postJson($url.'/renew', ['preview_token' => $preview['preview_token'], 'idempotency_key' => 'confirmed-preview'])
+            ->assertOk()->assertJsonPath('data.invoice.status', 'paid');
+        $this->assertSame('pending', PlatformInvoice::findOrFail($old['id'])->status);
+        $this->assertSame('expired', PlatformInvoice::findOrFail($old['id'])->effectiveStatus());
+        $this->assertSame('cancelled', PlatformInvoice::findOrFail($new['id'])->status);
+    }
+
     public function test_per_shop_subscription_is_idempotent_isolated_and_renewal_is_sandboxed(): void
     {
         Sanctum::actingAs($this->superadmin);

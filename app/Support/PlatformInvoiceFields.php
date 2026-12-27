@@ -4,12 +4,13 @@ namespace App\Support;
 
 use App\Models\PlatformInvoice;
 use App\Services\Platform\BillingService;
+use Carbon\CarbonInterface;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 final class PlatformInvoiceFields
 {
-    public static function common(PlatformInvoice $invoice): array
+    public static function common(PlatformInvoice $invoice, ?CarbonInterface $at = null): array
     {
         return [
             'id' => $invoice->id,
@@ -22,10 +23,10 @@ final class PlatformInvoiceFields
             'subtotal' => $invoice->subtotal === null ? null : (string) $invoice->subtotal,
             'discount_amount' => (string) $invoice->discount_amount,
             'amount' => (string) $invoice->amount,
-            'refunded_amount' => (string) $invoice->refunded_amount,
+            'refunded_amount' => (string) ($invoice->refunded_amount ?? '0.00'),
             'currency' => $invoice->currency ?: 'VND',
             'coupon_code' => $invoice->coupon_code,
-            'status' => $invoice->status,
+            'status' => $invoice->effectiveStatus($at),
             'payment_method' => $invoice->payment_method,
         ];
     }

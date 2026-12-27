@@ -13,6 +13,7 @@ use App\Services\Platform\PlatformInvoicePdfService;
 use App\Services\Platform\SaasBankHubService;
 use App\Services\Subscription\MerchantSubscriptionInvoiceService;
 use App\Support\PlatformInvoiceFields;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -35,6 +36,7 @@ class MerchantSubscriptionInvoiceController extends Controller
     {
         $validated = $request->validate([
             'tenant_id' => 'nullable|string|max:255',
+            'plan_id' => 'nullable|integer|min:1',
             'status' => 'nullable|string|in:paid,pending,failed,cancelled,expired,active',
             'page' => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1|max:100',
@@ -46,43 +48,24 @@ class MerchantSubscriptionInvoiceController extends Controller
             ->whereIn('tenant_id', $tenantIds)
             ->orderByDesc('id');
 
+        if (isset($validated['plan_id'])) {
+            $query->where('plan_id', $validated['plan_id']);
+        }
+
         $status = $validated['status'] ?? null;
         $now = now();
 
         if ($status === 'active') {
-            $query->where(function ($active) use ($now) {
-                $active->where('status', 'paid')
-                    ->orWhere(function ($pending) use ($now) {
-                        $pending->where('status', 'pending')
-                            ->where(function ($notExpired) use ($now) {
-                                $notExpired->whereNull('expires_at')
-                                    ->orWhere('expires_at', '>', $now);
-                            });
-                    });
-            });
-        } elseif ($status === 'expired') {
-            $query->where(function ($expired) use ($now) {
-                $expired->where('status', 'expired')
-                    ->orWhere(function ($pending) use ($now) {
-                        $pending->where('status', 'pending')
-                            ->whereNotNull('expires_at')
-                            ->where('expires_at', '<=', $now);
-                    });
-            });
-        } elseif ($status === 'pending') {
-            $query->where('status', 'pending')
-                ->where(function ($pending) use ($now) {
-                    $pending->whereNull('expires_at')
-                        ->orWhere('expires_at', '>', $now);
-                });
+            $query->where(fn ($active) => $active->where('status', 'paid')
+                ->orWhere(fn ($pending) => $pending->whereEffectiveStatus('pending', $now)));
         } elseif ($status !== null && $status !== '') {
-            $query->where('status', $status);
+            $query->whereEffectiveStatus($status, $now);
         }
 
         return ApiResponse::paginated(
             $query->paginate((int) ($validated['per_page'] ?? 15), ['*'], 'page', $validated['page'] ?? 1)
                 ->withQueryString()
-                ->through(fn (PlatformInvoice $invoice) => $this->invoiceRow($invoice)),
+                ->through(fn (PlatformInvoice $invoice) => $this->invoiceRow($invoice, $now)),
         );
     }
 
@@ -294,26 +277,14 @@ class MerchantSubscriptionInvoiceController extends Controller
             ->exists();
     }
 
-    private function invoiceStatus(PlatformInvoice $invoice): string
-    {
-        if ($invoice->status === 'pending'
-            && $invoice->expires_at !== null
-            && $invoice->expires_at->lessThanOrEqualTo(now())) {
-            return 'expired';
-        }
-
-        return $invoice->status;
-    }
-
     /**
      * @return array<string, mixed>
      */
-    private function invoiceRow(PlatformInvoice $invoice): array
+    private function invoiceRow(PlatformInvoice $invoice, ?CarbonInterface $at = null): array
     {
         return [
-            ...PlatformInvoiceFields::common($invoice),
+            ...PlatformInvoiceFields::common($invoice, $at),
             ...$this->invoiceCoreFields($invoice),
-            'status' => $this->invoiceStatus($invoice),
             'tenant' => $this->invoiceTenantSummary($invoice),
             'plan' => $this->invoicePlanSummary($invoice),
         ];

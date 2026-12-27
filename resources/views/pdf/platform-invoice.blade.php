@@ -134,7 +134,7 @@
         }
         .status-paid { color: #15803d; font-weight: bold; }
         .status-pending { color: #b45309; font-weight: bold; }
-        .status-failed { color: #b91c1c; font-weight: bold; }
+        .status-failed, .status-expired { color: #b91c1c; font-weight: bold; }
         tr { page-break-inside: avoid; }
     </style>
 </head>
@@ -155,7 +155,7 @@
                 <td class="meta">
                     <div>Invoice #: <strong class="break">{{ $invoice->invoice_number }}</strong></div>
                     <div>Created: {{ $invoice->created_at->format('F d, Y') }}</div>
-                    <div>Status: <span class="status-{{ strtolower($invoice->status) }}">{{ strtoupper($invoice->status) }}</span></div>
+                    <div>Status: <span class="status-{{ strtolower($invoice->effectiveStatus()) }}">{{ strtoupper($invoice->effectiveStatus()) }}</span></div>
                 </td>
             </tr>
         </table>

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,6 +50,46 @@ class PlatformInvoice extends Model
         'billing_start' => 'date',
         'billing_end' => 'date',
     ];
+
+    /**
+     * The stored state is retained for historical and late-payment reconciliation.
+     * Expiry is an effective read-time state, not a renewal or cancellation.
+     */
+    public function effectiveStatus(?CarbonInterface $at = null): string
+    {
+        if ($this->status === 'pending'
+            && $this->expires_at !== null
+            && $this->expires_at->lessThanOrEqualTo($at ?? now())) {
+            return 'expired';
+        }
+
+        return $this->status;
+    }
+
+    /**
+     * @param  Builder<PlatformInvoice>  $query
+     * @return Builder<PlatformInvoice>
+     */
+    public function scopeWhereEffectiveStatus(Builder $query, string $status, ?CarbonInterface $at = null): Builder
+    {
+        $at ??= now();
+
+        if ($status === 'expired') {
+            return $query->where(fn (Builder $expired) => $expired
+                ->where('status', 'expired')
+                ->orWhere(fn (Builder $pending) => $pending->where('status', 'pending')
+                    ->whereNotNull('expires_at')
+                    ->where('expires_at', '<=', $at)));
+        }
+
+        if ($status === 'pending') {
+            return $query->where('status', 'pending')
+                ->where(fn (Builder $notExpired) => $notExpired->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', $at));
+        }
+
+        return $query->where('status', $status);
+    }
 
     public function getConnectionName()
     {
