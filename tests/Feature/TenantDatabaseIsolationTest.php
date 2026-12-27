@@ -562,6 +562,7 @@ class TenantDatabaseIsolationTest extends TestCase
 
     public function test_ai_overview_switches_real_tenant_databases_and_limited_staff_sources(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-12-26 09:00:00', 'UTC'));
         $tenantA = $this->createTenant('ai-overview-a');
         $tenantB = $this->createTenant('ai-overview-b');
         $staff = User::factory()->create();
@@ -573,7 +574,6 @@ class TenantDatabaseIsolationTest extends TestCase
 
         config(['services.gemini.key' => '']);
         Http::fake();
-        $this->travelTo(CarbonImmutable::parse('2026-12-26 09:00:00', 'UTC'));
 
         foreach ([$tenantA, $tenantB] as $tenant) {
             tenancy()->initialize($tenant);
