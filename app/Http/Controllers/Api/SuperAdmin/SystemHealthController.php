@@ -4,21 +4,20 @@ namespace App\Http\Controllers\Api\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
-use App\Services\Platform\SystemHealthService;
+use App\Services\Platform\SystemHealthReadModel;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class SystemHealthController extends Controller
 {
-    public function __construct(private readonly SystemHealthService $health) {}
+    public function __construct(private readonly SystemHealthReadModel $snapshots) {}
 
     public function index(): JsonResponse
     {
-        return ApiResponse::item($this->health->collect());
+        return ApiResponse::item($this->snapshots->latest(), headers: ['Cache-Control' => 'private, no-store']);
     }
 
-    public function check(Request $request): JsonResponse
+    public function snapshots(): JsonResponse
     {
-        return ApiResponse::item($this->health->collect($request->user()));
+        return ApiResponse::item($this->snapshots->dashboard(), headers: ['Cache-Control' => 'private, no-store']);
     }
 }

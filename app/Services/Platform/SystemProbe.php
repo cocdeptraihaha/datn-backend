@@ -138,53 +138,6 @@ class SystemProbe
         }
     }
 
-    /**
-     * @return array{count: int, errors: int, latency_ms_total: float}
-     */
-    public function apiSamples(): array
-    {
-        try {
-            $key = (string) config('platform.health.cache_key', 'platform_health_api_samples');
-            $samples = Cache::get($key, ['count' => 0, 'errors' => 0, 'latency_ms_total' => 0.0]);
-
-            if (! is_array($samples)) {
-                return ['count' => 0, 'errors' => 0, 'latency_ms_total' => 0.0];
-            }
-
-            return [
-                'count' => (int) ($samples['count'] ?? 0),
-                'errors' => (int) ($samples['errors'] ?? 0),
-                'latency_ms_total' => (float) ($samples['latency_ms_total'] ?? 0.0),
-            ];
-        } catch (Throwable) {
-            return ['count' => 0, 'errors' => 0, 'latency_ms_total' => 0.0];
-        }
-    }
-
-    public function recordApiSample(?float $latencyMs, bool $isError): void
-    {
-        try {
-            $key = (string) config('platform.health.cache_key', 'platform_health_api_samples');
-            $ttl = (int) config('platform.health.sample_ttl', 900);
-            $samples = Cache::get($key, ['count' => 0, 'errors' => 0, 'latency_ms_total' => 0.0]);
-
-            if (! is_array($samples)) {
-                $samples = ['count' => 0, 'errors' => 0, 'latency_ms_total' => 0.0];
-            }
-
-            $samples['count']++;
-            if ($isError) {
-                $samples['errors']++;
-            }
-            if ($latencyMs !== null) {
-                $samples['latency_ms_total'] += $latencyMs;
-            }
-
-            Cache::put($key, $samples, now()->addSeconds($ttl));
-        } catch (Throwable) {
-        }
-    }
-
     private function cpuCores(): int
     {
         $env = (int) getenv('NUMBER_OF_PROCESSORS');

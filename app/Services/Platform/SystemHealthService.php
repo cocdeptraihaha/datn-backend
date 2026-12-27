@@ -4,21 +4,21 @@ namespace App\Services\Platform;
 
 use App\Models\SystemAlert;
 use App\Models\SystemHealthSnapshot;
-use App\Models\User;
 
 class SystemHealthService
 {
     public function __construct(
         private readonly SystemProbe $probe,
-        private readonly AuditLogger $audit,
+        private readonly ApiHealthSamples $samples,
     ) {}
 
     /**
      * @return array<string, mixed>
      */
-    public function collect(?User $actor = null): array
+    public function collect(): array
     {
-        $now = now()->toIso8601String();
+        $measuredAt = now();
+        $now = $measuredAt->toIso8601String();
 
         $cpu = $this->probe->cpuPercent();
         $memory = $this->probe->memoryPercent();
@@ -26,7 +26,7 @@ class SystemHealthService
         $database = $this->probe->database();
         $queue = $this->probe->queue();
         $uptime = $this->probe->uptimeSeconds();
-        $api = $this->probe->apiSamples();
+        $api = $this->samples->previousMinute($measuredAt);
 
         $apiLatency = $api['count'] > 0 ? round($api['latency_ms_total'] / $api['count'], 2) : null;
         $errorRate = $api['count'] > 0 ? round(($api['errors'] / $api['count']) * 100, 2) : null;
@@ -73,6 +73,7 @@ class SystemHealthService
             ],
             'api' => [
                 'latency_ms' => $apiLatency,
+                'latency_p95_ms' => $api['latency_p95_ms'],
                 'error_rate_percent' => $errorRate,
                 'sample_count' => $api['count'],
                 'status' => $api['count'] === 0 ? 'missing' : 'ok',
@@ -91,7 +92,7 @@ class SystemHealthService
         ];
 
         $descriptions = [
-            'cpu_high' => ['warning', 'CPU vượt ngưỡng', ['value' => $cpu, 'threshold' => $thresholds['cpu_percent'] ?? 85]],
+            'cpu_high' => ['warning', 'Tải hệ thống vượt ngưỡng', ['value' => $cpu, 'threshold' => $thresholds['cpu_percent'] ?? 85]],
             'memory_high' => ['warning', 'RAM vượt ngưỡng', ['value' => $memory, 'threshold' => $thresholds['memory_percent'] ?? 90]],
             'disk_high' => ['critical', 'Dung lượng đĩa vượt ngưỡng', ['value' => $disk['percent'], 'threshold' => $thresholds['disk_percent'] ?? 90]],
             'queue_backlog' => ['warning', 'Hàng đợi tồn đọng', ['value' => $queue['pending'], 'threshold' => $thresholds['queue_backlog'] ?? 100]],
@@ -142,6 +143,7 @@ class SystemHealthService
         }
 
         $payload = [
+            'source' => 'scheduler',
             'status' => $status,
             'collected_at' => $now,
             'metrics' => $metrics,
@@ -157,15 +159,8 @@ class SystemHealthService
         SystemHealthSnapshot::create([
             'metrics' => $payload,
             'status' => $status,
-            'created_at' => now(),
+            'created_at' => $measuredAt,
         ]);
-
-        if ($actor !== null) {
-            $this->audit->record($actor, 'system_health.checked', null, null, $status === 'ok' ? 'success' : 'failed', null, [
-                'status' => $status,
-                'open_alerts' => $openAlerts->pluck('key')->all(),
-            ]);
-        }
 
         return $payload;
     }

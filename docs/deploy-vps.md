@@ -236,6 +236,8 @@ sudo chown root:root /etc/cron.d/datn-scheduler
 sudo chmod 644 /etc/cron.d/datn-scheduler
 ```
 
+System Health dùng **một scheduler của backend**, không phụ thuộc việc mở trang. Kiểm tra `php artisan schedule:list` có `system-health:collect` mỗi phút và VPS thực sự chạy cron trên (hoặc một schedule worker tương đương, không bật đồng thời cả hai). CLI và web phải dùng chung cache ứng dụng. Deploy backend trước frontend. Đối chiếu hai thời điểm snapshot liên tiếp để xác minh máy đang lấy mẫu; bản ghi cũ hoặc thiếu không chứng minh hệ thống khỏe. Tính năng không cần thêm daemon hay schema migration.
+
 ## 3. Deploy đầu tiên
 
 1. Nhập secrets và variables ở mục 1.

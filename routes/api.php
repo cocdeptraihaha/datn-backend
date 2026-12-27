@@ -230,7 +230,7 @@ Route::middleware(['host.scope:platform', 'auth:sanctum', 'token.actor:merchant'
     });
 
     Route::get('/system-health', [SystemHealthController::class, 'index'])->middleware('platform.permission:system.health.view');
-    Route::post('/system-health/check', [SystemHealthController::class, 'check'])->middleware('platform.permission:system.health.view');
+    Route::get('/system-health/snapshots', [SystemHealthController::class, 'snapshots'])->middleware('platform.permission:system.health.view');
 });
 
 Route::get('/host-guard', HostGuardController::class)->middleware('host.scope:auth');

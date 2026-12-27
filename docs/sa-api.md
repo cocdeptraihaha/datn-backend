@@ -366,9 +366,10 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
   hạ gói không sửa/xóa bản đã xuất bản.
 
 ### C2 System Health
-- `GET /system-health`, `POST /system-health/check` → metrics CPU/RAM/DB/queue/
-  storage/uptime/error_rate/api_latency, mỗi metric có `status: ok|missing|error`,
-  `alerts` (open/resolved), `updated_at`. Nguồn đo không có báo `missing`, không bịa số.
+- Hai API yêu cầu quyền `system.health.view`, chỉ đọc snapshot đã lưu. Không còn endpoint cho trình duyệt kích hoạt đo hoặc cập nhật cảnh báo.
+- `GET /system-health` trả snapshot gần nhất (chưa có: `data: null`). `GET /system-health/snapshots` trả `data: {latest, history, window_minutes:30, collected_every_seconds:60, server_time}`. `history` sắp theo thời gian, tối đa một điểm cuối mỗi phút. Giá trị `null` hoặc khoảng trống không phải số 0. Luôn đối chiếu `collected_at` để nhận diện số liệu cũ.
+- Backend chạy `system-health:collect` mỗi phút để đo và đánh giá cảnh báo. API mean/p95 (nearest-rank), tỷ lệ lỗi và số mẫu tính từ tối đa 256 request API đầu tiên có số đo trong phút vừa kết thúc; không tính chính các lượt đọc System Health. Không suy ra p95 từ mean ở snapshot cũ. CPU là load average một phút chia số lõi, giới hạn 100%, không phải CPU busy time. Các số đo hạ tầng thuộc máy backend, không đại diện cả hai VPS.
+- Job prune mỗi ngày xóa snapshot do scheduler tạo đã quá 7 ngày; giữ nguyên snapshot thủ công cũ và lịch sử cảnh báo. Khi scheduler dừng, giao diện có thể hiển thị dữ liệu cũ hoặc chưa có mẫu, không được suy ra hệ thống đang khỏe.
 
 ### C3 Analytics / Export
 - `GET /analytics?from&to` → KPIs theo mục 4 (tenants, users, MRR/ARR/ARPU,
@@ -467,7 +468,7 @@ Thanh toán merchant invoice (`POST /api/webhooks/sepay-saas`, sandbox events, h
 | Payment monitoring | `/payment-monitoring*` | `operations.view` | bank_hub_connections, bank_hub_payments, payment_reconciliations, webhook_deliveries | SuperAdminDomainsTemplatesResourcesTest |
 | Support Tickets / Announcements | `/support-tickets*`, `/announcements*`; merchant `/api/admin/support-tickets*`, `/announcements` | `tickets.view/manage`, `announcements.view/manage` | support_tickets, support_ticket_messages, announcements, announcement_deliveries | SuperAdminSupportOwnershipTest |
 | Resources / Feature flags | `/resources*`, `/tenants/{id}/limits`, `/tenants/{id}/feature-flags`; merchant `/api/admin/feature-flags` | `operations.view/manage` | tenant_resource_overrides, feature_flags, tenant_feature_flag_overrides | SuperAdminDomainsTemplatesResourcesTest |
-| System Health | `/system-health`, `/system-health/check` | `system.health.view` | system_health_snapshots, system_alerts | SuperAdminAnalyticsHealthBackupTest |
+| System Health | `/system-health`, `/system-health/snapshots` | `system.health.view` | system_health_snapshots, system_alerts | SuperAdminSystemHealthTest |
 | Storefront status / suspended | `/api/storefront-status`, `/api/tenant-info`, `/api/webhooks/sepay-bank-hub` | public tenant host / callback | tenants, domains, orders (tenant) | SuperAdminTenantLifecycleTest, BankHubCheckoutTest |
 | Multi-shop subscription | `/api/subscription*`, `/api/auth/stores`, `/api/admin/subscription` | merchant auth | subscriptions, platform_invoices, user_tenants | MultiShopSubscriptionFlowTest, SubscriptionFlowTest |
 | Merchant plan invoices | `/api/subscription/invoices*`, webhook/events | merchant owner/admin + verified sandbox payment | platform_invoices, subscriptions, coupons, coupon_redemptions, saas_payment_reconciliations | MerchantInvoicePlanFlowTest, SuperAdminBillingTest |

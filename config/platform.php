@@ -11,8 +11,6 @@ return [
     ],
 
     'health' => [
-        'cache_key' => 'platform_health_api_samples',
-        'sample_ttl' => 900,
         'thresholds' => [
             'cpu_percent' => 85,
             'memory_percent' => 90,

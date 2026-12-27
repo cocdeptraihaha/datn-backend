@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\CustomerEmailOtp;
+use App\Models\SystemHealthSnapshot;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -25,6 +26,10 @@ Schedule::command('tenants:lift-expired-suspensions')
     ->everyMinute()
     ->withoutOverlapping();
 
+Schedule::command('system-health:collect')
+    ->everyMinute()
+    ->withoutOverlapping(3);
+
 Schedule::command('metrics:aggregate-daily')
     ->dailyAt('00:15')
     ->withoutOverlapping();
@@ -33,7 +38,7 @@ Schedule::command('payments:expire-bank-hub')
     ->everyMinute()
     ->withoutOverlapping();
 
-Schedule::command('model:prune', ['--model' => [CustomerEmailOtp::class]])
+Schedule::command('model:prune', ['--model' => [CustomerEmailOtp::class, SystemHealthSnapshot::class]])
     ->dailyAt('02:00')
     ->timezone('Asia/Ho_Chi_Minh')
     ->withoutOverlapping();
