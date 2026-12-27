@@ -142,10 +142,18 @@ class MediaController extends Controller
             return response()->json(['message' => 'Ảnh đang được dùng trong đổi trả, không thể xóa.'], 422);
         }
 
-        Storage::disk($media->disk)->delete($media->path);
-        $media->delete();
+        // Serialize with owner branding edits, including edits from another active shop.
+        return (new Tenant)->getConnection()->transaction(function () use ($media) {
+            $tenant = Tenant::query()->lockForUpdate()->findOrFail(tenant('id'));
+            if ($tenant->logo_media_id !== null && (int) $tenant->logo_media_id === (int) $media->id) {
+                return response()->json(['message' => 'Đổi hoặc gỡ logo cửa hàng trước khi xóa ảnh này.'], 422);
+            }
 
-        return response()->json(['message' => 'Đã xóa media']);
+            Storage::disk($media->disk)->delete($media->path);
+            $media->delete();
+
+            return response()->json(['message' => 'Đã xóa media']);
+        });
     }
 
     private function payloadHasMediaId(mixed $payload, int $mediaId): bool

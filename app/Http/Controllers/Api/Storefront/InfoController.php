@@ -22,7 +22,7 @@ class InfoController extends Controller
 
         $status = (string) $record->status;
         $openForSales = $status === 'active' && $this->sales->hasActive($record);
-        $storeName = tenant('store_name') ?? $tenantId;
+        $storeName = $record->store_name ?? $tenantId;
 
         $payload = [
             // `tenant` is the key the frontend uses to resolve the current store
@@ -32,6 +32,7 @@ class InfoController extends Controller
             'tenant_id' => $tenantId,
             'name' => $storeName,
             'store_name' => $storeName,
+            'logo_url' => $record->logo_url,
             'domain' => $request->getHost(),
             'schema' => tenant('tenancy_db_name'),
             'theme_color' => tenant('theme_color') ?? '#000000',

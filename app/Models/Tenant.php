@@ -15,6 +15,8 @@ use Stancl\Tenancy\Database\Models\Domain;
 use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
 
 /**
+ * @property int|null $logo_media_id Raster image in the tenant media library.
+ * @property string|null $logo_url URL resolved from the selected media (not user-submitted).
  * @property string|null $store_name Tenant display name stored in the virtual data column.
  */
 class Tenant extends BaseTenant implements TenantWithDatabase

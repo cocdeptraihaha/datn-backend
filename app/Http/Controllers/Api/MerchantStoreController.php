@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
+use App\Models\Media;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\UserTenant;
@@ -39,7 +40,20 @@ class MerchantStoreController extends Controller
             $tenant = $this->lockOwnedTenant($request, $storeId);
             $validated = $request->validate([
                 'name' => ['required', 'string', 'max:180'],
+                'logo_media_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             ]);
+
+            if (array_key_exists('logo_media_id', $validated)) {
+                // Media IDs are local to a shop; never resolve using the active header
+                // or accept a client-provided URL in this multi-store owner screen.
+                $mediaId = $validated['logo_media_id'];
+                $media = $mediaId === null ? null : $this->findLogo($tenant, (int) $mediaId);
+                if ($mediaId !== null && $media === null) {
+                    throw ValidationException::withMessages(['logo_media_id' => 'Chọn ảnh PNG, JPEG hoặc WebP từ thư viện của cửa hàng.']);
+                }
+                $tenant->logo_media_id = $media?->id;
+                $tenant->logo_url = $media?->url;
+            }
 
             $tenant->store_name = trim($validated['name']);
             $tenant->save();
@@ -79,6 +93,26 @@ class MerchantStoreController extends Controller
         return response()->noContent();
     }
 
+    private function findLogo(Tenant $shop, int $id): ?Media
+    {
+        // This route is central: end the tenant context even if its DB cannot be read.
+        try {
+            tenancy()->initialize($shop);
+            $media = Media::query()
+                ->whereIn('disk', ['public', 'r2'])
+                ->whereIn('mime_type', ['image/png', 'image/jpeg', 'image/webp'])
+                ->find($id);
+
+            if ($media === null || ! preg_match('~^(?:https?://[^/]+/|/(?!/))~i', (string) $media->url)) {
+                return null;
+            }
+
+            return $media;
+        } finally {
+            tenancy()->end();
+        }
+    }
+
     private function lockOwnedTenant(Request $request, string $storeId): Tenant
     {
         $ownerId = $request->user()->getKey();
@@ -104,6 +138,8 @@ class MerchantStoreController extends Controller
             'id' => $tenant->getKey(),
             'name' => $this->displayName($tenant),
             'domain' => $tenant->preferredDomain(),
+            'logo_media_id' => $tenant->logo_media_id,
+            'logo_url' => $tenant->logo_url,
         ];
     }
 
