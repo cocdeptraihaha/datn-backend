@@ -209,11 +209,12 @@ class AiStorefrontContextContractTest extends TenantApiTestCase
 
     public function test_invalid_tampered_expired_and_wrong_session_context_never_maps_to_product_ids(): void
     {
+        // Freeze before creating the shop so its entitlement period uses the same clock.
+        $this->travelTo(CarbonImmutable::parse('2026-12-26 01:00:00', 'UTC'));
         [, , $domain] = $this->enabledShop();
         $this->makeProduct('Áo A', 100);
         $b = $this->makeProduct('Áo B', 200);
         $session = (string) Str::uuid();
-        $this->travelTo(CarbonImmutable::parse('2026-12-26 01:00:00', 'UTC'));
         $receipt = $this->message($domain, 'Tìm sản phẩm dưới 350k', $session)->assertOk()->json('data.context_token');
 
         foreach ([$this->message($domain, 'Cái thứ hai', $session),
