@@ -12,6 +12,8 @@ class OrderRefundMail extends Mailable implements ShouldQueue
 {
     use Queueable;
 
+    public const STAGE_REQUEST_BANK_INFO = 'request_bank_info';
+
     public const STAGE_DECISION = 'decision';
 
     public const STAGE_COMPLETED = 'completed';
@@ -29,6 +31,7 @@ class OrderRefundMail extends Mailable implements ShouldQueue
         public string $storeName,
         public string $tenantId,
         public ?string $rejectionReason = null,
+        public ?string $orderUrl = null,
     ) {
         $this->afterCommit();
     }
@@ -37,6 +40,7 @@ class OrderRefundMail extends Mailable implements ShouldQueue
     {
         return new Envelope(
             subject: match ($this->stage) {
+                self::STAGE_REQUEST_BANK_INFO => 'Bổ sung thông tin nhận hoàn tiền cho đơn hàng '.$this->orderNumber,
                 self::STAGE_COMPLETED => 'Đã hoàn tiền cho đơn hàng '.$this->orderNumber,
                 self::STAGE_DECISION => $this->decision === self::REJECTED
                     ? 'Yêu cầu hoàn tiền cho đơn hàng '.$this->orderNumber.' đã bị từ chối'
@@ -58,6 +62,7 @@ class OrderRefundMail extends Mailable implements ShouldQueue
                 'customerName' => $this->customerName,
                 'storeName' => $this->storeName,
                 'rejectionReason' => $this->rejectionReason,
+                'orderUrl' => $this->orderUrl,
             ],
         );
     }

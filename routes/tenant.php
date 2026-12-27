@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Storefront\CheckoutController;
 use App\Http\Controllers\Api\Storefront\CustomerAccountController;
 use App\Http\Controllers\Api\Storefront\CustomerAfterSaleController;
 use App\Http\Controllers\Api\Storefront\CustomerAuthController;
+use App\Http\Controllers\Api\Storefront\CustomerCancellationRefundController;
 use App\Http\Controllers\Api\Storefront\CustomerOrderActionController;
 use App\Http\Controllers\Api\Storefront\InfoController;
 use App\Http\Controllers\Api\Storefront\PaymentResumeController;
@@ -82,6 +83,8 @@ Route::middleware([
             Route::get('/orders/{orderNumber}/actions', [CustomerOrderActionController::class, 'actions']);
             Route::post('/orders/{orderNumber}/cancel', [CustomerOrderActionController::class, 'cancel']);
             Route::post('/orders/{orderNumber}/requests', [CustomerOrderActionController::class, 'storeRequest']);
+            Route::get('/orders/{orderNumber}/cancellation-refund', [CustomerCancellationRefundController::class, 'show']);
+            Route::patch('/orders/{orderNumber}/cancellation-refund', [CustomerCancellationRefundController::class, 'update']);
 
             Route::get('/orders/{orderNumber}/after-sales/eligibility', [CustomerAfterSaleController::class, 'eligibility']);
             Route::post('/orders/{orderNumber}/after-sales', [CustomerAfterSaleController::class, 'store']);

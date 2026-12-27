@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Mail\CustomerLoginOtpMail;
+use App\Mail\OrderRefundMail;
+use App\Mail\OrderStatusMail;
 use App\Models\BankHubConnection;
 use App\Models\InventoryLevel;
 use App\Models\InventoryReservation;
@@ -14,11 +17,15 @@ use App\Models\PaymentReconciliation;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\UserTenant;
+use Illuminate\Mail\PendingMail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
+use Mockery;
 use Tests\TenantApiTestCase;
 
 class MerchantVietQrCancellationTest extends TenantApiTestCase
@@ -26,6 +33,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Mail::fake();
         Http::preventStrayRequests();
         Http::fake([]);
         config(['services.sepay_bank_hub' => ['enabled' => true, 'simulation_enabled' => true, 'client_id' => 'sandbox-id', 'client_secret' => 'sandbox-secret', 'ipn_key' => 'sandbox-ipn-key']]);
@@ -52,6 +60,8 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $this->assertSame($order->id, $refund->cancellation_order_id);
         $this->assertSame('pending', $refund->status);
         $this->assertTrue($refund->is_sandbox);
+        $this->assertFalse($refund->recipient_required);
+        Mail::assertNotQueued(OrderRefundMail::class);
         $this->assertDatabaseHas('payment_events', ['order_id' => $order->id, 'event_type' => 'refund_requested', 'amount_dong' => 100000]);
         $this->assertSame(1, PaymentEvent::where('event_type', 'refund_requested')->count());
         $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/reject"), ['reason' => 'Not proceeding'])->assertUnprocessable();
@@ -65,6 +75,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
     {
         [$tenant] = $this->actingAsTenantRole();
         [$order, $level, $reservation, $ipn] = $this->fixture($tenant->id);
+        $order->update(['customer_email' => 'unpaid-cancel@example.test']);
         Subscription::where('tenant_id', $tenant->id)->update(['ends_at' => now()->subSecond()]);
         $this->cancel($order)->assertOk();
         $this->notify($ipn);
@@ -72,10 +83,25 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $this->assertSame('cancelled', $order->fresh()->status);
         $this->assertSame('pending', $order->fresh()->financial_status);
         $this->assertDatabaseCount('order_refunds', 0);
+        Mail::assertNotQueued(OrderRefundMail::class);
         $this->assertReleased($level, $reservation);
         $exception = PaymentReconciliation::query()->where('order_id', $order->id)->sole();
         $this->assertContains($exception->issue, ['order_not_pending', 'late']);
         Http::assertNothingSent();
+    }
+
+    public function test_cod_cancellation_does_not_request_bank_recipient(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        [$order, $level, $reservation] = $this->fixture($tenant->id);
+        $order->bankHubPayment()->delete();
+        $order->update(['payment_method' => 'cod', 'customer_email' => 'cod-cancel@example.test']);
+
+        $this->cancel($order)->assertOk();
+        $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertDatabaseCount('order_refunds', 0);
+        Mail::assertNotQueued(OrderRefundMail::class);
+        $this->assertReleased($level, $reservation);
     }
 
     public function test_paid_cancel_requires_matching_evidence_and_unfulfilled_status(): void
@@ -148,6 +174,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         [$tenant] = $this->actingAsTenantRole();
         [$order, $level, $reservation, $ipn] = $this->fixture($tenant->id);
         $this->notify($ipn);
+        $order->update(['customer_email' => 'rollback@example.test']);
         $reservation->update(['quantity' => 1]);
         $this->cancel($order)->assertUnprocessable();
         $this->assertSame('open', $order->fresh()->status);
@@ -156,6 +183,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $this->assertSame(2, (int) $level->fresh()->committed);
         $this->assertDatabaseCount('order_refunds', 0);
         $this->assertDatabaseMissing('payment_events', ['order_id' => $order->id, 'event_type' => 'refund_requested']);
+        Mail::assertNotQueued(OrderRefundMail::class);
     }
 
     public function test_cancellation_marker_migration_rolls_back_and_reapplies(): void
@@ -166,6 +194,182 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $this->assertFalse(Schema::hasColumn('order_refunds', 'cancellation_order_id'));
         $migration->up();
         $this->assertTrue(Schema::hasColumn('order_refunds', 'cancellation_order_id'));
+    }
+
+    public function test_recipient_migration_rolls_back_and_reapplies_with_legacy_default(): void
+    {
+        $migration = require database_path('migrations/tenant/2026_12_27_040001_add_recipient_to_order_refunds.php');
+        $columns = ['recipient_required', 'bank_name', 'bank_account_number', 'bank_account_holder', 'recipient_submitted_at'];
+        $this->assertTrue(Schema::hasColumns('order_refunds', $columns));
+        $migration->down();
+        foreach ($columns as $column) {
+            $this->assertFalse(Schema::hasColumn('order_refunds', $column));
+        }
+        $migration->up();
+        $this->assertTrue(Schema::hasColumns('order_refunds', $columns));
+    }
+
+    public function test_paid_guest_cancel_sends_one_secure_mail_and_requires_own_customer_recipient_before_approval(): void
+    {
+        [$tenant, $owner, $domain] = $this->actingAsTenantRole();
+        [$order, , , $ipn] = $this->fixture($tenant->id);
+        $email = 'refund-guest@example.test';
+        $order->update(['customer_email' => $email]);
+        $this->notify($ipn);
+
+        $this->cancel($order)->assertOk();
+        $this->cancel($order)->assertOk();
+        $refund = OrderRefund::query()->sole();
+        $this->assertTrue($refund->recipient_required);
+        Mail::assertQueued(OrderRefundMail::class, 1);
+        Mail::assertQueued(OrderRefundMail::class, function (OrderRefundMail $mail) use ($domain, $order, $email): bool {
+            return $mail->hasTo($email)
+                && $mail->stage === OrderRefundMail::STAGE_REQUEST_BANK_INFO
+                && $mail->amountDong === 100000
+                && parse_url((string) $mail->orderUrl, PHP_URL_HOST) === $domain
+                && parse_url((string) $mail->orderUrl, PHP_URL_PATH) === '/account'
+                && parse_url((string) $mail->orderUrl, PHP_URL_QUERY) === 'order='.$order->order_number
+                && $mail->afterCommit === true;
+        });
+        $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/approve"))
+            ->assertUnprocessable()->assertJsonPath('code', 'refund_recipient_missing');
+
+        $this->getJson($this->adminUrl("admin/refunds/{$refund->id}/recipient"))
+            ->assertOk()->assertJsonPath('data', null);
+
+        $endpoint = $this->tenantUrl($domain, "customer/orders/{$order->order_number}/cancellation-refund");
+        $this->app['auth']->forgetGuards();
+        $this->getJson($endpoint)->assertUnauthorized();
+
+        $otherToken = $this->loginBuyerForRefund($domain, 'other-refund@example.test');
+        $this->withHeader('Authorization', 'Bearer '.$otherToken)->getJson($endpoint)->assertNotFound();
+        $this->patchJson($endpoint, [
+            'bank_name' => 'Test Bank',
+            'bank_account_number' => '1234567890',
+            'bank_account_holder' => 'TEST ACCOUNT',
+            'confirmed' => true,
+        ])->assertNotFound();
+
+        $token = $this->loginBuyerForRefund($domain, $email);
+        $this->withHeader('Authorization', 'Bearer '.$token)->getJson($endpoint)
+            ->assertOk()->assertJsonPath('data.recipient_required', true)
+            ->assertJsonPath('data.recipient_submitted', false)
+            ->assertJsonPath('data.recipient_editable', true);
+
+        $payload = [
+            'bank_name' => 'Test Bank',
+            'bank_account_number' => '1234567890',
+            'bank_account_holder' => 'TEST ACCOUNT',
+            'confirmed' => true,
+        ];
+        $this->patchJson($endpoint, array_replace($payload, ['bank_account_number' => 'bad']))->assertUnprocessable();
+        $this->patchJson($endpoint, $payload)->assertOk()
+            ->assertJsonPath('data.recipient_submitted', true)
+            ->assertJsonPath('data.bank_account_last4', '7890')
+            ->assertJsonMissingPath('data.bank_account_number')
+            ->assertJsonMissingPath('data.bank_account_holder');
+        $row = DB::table('order_refunds')->where('id', $refund->id)->first();
+        $this->assertNotNull($row);
+        $this->assertNotSame($payload['bank_account_number'], $row->bank_account_number);
+        $this->assertNotSame($payload['bank_account_holder'], $row->bank_account_holder);
+        $this->assertArrayNotHasKey('bank_account_number', $refund->fresh()->toArray());
+        $this->assertArrayNotHasKey('bank_account_holder', $refund->fresh()->toArray());
+
+        // A session for the other tenant cannot access this buyer's refund.
+        [$otherTenant, $otherUser, $otherDomain] = $this->actingAsTenantRole();
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson($this->tenantUrl($otherDomain, "customer/orders/{$order->order_number}/cancellation-refund"))
+            ->assertForbidden();
+
+        $this->app['auth']->forgetGuards();
+        $staff = User::factory()->create();
+        UserTenant::create(['user_id' => $staff->id, 'tenant_id' => $tenant->id, 'role' => 'staff', 'permissions' => ['orders.view', 'orders.update_status']]);
+        $this->withHeader('Authorization', 'Bearer '.$staff->createToken('merchant-test')->plainTextToken);
+        $this->withHeader('X-Tenant-Id', $tenant->id);
+        $this->getJson($this->adminUrl("admin/refunds/{$refund->id}/recipient"))->assertForbidden();
+
+        $this->app['auth']->forgetGuards();
+        $ownerToken = $owner->createToken('owner-test')->plainTextToken;
+        $this->withHeader('Authorization', 'Bearer '.$ownerToken);
+        $this->getJson($this->adminUrl('admin/refunds'))
+            ->assertOk()->assertJsonPath('data.0.recipient_submitted', true)
+            ->assertJsonMissingPath('data.0.bank_account_number')
+            ->assertJsonMissingPath('data.0.bank_account_holder');
+        $this->getJson($this->adminUrl("admin/refunds/{$refund->id}/recipient"))
+            ->assertOk()->assertJsonPath('data.bank_account_number', $payload['bank_account_number'])
+            ->assertJsonPath('data.bank_account_holder', $payload['bank_account_holder']);
+        $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/approve"))->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$token);
+        $this->patchJson($endpoint, $payload)->assertUnprocessable()->assertJsonPath('code', 'refund_recipient_not_editable');
+        $this->getJson($endpoint)->assertOk()->assertJsonPath('data.recipient_editable', false);
+
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$ownerToken);
+        $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/confirm"), ['reference' => 'REFUND-RECIPIENT-PROOF', 'proof_note' => 'Verified manual transfer'])->assertOk();
+        $this->assertSame('refunded', $order->fresh()->financial_status);
+        $this->getJson($this->adminUrl("admin/refunds/{$refund->id}/recipient"))->assertOk()->assertJsonPath('data', null);
+        Http::assertNothingSent();
+    }
+
+    public function test_cancel_mail_uses_authenticated_account_email_not_arbitrary_checkout_contact(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        [$order, , , $ipn] = $this->fixture($tenant->id);
+        [, $customer] = $this->createCustomerAccountFixture('authenticated-buyer@example.test');
+        $order->update(['customer_id' => $customer->id, 'customer_email' => 'checkout-contact@example.test']);
+        $this->notify($ipn);
+        $this->cancel($order)->assertOk();
+
+        Mail::assertQueued(OrderRefundMail::class, fn (OrderRefundMail $mail) => $mail->hasTo('authenticated-buyer@example.test'));
+        Mail::assertNotQueued(OrderRefundMail::class, fn (OrderRefundMail $mail) => $mail->hasTo('checkout-contact@example.test'));
+    }
+
+    public function test_new_recipient_mail_queue_failure_does_not_undo_cancellation_or_refund_obligation(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        [$order, $level, $reservation, $ipn] = $this->fixture($tenant->id);
+        $order->update(['customer_email' => 'mail-failure@example.test']);
+        $this->notify($ipn);
+
+        // Mock only the new message failure. The ordinary order cancellation
+        // notification still follows its existing queue path.
+        $pendingMail = Mockery::mock(PendingMail::class);
+        $pendingMail->shouldReceive('queue')->with(Mockery::type(OrderStatusMail::class))->andReturn(null);
+        $pendingMail->shouldReceive('queue')->once()->with(Mockery::on(fn ($mail) => $mail instanceof OrderRefundMail
+            && $mail->stage === OrderRefundMail::STAGE_REQUEST_BANK_INFO))->andThrow(new \RuntimeException('Mock queue unavailable'));
+        Mail::shouldReceive('to')->with('mail-failure@example.test')->andReturn($pendingMail);
+
+        $this->cancel($order)->assertOk();
+        $this->cancel($order)->assertOk();
+        $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertSame('paid', $order->fresh()->financial_status);
+        $this->assertReleased($level, $reservation);
+        $refund = OrderRefund::query()->sole();
+        $this->assertTrue($refund->recipient_required);
+        $this->assertSame(OrderRefund::PENDING, $refund->status);
+    }
+
+    private function loginBuyerForRefund(string $domain, string $email): string
+    {
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', '');
+        $this->postJson($this->tenantUrl($domain, 'customer/otp/request'), ['email' => $email])->assertOk();
+        $code = null;
+        Mail::assertSent(CustomerLoginOtpMail::class, function (CustomerLoginOtpMail $mail) use ($email, &$code): bool {
+            if ($mail->email !== $email) {
+                return false;
+            }
+            $code = $mail->code;
+
+            return true;
+        });
+        $response = $this->postJson($this->tenantUrl($domain, 'customer/otp/verify'), ['email' => $email, 'code' => $code])->assertOk();
+        $this->app['auth']->forgetGuards();
+
+        return (string) $response->json('token');
     }
 
     private function fixture(string $tenantId): array

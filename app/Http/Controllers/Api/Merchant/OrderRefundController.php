@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
 use App\Models\OrderRefund;
 use App\Models\UserTenant;
+use App\Services\Orders\CancellationRefundRecipientService;
 use App\Services\Orders\OrderRefundService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,6 +72,15 @@ class OrderRefundController extends Controller
             [],
             201,
         );
+    }
+
+    public function recipient(Request $request, int $id, CancellationRefundRecipientService $recipients): JsonResponse
+    {
+        if (($denied = $this->ownerOnly($request)) !== null) {
+            return $denied;
+        }
+
+        return ApiResponse::item($recipients->forOwner($id), headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function approve(Request $request, int $id): JsonResponse

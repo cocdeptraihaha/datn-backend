@@ -20,9 +20,22 @@ class OrderRefund extends Model
         'requested_by', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at',
         'rejection_reason', 'confirmed_by', 'confirmed_at', 'reference', 'proof_note',
         'after_sale_request_id', 'transfer_receipt_evidence_id', 'cancellation_order_id',
+        'recipient_required', 'bank_name', 'bank_account_number', 'bank_account_holder',
+        'recipient_submitted_at',
+    ];
+
+    protected $hidden = [
+        'bank_name',
+        'bank_account_number',
+        'bank_account_holder',
     ];
 
     protected $casts = [
+        'recipient_required' => 'boolean',
+        'bank_name' => 'encrypted',
+        'bank_account_number' => 'encrypted',
+        'bank_account_holder' => 'encrypted',
+        'recipient_submitted_at' => 'datetime',
         'amount_dong' => 'integer',
         'is_sandbox' => 'boolean',
         'after_sale_request_id' => 'integer',
@@ -61,6 +74,10 @@ class OrderRefund extends Model
             'status' => $this->status,
             'is_sandbox' => $this->is_sandbox,
             'is_cancellation_refund' => $this->cancellation_order_id !== null,
+            ...($this->cancellation_order_id !== null ? [
+                'recipient_required' => (bool) $this->recipient_required,
+                'recipient_submitted' => $this->recipient_submitted_at !== null,
+            ] : []),
             'requested_by' => $this->requested_by,
             'approved_by' => $this->approved_by,
             'approved_at' => $this->approved_at?->toIso8601String(),

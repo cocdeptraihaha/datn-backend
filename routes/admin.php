@@ -191,6 +191,7 @@ Route::get('/refunds', [OrderRefundController::class, 'index'])
 Route::post('/orders/{id}/refunds', [OrderRefundController::class, 'store'])
     ->middleware('tenant.permission:orders.update_status');
 Route::middleware('tenant.role:owner')->group(function () {
+    Route::get('/refunds/{id}/recipient', [OrderRefundController::class, 'recipient']);
     Route::post('/refunds/{id}/approve', [OrderRefundController::class, 'approve']);
     Route::post('/refunds/{id}/reject', [OrderRefundController::class, 'reject']);
     Route::post('/refunds/{id}/confirm', [OrderRefundController::class, 'confirm']);

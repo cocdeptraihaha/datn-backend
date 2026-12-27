@@ -10,6 +10,7 @@ use App\Models\OrderReturn;
 use App\Models\PaymentEvent;
 use App\Services\AfterSales\AfterSaleAccountingService;
 use App\Services\Tenant\DashboardCache;
+use App\Support\CancellationRefundContact;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -97,6 +98,7 @@ class OrderRefundService
         $refund = OrderRefund::create([
             'order_id' => $order->id,
             'cancellation_order_id' => $order->id,
+            'recipient_required' => CancellationRefundContact::forOrder($order) !== null,
             'amount_dong' => $amountDong,
             'reason' => $reason,
             'status' => OrderRefund::PENDING,
@@ -119,6 +121,8 @@ class OrderRefundService
             if ($refund->status !== OrderRefund::PENDING) {
                 throw new CheckoutException('invalid_refund_state', 'Chỉ yêu cầu đang chờ duyệt mới có thể duyệt.');
             }
+
+            $this->assertRecipientProvided($refund);
 
             $refund->update([
                 'status' => OrderRefund::APPROVED,
@@ -182,6 +186,8 @@ class OrderRefundService
                 if ($refund->status !== OrderRefund::APPROVED) {
                     throw new CheckoutException('invalid_refund_state', 'Chỉ yêu cầu đã duyệt mới có thể xác nhận hoàn tiền.');
                 }
+
+                $this->assertRecipientProvided($refund);
 
                 $order = Order::query()->lockForUpdate()->findOrFail($refund->order_id);
                 $paidDong = $this->paidDong($order);
@@ -274,6 +280,14 @@ class OrderRefundService
         }
 
         return BankHubPayment::query()->where('order_id', $order->id)->exists();
+    }
+
+    private function assertRecipientProvided(OrderRefund $refund): void
+    {
+        if ($refund->cancellation_order_id !== null && $refund->recipient_required
+            && $refund->recipient_submitted_at === null) {
+            throw new CheckoutException('refund_recipient_missing', 'Khách hàng chưa cung cấp thông tin nhận hoàn tiền.');
+        }
     }
 
     private function assertNotAfterSaleManaged(OrderRefund $refund): void

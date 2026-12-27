@@ -8,6 +8,8 @@ use App\Mail\CustomerLoginOtpMail;
 use App\Models\Attribute;
 use App\Models\AttributeValue;
 use App\Models\Category;
+use App\Models\Customer;
+use App\Models\CustomerAccount;
 use App\Models\Discount;
 use App\Models\InventoryLevel;
 use App\Models\InventoryMovement;
@@ -72,6 +74,65 @@ class TenantDatabaseIsolationTest extends TestCase
                 ->assertJsonPath('data.0.refund_links.0.status', $index === 0 ? 'pending' : 'confirmed')
                 ->assertJsonPath('data.0.item_preview.image_url', "https://cdn.example.test/tenant-{$index}.png");
         }
+    }
+
+    public function test_cancellation_refund_recipient_isolated_across_tenants_with_overlapping_ids(): void
+    {
+        Mail::fake();
+        $tenantA = $this->createTenant('refund-recipient-a');
+        $tenantB = $this->createTenant('refund-recipient-b');
+        $ownerA = User::factory()->create();
+        UserTenant::create(['user_id' => $ownerA->id, 'tenant_id' => $tenantA->id, 'role' => 'owner']);
+        $accountA = CustomerAccount::create(['name' => 'Buyer A', 'email' => 'refund-a@example.test', 'password' => 'test-password']);
+        $accountB = CustomerAccount::create(['name' => 'Buyer B', 'email' => 'refund-b@example.test', 'password' => 'test-password']);
+
+        $refunds = [];
+        foreach ([[$tenantA, $accountA, '1111111111'], [$tenantB, $accountB, '2222222222']] as [$tenant, $account, $number]) {
+            $refunds[] = $tenant->run(function () use ($account, $number): OrderRefund {
+                $customer = Customer::create(['customer_account_id' => $account->id, 'name' => $account->name, 'email' => $account->email]);
+                $order = Order::create([
+                    'order_number' => 'ORDER-SAME-NUMBER', 'customer_id' => $customer->id,
+                    'customer_name' => $account->name, 'customer_email' => $account->email,
+                    'customer_phone' => '0900000001', 'status' => 'cancelled',
+                    'financial_status' => 'paid', 'fulfillment_status' => 'unfulfilled', 'payment_method' => 'banking',
+                    'subtotal' => 100000, 'grand_total' => 100000, 'shipping_address' => ['city' => 'HCMC'],
+                ]);
+
+                return OrderRefund::create([
+                    'order_id' => $order->id, 'cancellation_order_id' => $order->id,
+                    'amount_dong' => 100000, 'reason' => 'Cancellation fixture', 'status' => 'pending',
+                    'recipient_required' => true, 'bank_name' => 'Fixture Bank', 'bank_account_number' => $number,
+                    'bank_account_holder' => $account->name, 'recipient_submitted_at' => now(),
+                ]);
+            });
+        }
+        $this->assertSame($refunds[0]->id, $refunds[1]->id);
+
+        $ownerToken = $ownerA->createToken('owner-a')->plainTextToken;
+        $this->withHeader('Authorization', 'Bearer '.$ownerToken)
+            ->withHeader('X-Tenant-Id', $tenantA->id)
+            ->getJson('/api/admin/refunds/'.$refunds[0]->id.'/recipient')->assertOk()
+            ->assertJsonPath('data.bank_account_number', '1111111111');
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('X-Tenant-Id', $tenantB->id)
+            ->getJson('/api/admin/refunds/'.$refunds[1]->id.'/recipient')->assertForbidden();
+
+        $customerToken = $accountA->createToken('buyer-a', ['customer', 'tenant:'.$tenantA->id])->plainTextToken;
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$customerToken)
+            ->getJson('http://refund-recipient-a.localhost/api/customer/orders/ORDER-SAME-NUMBER/cancellation-refund')
+            ->assertOk()->assertJsonPath('data.bank_account_last4', '1111')
+            ->assertJsonMissingPath('data.bank_account_number');
+        $this->app['auth']->forgetGuards();
+        $this->getJson('http://refund-recipient-b.localhost/api/customer/orders/ORDER-SAME-NUMBER/cancellation-refund')
+            ->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $this->patchJson('http://refund-recipient-b.localhost/api/customer/orders/ORDER-SAME-NUMBER/cancellation-refund', [
+            'bank_name' => 'Fixture Bank', 'bank_account_number' => '9999999999',
+            'bank_account_holder' => 'Wrong recipient', 'confirmed' => true,
+        ])->assertForbidden();
+
+        $this->assertSame('2222222222', $tenantB->run(fn () => OrderRefund::findOrFail($refunds[1]->id)->bank_account_number));
     }
 
     public function test_tenant_a_cannot_read_or_update_records_that_exist_only_in_tenant_b(): void
