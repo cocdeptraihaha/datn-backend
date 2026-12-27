@@ -33,6 +33,8 @@ use App\Http\Controllers\Api\SuperAdmin\UnmatchedPaymentController;
 use App\Http\Middleware\InitializeTenancyForAdmin;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/platform/support-contact', [PlatformSettingController::class, 'supportContact']);
+
 Route::get('/maintenance-status/{scope}', [PlatformSettingController::class, 'status'])
     ->whereIn('scope', ['storefront', 'merchant_admin']);
 

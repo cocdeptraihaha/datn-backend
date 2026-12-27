@@ -58,6 +58,13 @@ class PlatformSettingController extends Controller
         return ApiResponse::entity(['settings' => $settings, 'maintenance' => $this->settings->maintenance()], 'Platform settings restored.');
     }
 
+    public function supportContact(): JsonResponse
+    {
+        return response()->json([
+            'support_email' => $this->settings->supportEmail(),
+        ])->header('Cache-Control', 'no-store');
+    }
+
     public function status(string $scope): JsonResponse
     {
         $maintenance = $this->settings->maintenance();

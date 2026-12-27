@@ -221,7 +221,13 @@ class PlatformSettingsService
     {
         $value = $this->get('platform.support_email');
 
-        return is_string($value) && $value !== '' ? $value : 'support@tenantify.local';
+        if (is_string($value) && filter_var($value, FILTER_VALIDATE_EMAIL) !== false) {
+            return $value;
+        }
+
+        $default = $this->definitions()['platform.support_email']['default'] ?? '';
+
+        return is_string($default) ? $default : '';
     }
 
     private function validateValue(string $key, array $definition, mixed $value): void
