@@ -194,6 +194,115 @@ class AfterSaleFlowTest extends TenantApiTestCase
         $this->get($this->tenantUrl($domain, 'customer/after-sales/evidence/'.$receipt), ['Authorization' => 'Bearer '.$token])->assertOk();
         Mail::assertQueued(AfterSaleRequestMail::class, fn (AfterSaleRequestMail $mail) => $mail->event === 'refund_confirmed' && $mail->recipientType === 'customer');
         $this->assertFalse(Mail::queued(AfterSaleRequestMail::class)->contains(fn (AfterSaleRequestMail $mail) => str_contains((string) $mail->note, '9876543210')));
+
+        // The first request was for two units, but only one was received and completed.
+        $this->asCustomer('get', $domain, 'customer/orders/'.$order->order_number.'/after-sales/eligibility', $token)
+            ->assertOk()->assertJsonPath('data.items.0.processed_quantity', 1)
+            ->assertJsonPath('data.items.0.eligible_quantity', 2)
+            ->assertJsonPath('data.order.refundable_dong', 220000);
+        $this->asCustomer('post', $domain, 'customer/orders/'.$order->order_number.'/after-sales', $token, $this->refundPayload(
+            [['order_item_id' => $item->id, 'quantity' => 2]],
+            ['type' => 'return_refund', 'amount_mode' => 'custom', 'custom_amount_dong' => 180001],
+        ))->assertStatus(422)->assertJsonPath('code', 'refund_amount_exceeds_selected_value');
+        $next = $this->asCustomer('post', $domain, 'customer/orders/'.$order->order_number.'/after-sales', $token, $this->refundPayload(
+            [['order_item_id' => $item->id, 'quantity' => 2]], ['type' => 'return_refund'],
+        ))->assertCreated()->assertJsonPath('data.requested_amount_dong', 180000);
+        $this->asCustomer('get', $domain, 'customer/orders/'.$order->order_number.'/after-sales/eligibility', $token)
+            ->assertOk()->assertJsonPath('data.items.0.processed_quantity', 1)->assertJsonPath('data.items.0.in_progress_quantity', 2)
+            ->assertJsonPath('data.items.0.eligible_quantity', 0)->assertJsonPath('data.order.refundable_dong', 40000);
+        $this->asMerchant($tenant->id, $owner);
+        $this->postJson($this->adminUrl('admin/after-sales/'.(int) $next->json('data.id').'/decision'), ['decision' => 'accept'])
+            ->assertOk()->assertJsonPath('data.approved_amount_dong', 180000);
+    }
+
+    public function test_exchange_requires_full_receipt_and_keeps_hold_until_retry(): void
+    {
+        Mail::fake();
+        [$tenant, $owner, $domain] = $this->actingAsTenantRole('owner');
+        [$customer, $token] = $this->customerToken($tenant->id, 'short-exchange@example.test');
+        $product = Product::create(['name' => 'Exchange', 'slug' => 'short-exchange', 'base_price' => '100000.00']);
+        $original = $this->makeVariant($product, 'SHORT-M', 100000, 5);
+        $replacement = $this->makeVariant($product, 'SHORT-L', 100000, 4);
+        [$order, $items] = $this->deliveredOrder($customer->id, [['variant' => $original, 'quantity' => 2, 'price' => 100000, 'net' => 200000]], 200000);
+        $item = $items[0];
+        $id = (int) $this->asCustomer('post', $domain, 'customer/orders/'.$order->order_number.'/after-sales', $token, [
+            'type' => 'exchange', 'reason_code' => 'size_mismatch',
+            'items' => [['order_item_id' => $item->id, 'quantity' => 2, 'replacement_variant_id' => $replacement->id]],
+            'shipping_address' => ['street' => '1 Test Street', 'city' => 'HCM'],
+            'confirmed_responsibility' => true, 'idempotency_key' => (string) Str::uuid(),
+        ])->assertCreated()->json('data.id');
+        $this->asMerchant($tenant->id, $owner);
+        $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/decision'), ['decision' => 'accept'])->assertOk();
+        $holdKey = AfterSaleRequest::findOrFail($id)->hold_key;
+        $this->asCustomer('patch', $domain, 'customer/after-sales/'.$id.'/return-shipment', $token, ['carrier' => 'Test', 'tracking_number' => 'SHORT-BACK'])->assertOk();
+        $this->asMerchant($tenant->id, $owner);
+        $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/mark-received'))->assertOk();
+        foreach ([0, 1] as $received) {
+            $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/inspect'), [
+                'lines' => [['order_item_id' => $item->id, 'received_quantity' => $received, 'restock' => true]],
+                'inspection_note' => 'Incomplete parcel',
+            ])->assertStatus(422)->assertJsonPath('code', 'exchange_receipt_incomplete');
+            $this->assertDatabaseHas('after_sale_requests', ['id' => $id, 'status' => 'waiting_inspection', 'hold_key' => $holdKey]);
+            $this->assertDatabaseHas('after_sale_request_items', ['after_sale_request_id' => $id, 'received_quantity' => null]);
+            $this->assertDatabaseHas('inventory_levels', ['variant_id' => $original->id, 'on_hand' => 5]);
+            $this->assertDatabaseHas('inventory_levels', ['variant_id' => $replacement->id, 'on_hand' => 4, 'committed' => 2, 'available' => 2]);
+        }
+        $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/inspect'), [
+            'lines' => [['order_item_id' => $item->id, 'received_quantity' => 2, 'restock' => true]],
+        ])->assertOk()->assertJsonPath('data.status', 'waiting_replacement_ship');
+        $this->assertDatabaseHas('inventory_levels', ['variant_id' => $original->id, 'on_hand' => 7]);
+
+        // Simulate a legacy inconsistent inspected request; only the fixture is changed.
+        foreach ([null, 0, 1] as $legacyReceived) {
+            DB::table('after_sale_request_items')->where('after_sale_request_id', $id)->update(['received_quantity' => $legacyReceived]);
+            $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/exchange/ship'), ['carrier' => 'Test', 'tracking_number' => 'SHORT-OUT'])
+                ->assertStatus(422)->assertJsonPath('code', 'exchange_receipt_incomplete');
+            $this->assertDatabaseMissing('after_sale_exchange_orders', ['after_sale_request_id' => $id]);
+            $this->assertDatabaseHas('inventory_levels', ['variant_id' => $replacement->id, 'on_hand' => 4, 'committed' => 2, 'available' => 2]);
+        }
+        DB::table('after_sale_request_items')->where('after_sale_request_id', $id)->update(['received_quantity' => 2]);
+        $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/exchange/ship'), ['carrier' => 'Test', 'tracking_number' => 'SHORT-OUT'])
+            ->assertOk()->assertJsonPath('data.status', 'replacement_shipping');
+        $this->assertDatabaseHas('inventory_levels', ['variant_id' => $replacement->id, 'on_hand' => 2, 'committed' => 0, 'available' => 2]);
+        $this->assertDatabaseHas('after_sale_exchange_orders', ['after_sale_request_id' => $id, 'original_order_id' => $order->id]);
+    }
+
+    public function test_missing_return_address_blocks_acceptance_but_not_refund_only(): void
+    {
+        Mail::fake();
+        [$tenant, $owner, $domain] = $this->actingAsTenantRole('owner');
+        [$customer, $token] = $this->customerToken($tenant->id, 'missing-address@example.test');
+        $product = Product::create(['name' => 'Return', 'slug' => 'missing-address', 'base_price' => '100000.00']);
+        $original = $this->makeVariant($product, 'ADDRESS-M', 100000, 5);
+        $replacement = $this->makeVariant($product, 'ADDRESS-L', 100000, 4);
+        [$order, $items] = $this->deliveredOrder($customer->id, [['variant' => $original, 'quantity' => 3, 'price' => 100000, 'net' => 300000]], 300000);
+        $line = ['order_item_id' => $items[0]->id, 'quantity' => 1];
+        $exchangeId = (int) $this->asCustomer('post', $domain, 'customer/orders/'.$order->order_number.'/after-sales', $token, [
+            'type' => 'exchange', 'reason_code' => 'size_mismatch',
+            'items' => [array_merge($line, ['replacement_variant_id' => $replacement->id])],
+            'shipping_address' => ['street' => '1 Test Street', 'city' => 'HCM'],
+            'confirmed_responsibility' => true, 'idempotency_key' => (string) Str::uuid(),
+        ])->assertCreated()->json('data.id');
+        $returnId = (int) $this->asCustomer('post', $domain, 'customer/orders/'.$order->order_number.'/after-sales', $token,
+            $this->refundPayload([$line], ['type' => 'return_refund']))->assertCreated()->json('data.id');
+        $refundOnlyId = (int) $this->asCustomer('post', $domain, 'customer/orders/'.$order->order_number.'/after-sales', $token,
+            $this->refundPayload([$line]))->assertCreated()->json('data.id');
+        Location::where('code', 'default')->update(['address' => '  ']);
+        $this->asMerchant($tenant->id, $owner);
+        foreach ([$exchangeId, $returnId] as $id) {
+            $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/decision'), ['decision' => 'accept'])
+                ->assertStatus(422)->assertJsonPath('code', 'return_address_missing');
+            $this->assertDatabaseHas('after_sale_requests', ['id' => $id, 'status' => 'pending', 'hold_key' => null, 'refund_id' => null]);
+        }
+        $this->assertDatabaseHas('inventory_levels', ['variant_id' => $replacement->id, 'on_hand' => 4, 'committed' => 0, 'available' => 4]);
+        $this->assertDatabaseCount('order_refunds', 0);
+        $this->postJson($this->adminUrl('admin/after-sales/'.$refundOnlyId.'/decision'), ['decision' => 'accept'])
+            ->assertOk()->assertJsonPath('data.status', 'waiting_refund');
+        Location::where('code', 'default')->update(['address' => '12 Warehouse Road']);
+        foreach ([$exchangeId, $returnId] as $id) {
+            $this->postJson($this->adminUrl('admin/after-sales/'.$id.'/decision'), ['decision' => 'accept'])
+                ->assertOk()->assertJsonPath('data.status', 'waiting_customer_ship')->assertJsonPath('data.return_address.address', '12 Warehouse Road');
+        }
     }
 
     public function test_refund_only_validation_duplicate_ownership_and_legacy_bypass_guards(): void

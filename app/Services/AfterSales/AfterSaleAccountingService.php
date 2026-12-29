@@ -112,7 +112,7 @@ class AfterSaleAccountingService
             ->where('order_id', $order->id)
             ->when($excludeRequestId !== null, fn ($query) => $query->where('id', '!=', $excludeRequestId))
             ->whereIn('status', AfterSaleRequest::CONSUMING_STATUSES)
-            ->with('items:id,after_sale_request_id,order_item_id,quantity')
+            ->with('items:id,after_sale_request_id,order_item_id,quantity,received_quantity')
             ->get();
 
         $breakdown = [];
@@ -123,7 +123,13 @@ class AfterSaleAccountingService
             foreach ($request->items as $line) {
                 $id = (int) $line->order_item_id;
                 $breakdown[$id] ??= ['in_progress' => 0, 'processed' => 0];
-                $breakdown[$id][$bucket] += (int) $line->quantity;
+                $quantity = (int) $line->quantity;
+                if ($request->status === AfterSaleRequest::STATUS_COMPLETED
+                    && $request->type === AfterSaleRequest::TYPE_RETURN_REFUND
+                    && $line->received_quantity !== null) {
+                    $quantity = max(0, min($quantity, (int) $line->received_quantity));
+                }
+                $breakdown[$id][$bucket] += $quantity;
             }
         }
 

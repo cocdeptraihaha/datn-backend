@@ -687,6 +687,7 @@ class AfterSaleService
                 }
             }
 
+            $returnAddress = $request->type === AfterSaleRequest::TYPE_REFUND_ONLY ? null : $this->returnAddressSnapshot();
             $approvedAmount = null;
             $holdKey = null;
             $refundId = null;
@@ -784,7 +785,7 @@ class AfterSaleService
                 'approved_amount_dong' => $approvedAmount,
                 'refund_id' => $refundId,
                 'hold_key' => $holdKey,
-                'return_address' => $request->type === AfterSaleRequest::TYPE_REFUND_ONLY ? null : $this->returnAddressSnapshot(),
+                'return_address' => $returnAddress,
                 'decided_by' => $actorId,
                 'decided_at' => now(),
                 'decision_note' => $note === null || trim($note) === '' ? null : trim($note),
@@ -874,6 +875,10 @@ class AfterSaleService
 
                 if ($line['received_quantity'] < 0 || $line['received_quantity'] > (int) $item->quantity) {
                     throw new CheckoutException('inspection_lines_mismatch', 'Số lượng thực nhận không hợp lệ.', [], 422);
+                }
+
+                if ($request->type === AfterSaleRequest::TYPE_EXCHANGE && $line['received_quantity'] !== (int) $item->quantity) {
+                    throw new CheckoutException('exchange_receipt_incomplete', 'Chưa nhận đủ hàng đổi. Vui lòng kiểm lại khi nhận đủ số lượng.', ['order_item_id' => (int) $item->order_item_id], 422);
                 }
 
                 if ($line['restock'] && $line['received_quantity'] > 0) {
@@ -1039,6 +1044,13 @@ class AfterSaleService
                 throw new CheckoutException('conversion_pending', 'Khách đang phản hồi đề nghị chuyển hình thức xử lý.', [], 409);
             }
 
+            $items = $request->items()->get();
+            foreach ($items as $item) {
+                if ($item->received_quantity === null || (int) $item->received_quantity !== (int) $item->quantity) {
+                    throw new CheckoutException('exchange_receipt_incomplete', 'Chưa nhận đủ hàng đổi, không thể gửi hàng thay thế.', ['order_item_id' => (int) $item->order_item_id], 422);
+                }
+            }
+
             $holdKey = (string) ($request->hold_key ?? '');
 
             if ($holdKey === '') {
@@ -1065,7 +1077,6 @@ class AfterSaleService
                 throw $exception;
             }
 
-            $items = $request->items()->get();
             $snapshot = $items->map(fn (AfterSaleRequestItem $item): array => [
                 'order_item_id' => (int) $item->order_item_id,
                 'original_variant_id' => $item->variant_id,
@@ -1677,10 +1688,15 @@ class AfterSaleService
             ->orderBy('id')
             ->first(['name', 'address']);
         $storeName = (string) (tenant('store_name') ?? tenant('id') ?? '');
+        $address = trim((string) ($location->address ?? ''));
+
+        if ($address === '') {
+            throw new CheckoutException('return_address_missing', 'Cần cập nhật địa chỉ kho nhận hàng trước khi duyệt đổi trả.', [], 422);
+        }
 
         return [
             'name' => (string) ($location?->name ?: $storeName),
-            'address' => (string) ($location->address ?? ''),
+            'address' => $address,
             'store_name' => $storeName,
         ];
     }
