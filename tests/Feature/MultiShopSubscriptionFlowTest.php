@@ -57,6 +57,48 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         ]);
     }
 
+    public function test_newly_created_active_plan_is_available_after_merchant_onboarding_and_coupon_is_applied(): void
+    {
+        config(['services.sepay_saas.environment' => 'sandbox']);
+        $starter = $this->plan('starter', 'Starter', 100000);
+        $owner = User::factory()->create();
+        $pool = $this->poolTenant('plan-onboarding-pool');
+        Sanctum::actingAs($owner);
+        $this->getJson('http://localhost/api/subscription/plans')->assertOk()->assertJsonCount(1, 'data');
+        $this->postJson('http://localhost/api/subscription/trial')->assertCreated();
+        $this->postJson('http://localhost/api/auth/stores', [
+            'store_id' => 'plan-onboard', 'domain' => 'plan-onboard', 'store_name' => 'Plan onboarding demo',
+        ])->assertCreated()->assertJsonPath('data.id', $pool->id);
+
+        Sanctum::actingAs(User::factory()->create(['is_super_admin' => true]));
+        $planId = $this->postJson('http://platform.localhost/api/superadmin/plans', [
+            'name' => 'New Annual Plan', 'slug' => 'new-annual-plan', 'price' => 500000,
+            'interval' => 'year', 'is_active' => true,
+        ])->assertCreated()->assertJsonPath('data.is_active', true)->json('data.id');
+        $this->postJson('http://platform.localhost/api/superadmin/plans', [
+            'name' => 'Inactive Plan', 'slug' => 'inactive-plan', 'price' => 100000,
+            'interval' => 'month', 'is_active' => false,
+        ])->assertCreated();
+        $this->postJson('http://platform.localhost/api/superadmin/coupons', [
+            'code' => 'DEMO10', 'discount_type' => 'percent', 'value' => 10,
+            'plan_id' => $planId, 'billing_interval' => 'year', 'is_active' => true,
+        ])->assertCreated();
+
+        Sanctum::actingAs($owner);
+        $this->withHeader('X-Tenant-Id', $pool->id)->getJson('http://localhost/api/admin/subscription')
+            ->assertOk()->assertJsonPath('data.status', 'trialing')->assertJsonPath('data.subscription.plan.id', $starter->id);
+        $this->withHeader('X-Tenant-Id', $pool->id)->getJson('http://localhost/api/subscription/plans')
+            ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.1.id', $planId);
+        $invoiceUrl = 'http://localhost/api/subscription/invoices';
+        $this->postJson($invoiceUrl, ['tenant_id' => $pool->id, 'plan_id' => $planId, 'coupon_code' => 'INVALID'])
+            ->assertUnprocessable()->assertJsonValidationErrors('coupon_code');
+        $this->postJson($invoiceUrl, ['tenant_id' => $pool->id, 'plan_id' => $planId, 'coupon_code' => 'DEMO10'])
+            ->assertCreated()->assertJsonPath('data.plan_id', $planId)->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.subtotal', '500000.00')->assertJsonPath('data.discount_amount', '50000.00')
+            ->assertJsonPath('data.amount', '450000.00')->assertJsonPath('data.coupon_code', 'DEMO10');
+        $this->assertSame(0, SaasTransaction::query()->count());
+    }
+
     public function test_two_shops_same_owner_use_explicit_unassigned_plan_and_isolated_merchant_platform_views(): void
     {
         $plan = $this->plan('starter', 'Starter', 100000);
