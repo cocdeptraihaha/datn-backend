@@ -84,12 +84,12 @@ class TenantPoolService
         }
     }
 
-    public function claim(User $user, string $slug, string $storeName): ?Tenant
+    public function claim(User $user, string $slug, string $storeName, bool $awaitingPayment = false): ?Tenant
     {
         $fullDomain = $this->fullDomain($slug);
 
         try {
-            return DB::connection($this->centralConnection())->transaction(function () use ($user, $slug, $fullDomain, $storeName) {
+            return DB::connection($this->centralConnection())->transaction(function () use ($user, $slug, $fullDomain, $storeName, $awaitingPayment) {
                 $tenant = Tenant::query()
                     ->where('status', 'pool')
                     ->orderBy('created_at')
@@ -104,6 +104,7 @@ class TenantPoolService
 
                 $tenant->status = 'active';
                 $tenant->setAttribute('store_name', $this->storeName($slug, $storeName));
+                $tenant->setAttribute('awaiting_initial_subscription', $awaitingPayment);
                 $tenant->save();
 
                 $tenant->domains()->create(['domain' => $fullDomain]);
@@ -121,7 +122,7 @@ class TenantPoolService
         }
     }
 
-    public function createFresh(User $user, string $slug, string $storeName): Tenant
+    public function createFresh(User $user, string $slug, string $storeName, bool $awaitingPayment = false): Tenant
     {
         $fullDomain = $this->fullDomain($slug);
         $this->assertDomainAvailable($fullDomain);
@@ -130,6 +131,7 @@ class TenantPoolService
             $tenant = Tenant::create([
                 'id' => $slug,
                 'status' => 'provisioning',
+                'awaiting_initial_subscription' => $awaitingPayment,
                 'store_name' => $this->storeName($slug, $storeName),
             ]);
         } catch (QueryException $exception) {

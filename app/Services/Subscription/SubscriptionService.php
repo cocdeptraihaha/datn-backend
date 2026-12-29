@@ -58,6 +58,21 @@ class SubscriptionService
         return $this->usableUnassigned($user) !== null;
     }
 
+    public function pendingStore(User $user): ?Tenant
+    {
+        return $user->tenants()->wherePivot('role', 'owner')->where('tenants.status', 'active')
+            ->whereDoesntHave('subscriptions')
+            ->with('domains')->get()
+            ->first(fn (Tenant $tenant) => $tenant->getAttribute('awaiting_initial_subscription') === true);
+    }
+
+    public function canCreateUnpaidStore(User $user): bool
+    {
+        return $user->tenants()->wherePivot('role', 'owner')->whereHas('subscriptions')->exists()
+            && $this->pendingStore($user) === null
+            && Plan::query()->where('is_active', true)->exists();
+    }
+
     public function status(?Subscription $subscription): string
     {
         return $subscription->status ?? 'none';

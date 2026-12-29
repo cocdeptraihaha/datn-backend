@@ -11,6 +11,7 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Subscription\SubscriptionService;
+use App\Support\TenantStoreUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -64,6 +65,7 @@ class SubscriptionController extends Controller
     private function state(User $user, ?Subscription $subscription): array
     {
         $trialPlan = $this->subscriptions->defaultPlan();
+        $pendingStore = $this->subscriptions->pendingStore($user);
 
         return [
             'status' => $this->subscriptions->status($subscription),
@@ -77,6 +79,12 @@ class SubscriptionController extends Controller
             'trial_available' => $this->subscriptions->trialAvailable($user),
             'can_create_store' => $this->subscriptions->hasAccess($user),
             'can_provision_new_store' => $this->subscriptions->canProvisionStore($user),
+            'can_create_unpaid_store' => $this->subscriptions->canCreateUnpaidStore($user),
+            'pending_store' => $pendingStore ? [
+                'id' => (string) $pendingStore->id,
+                'name' => (string) $pendingStore->store_name,
+                'url' => TenantStoreUrl::forTenant($pendingStore),
+            ] : null,
         ];
     }
 

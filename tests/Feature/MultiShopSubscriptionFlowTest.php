@@ -9,6 +9,10 @@ use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\UserTenant;
+use App\Services\Checkout\SalesEntitlementService;
+use App\Services\Platform\BillingService;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\TenantApiTestCase;
 
@@ -208,6 +212,97 @@ class MultiShopSubscriptionFlowTest extends TenantApiTestCase
         $this->assertNull($invoiceB->payment_method);
         $this->assertSame('sandbox', $invoiceB->environment);
         $this->assertNotNull($invoiceB->expires_at);
+    }
+
+    public function test_additional_shop_waits_for_its_own_paid_plan_without_another_trial(): void
+    {
+        config(['services.sepay_saas.environment' => 'sandbox']);
+        $starter = $this->plan('starter', 'Starter', 100000);
+        $pro = $this->plan('pro', 'Pro', 200000);
+        $owner = User::factory()->create();
+        $poolA = $this->poolTenant('paid-setup-a');
+        $poolB = $this->poolTenant('paid-setup-b');
+        $poolC = $this->poolTenant('paid-setup-c');
+        Sanctum::actingAs($owner);
+        $this->postJson('http://localhost/api/auth/stores', [
+            'store_id' => 'setup-a', 'domain' => 'setup-a', 'purchase_after_creation' => true,
+        ])->assertStatus(402);
+        $this->postJson('http://localhost/api/subscription/trial')->assertCreated();
+        $this->postJson('http://localhost/api/auth/stores', [
+            'store_id' => 'setup-a', 'domain' => 'setup-a',
+        ])->assertCreated()->assertJsonPath('meta.requires_payment', false);
+        $subA = Subscription::query()->where('tenant_id', $poolA->id)->sole();
+        $this->assertSame($starter->id, $subA->plan_id);
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()->assertJsonPath('data.can_create_unpaid_store', true);
+        $lock = Cache::lock('store-provisioning:'.$owner->id, 300);
+        $this->assertTrue($lock->get());
+        try {
+            $this->postJson('http://localhost/api/auth/stores', [
+                'store_id' => 'setup-b', 'domain' => 'setup-b', 'purchase_after_creation' => true,
+            ])->assertConflict()->assertJsonPath('code', 'store_provisioning_in_progress');
+            $this->assertSame('pool', $poolB->fresh()->status);
+        } finally {
+            $lock->release();
+        }
+
+        $this->postJson('http://localhost/api/auth/stores', [
+            'store_id' => 'setup-b', 'domain' => 'setup-b', 'purchase_after_creation' => true,
+        ])->assertCreated()->assertJsonPath('data.id', $poolB->id)->assertJsonPath('meta.requires_payment', true);
+        $this->assertSame(1, Subscription::query()->where('user_id', $owner->id)->count());
+        $this->assertSame('trialing', $subA->fresh()->status);
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()->assertJsonPath('data.can_create_unpaid_store', false)
+            ->assertJsonPath('data.pending_store.id', $poolB->id);
+        $this->postJson('http://localhost/api/auth/stores', [
+            'store_id' => 'setup-c', 'domain' => 'setup-c', 'purchase_after_creation' => true,
+        ])->assertStatus(402);
+        $this->assertSame('pool', $poolC->fresh()->status);
+        $this->postJson('http://localhost/api/subscription/trial')->assertUnprocessable();
+        $this->withHeader('X-Tenant-Id', $poolB->id)->getJson('http://localhost/api/admin/subscription')
+            ->assertOk()->assertJsonPath('data.subscription', null)->assertJsonPath('data.status', 'none');
+        $this->withHeader('X-Tenant-Id', $poolB->id)->getJson('http://localhost/api/admin/subscription/entitlements')
+            ->assertOk()->assertJsonPath('data.active', false)->assertJsonPath('data.limits.products', 0);
+        $this->assertFalse(app(SalesEntitlementService::class)->hasActive($poolB->fresh()));
+        $this->withHeader('X-Tenant-Id', $poolB->id)->postJson('http://localhost/api/subscription/invoices', [
+            'tenant_id' => $poolB->id, 'plan_id' => $pro->id,
+        ])->assertCreated()->assertJsonPath('data.tenant_id', $poolB->id)
+            ->assertJsonPath('data.plan_id', $pro->id)->assertJsonPath('data.status', 'pending');
+        $this->assertSame(1, Subscription::query()->where('user_id', $owner->id)->count());
+        $this->assertSame(0, SaasTransaction::query()->count());
+        $this->assertSame('trialing', $subA->fresh()->status);
+        // Local sandbox settlement uses the existing verified payment service; no network.
+        $invoice = PlatformInvoice::query()->where('tenant_id', $poolB->id)->sole();
+        try {
+            app(BillingService::class)->payInvoiceSandbox($invoice, $owner, 'local-underpaid-setup-test', [
+                'reference' => $invoice->invoice_number, 'amount' => '199999',
+                'currency' => 'VND', 'environment' => 'sandbox',
+            ]);
+            $this->fail('Underpaid invoice must not activate the shop.');
+        } catch (ValidationException) {
+            $this->assertSame('pending', $invoice->fresh()->status);
+            $this->assertFalse(app(SalesEntitlementService::class)->hasActive($poolB->fresh()));
+        }
+
+        app(BillingService::class)->payInvoiceSandbox($invoice, $owner, 'local-paid-setup-test', [
+            'reference' => $invoice->invoice_number, 'amount' => '200000',
+            'currency' => 'VND', 'environment' => 'sandbox',
+        ]);
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $subB = Subscription::query()->where('tenant_id', $poolB->id)->sole();
+        $this->assertSame($pro->id, $subB->plan_id);
+        $this->assertSame('active', $subB->status);
+        $this->assertTrue(app(SalesEntitlementService::class)->hasActive($poolB->fresh()));
+        $this->assertSame('trialing', $subA->fresh()->status);
+        $this->assertSame(1, SaasTransaction::query()->count());
+        $this->getJson('http://localhost/api/subscription')
+            ->assertOk()->assertJsonPath('data.can_create_unpaid_store', true)
+            ->assertJsonPath('data.pending_store', null);
+        $this->postJson('http://localhost/api/auth/stores', [
+            'store_id' => 'setup-c', 'domain' => 'setup-c', 'purchase_after_creation' => true,
+        ])->assertCreated()->assertJsonPath('data.id', $poolC->id);
+        $this->assertSame(0, Subscription::query()->where('tenant_id', $poolC->id)->count());
+
     }
 
     public function test_trial_expiry_does_not_self_activate_or_cross_shops_and_never_marks_invoices_paid(): void

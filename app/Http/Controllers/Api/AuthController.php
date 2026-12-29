@@ -23,6 +23,7 @@ use App\Services\Tenant\TenantPoolService;
 use App\Support\TenantStoreUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
@@ -223,39 +224,48 @@ class AuthController extends Controller
     ): JsonResponse {
         $user = $request->user();
 
-        if (! $subscriptions->canProvisionStore($user)) {
-            return response()->json([
-                'message' => 'Bạn cần đăng ký gói cước trước khi tạo cửa hàng.',
-                'code' => 'subscription_required',
-            ], 402);
-        }
-
         $validated = $request->validated();
 
-        $slug = $validated['domain'];
-        $storeName = $validated['store_name'] ?? $validated['store_id'];
+        // Do not wrap fresh PostgreSQL schema provisioning in a central transaction:
+        // tenant migrations run through a separate database connection.
+        $response = Cache::lock('store-provisioning:'.$user->id, 300)->get(function () use ($user, $validated, $subscriptions, $poolService) {
+            $hasGrant = $subscriptions->canProvisionStore($user);
+            $purchaseAfterCreation = ! $hasGrant && ($validated['purchase_after_creation'] ?? false)
+                && $subscriptions->canCreateUnpaidStore($user);
+            if (! $hasGrant && ! $purchaseAfterCreation) {
+                return response()->json([
+                    'message' => $subscriptions->pendingStore($user)
+                        ? 'Vui lòng hoàn tất chọn gói cho cửa hàng đang chờ thanh toán.'
+                        : 'Bạn cần đăng ký gói cước trước khi tạo cửa hàng.',
+                    'code' => 'subscription_required',
+                ], 402);
+            }
 
-        // Claim a pre-provisioned tenant; only create a schema synchronously
-        // when the pool is empty.
-        $store = $poolService->claim($user, $slug, $storeName)
-            ?? $poolService->createFresh($user, $slug, $storeName);
+            $slug = $validated['domain'];
+            $storeName = $validated['store_name'] ?? $validated['store_id'];
+            $store = $poolService->claim($user, $slug, $storeName, $purchaseAfterCreation)
+                ?? $poolService->createFresh($user, $slug, $storeName, $purchaseAfterCreation);
 
-        $attached = $subscriptions->attachTenant($user, $store);
+            if (! $purchaseAfterCreation && $subscriptions->attachTenant($user, $store) === null) {
+                return response()->json([
+                    'message' => 'Gói cước chưa gắn không còn hiệu lực.',
+                    'code' => 'subscription_required',
+                ], 402);
+            }
 
-        if ($attached === null) {
-            return response()->json([
-                'message' => 'Gói cước chưa gắn không còn hiệu lực để cấp cửa hàng.',
-                'code' => 'subscription_required',
-            ], 402);
-        }
+            $tenant = $store->load('domains');
 
-        $tenant = $store->load('domains');
+            return ApiResponse::entity(
+                TenantResource::make($tenant),
+                'Store created successfully.',
+                ['store_url' => TenantStoreUrl::forTenant($tenant), 'requires_payment' => $purchaseAfterCreation],
+                201,
+            );
+        });
 
-        return ApiResponse::entity(
-            TenantResource::make($tenant),
-            'Store created successfully.',
-            ['store_url' => TenantStoreUrl::forTenant($tenant)],
-            201,
-        );
+        return $response ?: response()->json([
+            'message' => 'Cửa hàng đang được tạo. Vui lòng chờ.',
+            'code' => 'store_provisioning_in_progress',
+        ], 409);
     }
 }

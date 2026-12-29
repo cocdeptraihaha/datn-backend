@@ -112,7 +112,7 @@ class AuthSubscriptionContractTest extends TestCase
         $this->assertJsonKeys($response, [
             'status', 'plan', 'is_trial', 'trial_ends_at', 'trial_days', 'trial_plan',
             'ends_at', 'days_remaining', 'trial_available', 'can_create_store',
-            'can_provision_new_store',
+            'can_provision_new_store', 'can_create_unpaid_store', 'pending_store',
         ]);
         $response->assertJsonPath('data.status', 'none');
     }
