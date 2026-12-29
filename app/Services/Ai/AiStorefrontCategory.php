@@ -84,7 +84,7 @@ SQL
      */
     public function resolve(string $query, array $catalog): array
     {
-        $text = $this->normalize($query);
+        $text = $this->normalize($this->switchTarget($query));
         $explicit = $this->contains($text, 'danh muc') || $this->contains($text, 'category');
         $matches = [];
         foreach ($catalog as $row) {
@@ -142,8 +142,7 @@ SQL
             ];
         }
 
-        $term = $this->removeCategoryWording($text);
-        $term = trim((string) preg_replace('/^(?:(?:toi|minh|em)\s+(?:muon|can)\s+)?(?:(?:tim|xem|goi y|cho xem|cho toi xem|browse|find|show)\s+)?(?:(?:cac|nhung)\s+)?/', '', $term));
+        $term = $this->browseTerm($text);
         $partial = [];
         $mixed = [];
         if ($term !== '' && count(explode(' ', $term)) <= 5) {
@@ -177,7 +176,59 @@ SQL
 
     private function budgetsOnlyResidual(string $residual): bool
     {
-        return $this->budgets->isCatalogOnly($this->removeCategoryWording($residual));
+        return $this->isBrowseResidual($residual);
+    }
+
+    /** Pure category commands can be resolved directly, even in conversation. */
+    public function isBrowseResidual(string $residual): bool
+    {
+        return $this->budgets->isCatalogOnly($this->removeCategoryWording($residual))
+            || $this->browseTerm($residual) === '';
+    }
+
+    public function requestsSameBudget(string $query): bool
+    {
+        return preg_match('/\b(?:cung (?:muc gia|ngan sach)|gia nhu cu|gia nhu truoc|muc gia do|giu nguyen (?:muc gia|ngan sach))\b/', $this->normalize($query)) === 1;
+    }
+
+    private function browseTerm(string $text): string
+    {
+        $text = $this->removeCategoryWording($this->normalize($text));
+        $text = preg_replace('/\b(?:cung (?:muc gia|ngan sach)|gia nhu cu|gia nhu truoc|muc gia do|giu nguyen (?:muc gia|ngan sach))\b/', ' ', $text);
+        $text = trim((string) preg_replace('/\s+/', ' ', (string) $text));
+
+        // Remove only common, bounded conversation phrasing; product attributes
+        // such as cotton, color and brand remain for a real product query.
+        $text = trim((string) preg_replace('/^(?:(?:toi|minh|em)\s+(?:muon|can)\s+)?(?:(?:the con|vay thi|doi sang|chuyen sang|cho toi xem|cho minh xem|cho xem|goi y|tim lai|browse|find|show|con|vay|tim|xem|co|cac|nhung)(?:\s+|$))+/', '', $text));
+
+        return trim((string) preg_replace('/(?:^|\s)(?:thi sao|co khong|duoc khong|khong|nua|nhe|di|thoi)$/', '', $text));
+    }
+
+    public function switchTarget(string $text): string
+    {
+        // A stated switch has one target, rather than two competing category
+        // mentions. Do not interpret ordinary conjunctions as a switch.
+        $text = trim($text);
+        if (preg_match('/^(?:đổi|doi|chuyển|chuyen)\s+(?:từ|tu)\s+(.+?)\s+sang\s+(.+)$/iuD', $text, $parts) === 1 && $this->knownCategory($parts[1])) {
+            return $parts[2];
+        }
+        if (preg_match('/^(?:không|khong)\s+(?:cần|can|lấy|lay|mua|xem|tìm|tim)\s+(.+?)\s+(?:nữa|nua)[,;]?\s+((?:đổi sang|doi sang|chuyển sang|chuyen sang|cho tôi xem|cho toi xem|cho xem|tìm|tim|xem)\s+.+)$/iuD', $text, $parts) === 1 && $this->knownCategory($parts[1])) {
+            return $parts[2];
+        }
+
+        return $text;
+    }
+
+    private function knownCategory(string $label): bool
+    {
+        $name = $this->normalize($label);
+        foreach ($this->catalog() as $row) {
+            if ($name === $this->normalize($row['name']) || $name === $this->normalize($row['slug'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function descendants(int $parent, array $catalog): array

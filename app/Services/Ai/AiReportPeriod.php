@@ -28,9 +28,13 @@ final class AiReportPeriod
         $folded = Str::lower(Str::ascii($message));
         $normalized = trim((string) preg_replace('/\s+/u', ' ', $folded));
         $dateFolded = self::normalizeVietnameseDates(
-            self::normalizeIsoDates($normalized),
+            self::normalizeShortDates(self::normalizeIsoDates($normalized), $localNow->year),
             $localNow->year,
         );
+
+        if (preg_match('/\b\d+[.,]\d+\s*(ngay|tuan|thang|quy|nam|days?|weeks?|months?|quarters?|years?)\b/', $normalized) === 1) {
+            return self::invalid('Vui lòng nhập một khoảng thời gian bằng số nguyên hoặc ngày bắt đầu và ngày kết thúc.');
+        }
 
         // Validate any explicit DD/MM/YYYY token before period matching so
         // malformed dates cannot silently become the default 30-day report.
@@ -114,7 +118,7 @@ final class AiReportPeriod
 
         // Custom inclusive date range, e.g. "từ 01/12/2026 đến 15/12/2026".
         $datePart = '(?:ngay\s+)?(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})';
-        if (preg_match('/\btu\s+'.$datePart.'\s+(?:den|toi|\-)\s+'.$datePart.'\b/', $dateFolded, $rangeMatch) === 1) {
+        if (preg_match('/\b(?:tu\s+)?'.$datePart.'\s*(?:den|toi|[\-–—])\s*'.$datePart.'\b/', $dateFolded, $rangeMatch) === 1) {
             $from = self::toIsoDate((int) $rangeMatch[1], (int) $rangeMatch[2], (int) $rangeMatch[3]);
             $to = self::toIsoDate((int) $rangeMatch[4], (int) $rangeMatch[5], (int) $rangeMatch[6]);
 
@@ -137,6 +141,20 @@ final class AiReportPeriod
             return self::single($token, $asOf);
         }
 
+        if (preg_match('/\bhom kia\b/', $normalized) === 1) {
+            return self::single('day:'.$localNow->subDays(2)->format('Y-m-d'), $asOf);
+        }
+
+        if (preg_match('/\b(hom qua|yesterday)\b/', $normalized) === 1) {
+            return self::single('day:'.$localNow->subDay()->format('Y-m-d'), $asOf);
+        }
+
+        if (preg_match('/(?<!\d )\b(tuan truoc|tuan vua roi|last week|previous week)\b/', $normalized) === 1) {
+            $start = $localNow->startOfWeek(CarbonInterface::MONDAY)->subWeek();
+
+            return self::single('range:'.$start->format('Y-m-d').':'.$start->addDays(6)->format('Y-m-d'), $asOf);
+        }
+
         // Preserve the original relative calendar periods and labels.
         foreach ([
             'today' => '/\b(hom nay|today)\b/',
@@ -149,7 +167,7 @@ final class AiReportPeriod
         }
 
         // Relative previous/current larger calendar units.
-        if (preg_match('/\b(quy truoc|previous quarter|last quarter)\b/', $normalized) === 1) {
+        if (preg_match('/(?<!\d )\b(quy truoc|previous quarter|last quarter)\b/', $normalized) === 1) {
             $start = $localNow->startOfQuarter()->subQuarter();
 
             return self::single(sprintf('quarter:%04d-Q%d', $start->year, $start->quarter), $asOf);
@@ -161,13 +179,13 @@ final class AiReportPeriod
             return self::single(sprintf('quarter:%04d-Q%d', $start->year, $start->quarter), $asOf);
         }
 
-        if (preg_match('/\b(thang truoc|last month|previous month)\b/', $normalized) === 1) {
+        if (preg_match('/(?<!\d )\b(thang truoc|thang vua roi|last month|previous month)\b/', $normalized) === 1) {
             $start = $localNow->startOfMonth()->subMonth();
 
             return self::single('month:'.$start->format('Y-m'), $asOf);
         }
 
-        if (preg_match('/\bnam truoc\b/', $normalized) === 1) {
+        if (preg_match('/(?<!\d )\bnam truoc\b/', $normalized) === 1) {
             return self::single(sprintf('year:%04d', $localNow->year - 1), $asOf);
         }
 
@@ -233,8 +251,52 @@ final class AiReportPeriod
             return self::single(sprintf('year:%04d', (int) $yearMatch[1]), $asOf);
         }
 
-        // Preserve the original rolling periods.
-        if (preg_match('/\b(7 ngay|bay ngay|7 days|tuan qua)\b/', $normalized) === 1) {
+        // A relative number of calendar months/quarters/years uses an
+        // inclusive local date range. Its actual dates are explicit in the answer.
+        if (preg_match('/(?<![\w\/])(-?\d+)\s*(thang|quy|nam|months?|quarters?|years?)\b(?:\s+(?:gan nhat|gan day|qua|truoc))?/', $normalized, $calendarDuration) === 1) {
+            $multiplier = match ($calendarDuration[2]) {
+                'quy', 'quarter', 'quarters' => 3,
+                'nam', 'year', 'years' => 12,
+                default => 1,
+            };
+            $value = (int) $calendarDuration[1];
+            if ($value < 1 || $value > intdiv(120, $multiplier)) {
+                return self::invalid('Khoảng thời gian báo cáo không được vượt quá 10 năm.');
+            }
+            $from = $localNow->subMonthsNoOverflow($value * $multiplier)->format('Y-m-d');
+            $to = $localNow->format('Y-m-d');
+
+            if (! ReportDateRange::isSupported($from, $to)) {
+                return self::invalid('Khoảng ngày báo cáo vượt quá giới hạn '.ReportDateRange::MAX_RANGE_DAYS.' ngày.');
+            }
+
+            return self::single('range:'.$from.':'.$to, $asOf);
+        }
+
+        // Rolling intervals are bounded by the same maximum as normal reports.
+        // Keep the exact timestamp semantics of the old 7d/30d tokens.
+        $rolling = [];
+        if (preg_match_all('/(?<![\w\/])(-?\d+)\s*(ngay|days?|tuan|weeks?)\b/', $normalized, $durationMatches, PREG_SET_ORDER) > 0) {
+            foreach ($durationMatches as $duration) {
+                $multiplier = in_array($duration[2], ['tuan', 'week', 'weeks'], true) ? 7 : 1;
+                $value = (int) $duration[1];
+                if ($value < 1 || $value > intdiv(ReportDateRange::MAX_RANGE_DAYS, $multiplier)) {
+                    return self::invalid('Khoảng ngày báo cáo phải từ 1 đến '.ReportDateRange::MAX_RANGE_DAYS.' ngày.');
+                }
+
+                $rolling[] = $value * $multiplier;
+            }
+        }
+        $rolling = array_values(array_unique($rolling));
+        if (count($rolling) > 1) {
+            return self::invalid('Vui lòng chọn một khoảng thời gian mỗi lần, ví dụ 14 ngày gần nhất.');
+        }
+
+        if ($rolling !== []) {
+            return self::single($rolling[0].'d', $asOf);
+        }
+
+        if (preg_match('/\b(bay ngay|tuan qua|past week)\b/', $normalized) === 1) {
             return self::single('7d', $asOf);
         }
 
@@ -270,7 +332,7 @@ final class AiReportPeriod
 
     public static function isValidPeriodToken(string $period): bool
     {
-        if (in_array($period, self::PERIODS, true)) {
+        if (in_array($period, self::PERIODS, true) || self::rollingDays($period) !== null) {
             return true;
         }
 
@@ -320,7 +382,7 @@ final class AiReportPeriod
      */
     public static function resolve(string $period, int $asOf): array
     {
-        if (in_array($period, self::PERIODS, true)) {
+        if (in_array($period, self::PERIODS, true) || self::rollingDays($period) !== null) {
             return self::resolveLegacy($period, $asOf);
         }
 
@@ -436,7 +498,10 @@ final class AiReportPeriod
                 break;
 
             default:
-                $days = $period === '7d' ? 7 : 30;
+                $days = self::rollingDays($period);
+                if ($days === null) {
+                    throw new \InvalidArgumentException('Unsupported report period.');
+                }
                 $localEnd = $asOfLocal;
                 $localStart = $localEnd->subDays($days);
                 $prevStart = $localStart->subDays($days);
@@ -489,6 +554,40 @@ final class AiReportPeriod
     private static function invalid(string $message): array
     {
         return ['kind' => 'invalid', 'message' => $message];
+    }
+
+    /**
+     * Only a bare date/period phrase may inherit the previously selected report.
+     * Complete messages still go through the ordinary intent classifier.
+     */
+    public static function isPeriodFollowup(string $message): bool
+    {
+        $value = trim(Str::lower(Str::ascii($message)), " \t\n\r?.!");
+        $value = (string) preg_replace('/\s+/u', ' ', $value);
+        $value = (string) preg_replace('/^(?:con|the con|vay con|the|vay)\s+/', '', $value);
+        $value = (string) preg_replace('/\s+(?:thi sao|the nao|thi the nao|nhe|di|a|vay)$/', '', $value);
+
+        return preg_match('/\A(?:hom nay|hom qua|hom kia|tuan nay|tuan truoc|tuan qua|thang nay|thang truoc|thang vua roi|quy nay|quy truoc|nam nay|nam truoc|(?:trong\s+)?-?\d+\s*(?:ngay|tuan|thang|quy|nam)(?:\s+(?:gan nhat|gan day|qua|truoc))?|(?:ngay\s+)?\d{1,2}\/\d{1,2}(?:\/\d{4})?|(?:thang|quy|nam)\s+\d+(?:[\/\-]\d{4}|\s+nam\s+\d{4})?|tu\s+(?:ngay\s+)?\d{1,2}\/\d{1,2}(?:\/\d{4})?\s+(?:den|toi)\s+(?:ngay\s+)?\d{1,2}\/\d{1,2}(?:\/\d{4})?)\z/', $value) === 1;
+    }
+
+    private static function rollingDays(string $period): ?int
+    {
+        if (preg_match('/\A([1-9]\d{0,3})d\z/', $period, $match) !== 1) {
+            return null;
+        }
+
+        $days = (int) $match[1];
+
+        return $days <= ReportDateRange::MAX_RANGE_DAYS ? $days : null;
+    }
+
+    private static function normalizeShortDates(string $value, int $defaultYear): string
+    {
+        return (string) preg_replace_callback(
+            '/(?<![\d\/])\b(\d{1,2})\/(\d{1,2})\b(?![\d\/])/',
+            static fn (array $match): string => $match[1].'/'.$match[2].'/'.$defaultYear,
+            $value,
+        );
     }
 
     private static function normalizeIsoDates(string $value): string

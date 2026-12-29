@@ -211,6 +211,10 @@ class ProductSearchService
             }
         }
 
+        if (($filters['display_price'] ?? false) === true) {
+            $normalized['display_price'] = true;
+        }
+
         return $normalized;
     }
 

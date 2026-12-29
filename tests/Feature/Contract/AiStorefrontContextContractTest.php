@@ -5,9 +5,11 @@ namespace Tests\Feature\Contract;
 use App\Models\Category;
 use App\Models\CustomerAccount;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\Ai\AiSettingsService;
 use App\Services\Ai\AiStorefrontBudget;
 use App\Services\Ai\GeminiClient;
+use App\Services\Search\ProductSearchService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
@@ -398,6 +400,178 @@ class AiStorefrontContextContractTest extends TenantApiTestCase
         $this->message($domain, 'quần cotton trên 200k', $session)->assertOk()
             ->assertJsonCount(1, 'data.products')->assertJsonPath('data.products.0.slug', 'quan-cotton');
         $this->message($domain, 'tìm cotton', $session)->assertOk()->assertJsonPath('data.kind', 'refusal');
+        Http::assertNothingSent();
+    }
+
+    public function test_opposite_budget_restarts_full_catalog_for_same_category(): void
+    {
+        [, , $domain] = $this->enabledShop();
+        $category = Category::create(['name' => 'Áo khoác', 'slug' => 'ao-khoac']);
+        $cheap = $this->makeProduct('Áo khoác phù hợp', 450000);
+        $cheap->update(['category_id' => $category->id]);
+        $equal = $this->makeProduct('Áo khoác đúng 500', 500000);
+        $equal->update(['category_id' => $category->id]);
+        $this->makeProduct('Khác loại', 100000);
+        $hidden = $this->makeProduct('Áo khoác ẩn', 200000, false);
+        $hidden->update(['category_id' => $category->id]);
+        for ($i = 0; $i < 12; $i++) {
+            $this->makeProduct('Áo khoác mẫu '.$i, 550000 + $i)->update(['category_id' => $category->id]);
+        }
+        $session = (string) Str::uuid();
+        $above = $this->message($domain, 'Áo khoác trên 500k', $session)->assertOk()->assertJsonCount(8, 'data.products');
+        $receipt = $above->json('data.context_token');
+        $this->assertNotContains($cheap->id, array_column($above->json('data.products'), 'id'));
+
+        $below = $this->message($domain, 'Vậy thì dưới 500', $session, $receipt)->assertOk();
+        $this->assertSame([$cheap->id], array_column($below->json('data.products'), 'id'));
+        $this->assertStringContainsString('500.000', $below->json('data.answer'));
+        $this->assertStringContainsString('nghìn đồng', $below->json('data.answer'));
+        $this->message($domain, 'Dưới 500đ', $session, $receipt)->assertOk()->assertJsonPath('data.kind', 'empty');
+        $this->message($domain, 'Không quá 500k', $session, $receipt)->assertOk()->assertJsonCount(2, 'data.products');
+        $this->message($domain, 'Loại rẻ hơn', $session, $receipt)->assertOk()->assertJsonCount(2, 'data.products');
+        $this->message($domain, 'Trên 500k', $session, $below->json('data.context_token'))->assertOk()->assertJsonCount(8, 'data.products');
+        Http::assertNothingSent();
+    }
+
+    public function test_budgeted_similar_search_filters_before_its_candidate_limit(): void
+    {
+        [, , $domain] = $this->enabledShop();
+        $category = Category::create(['name' => 'Áo khoác', 'slug' => 'ao-khoac']);
+        $cheap = $this->makeProduct('Áo khoác giá tốt', 350000);
+        $cheap->update(['category_id' => $category->id]);
+        for ($i = 0; $i < 26; $i++) {
+            $this->makeProduct('Áo khoác đắt '.$i, 700000 + $i)->update(['category_id' => $category->id]);
+        }
+        $source = $this->makeProduct('Áo khoác A', 200000);
+        $source->update(['category_id' => $category->id]);
+        $session = (string) Str::uuid();
+        $receipt = $this->message($domain, 'Áo khoác dưới 500k', $session)->assertOk()
+            ->assertJsonPath('data.products.0.id', $source->id)->assertJsonCount(2, 'data.products')->json('data.context_token');
+        $this->message($domain, 'Tương tự cái thứ nhất', $session, $receipt)->assertOk()
+            ->assertJsonCount(1, 'data.products')->assertJsonPath('data.products.0.id', $cheap->id);
+        Http::assertNothingSent();
+    }
+
+    public function test_ai_price_filter_and_card_use_lowest_active_variant_without_changing_catalog_search(): void
+    {
+        [, , $domain] = $this->enabledShop();
+        $variantCheap = $this->makeProduct('Áo demo giá thấp', 900000);
+        ProductVariant::create(['product_id' => $variantCheap->id, 'sku' => 'LOW-ACTIVE', 'price' => 450000, 'stock_quantity' => 0, 'is_active' => true]);
+        ProductVariant::create(['product_id' => $variantCheap->id, 'sku' => 'HIGH-ACTIVE', 'price' => 800000, 'stock_quantity' => 1, 'is_active' => true]);
+        ProductVariant::create(['product_id' => $variantCheap->id, 'sku' => 'LOW-INACTIVE', 'price' => 100000, 'stock_quantity' => 1, 'is_active' => false]);
+        $variantExpensive = $this->makeProduct('Áo demo giá cao', 300000);
+        ProductVariant::create(['product_id' => $variantExpensive->id, 'sku' => 'EXP-ACTIVE', 'price' => 550000, 'stock_quantity' => 1, 'is_active' => true]);
+        ProductVariant::create(['product_id' => $variantExpensive->id, 'sku' => 'EXP-INACTIVE', 'price' => 200000, 'stock_quantity' => 1, 'is_active' => false]);
+        $fallback = $this->makeProduct('Áo demo không biến thể', 400000);
+
+        $mock = $this->mock(GeminiClient::class);
+        $mock->shouldReceive('configured')->once()->andReturnTrue();
+        $mock->shouldReceive('generateJson')->once()->andReturn(['topic' => 'product_search', 'query' => 'Áo demo', 'min_price' => null, 'max_price' => 500000, 'category_slug' => null, 'product_refs' => []]);
+
+        $session = (string) Str::uuid();
+        $below = $this->message($domain, 'Tìm sản phẩm dưới 500k', $session)->assertOk();
+        $this->assertSame([$fallback->id, $variantCheap->id], array_column($below->json('data.products'), 'id'));
+        $this->assertSame([400000, 450000], array_column($below->json('data.products'), 'price'));
+        $this->assertStringContainsString('từng biến thể có thể có giá khác', $below->json('data.answer'));
+
+        $this->message($domain, 'Trên 500k', $session, $below->json('data.context_token'))->assertOk()
+            ->assertJsonPath('data.products.0.id', $variantExpensive->id)->assertJsonPath('data.products.0.price', 550000)->assertJsonCount(1, 'data.products');
+        $this->message($domain, 'Cái thứ hai', $session, $below->json('data.context_token'))->assertOk()
+            ->assertJsonPath('data.products.0.price', 450000);
+
+        $named = $this->message($domain, 'Tìm áo demo dưới 500k', (string) Str::uuid())->assertOk()->assertJsonCount(2, 'data.products');
+        $this->assertContains($variantCheap->id, array_column($named->json('data.products'), 'id'));
+        $this->assertNotContains($variantExpensive->id, array_column($named->json('data.products'), 'id'));
+
+        // Existing catalog search continues to use the base-price filter.
+        $normal = app(ProductSearchService::class)->rank('Áo demo', ['max_price' => 500000], 'relevance', false);
+        $this->assertContains($variantExpensive->id, $normal['ids']);
+        $this->assertNotContains($variantCheap->id, $normal['ids']);
+        Http::assertNothingSent();
+    }
+
+    public function test_conversational_category_switch_uses_new_scope_and_only_explicit_budget(): void
+    {
+        [, , $domain] = $this->enabledShop();
+        $pants = Category::create(['name' => 'Quần', 'slug' => 'quan']);
+        $shirts = Category::create(['name' => 'Áo', 'slug' => 'ao']);
+        $shirtChild = Category::create(['name' => 'Áo thun', 'slug' => 'ao-thun', 'parent_id' => $shirts->id]);
+        $make = fn (string $name, int $price, Category $category) => Product::create(['name' => $name, 'slug' => (string) Str::uuid(), 'base_price' => $price, 'category_id' => $category->id, 'is_active' => true]);
+        $p = $make('Quần jeans', 450000, $pants);
+        $a = $make('Áo polo', 150000, $shirts);
+        $b = $make('Áo thun xanh', 350000, $shirtChild);
+        $c = $make('Áo cao cấp', 800000, $shirts);
+        $session = (string) Str::uuid();
+        $first = $this->message($domain, 'Quần dưới 500k', $session)->assertOk()
+            ->assertJsonPath('data.products.0.id', $p->id)->assertJsonCount(1, 'data.products');
+        $receipt = $first->json('data.context_token');
+
+        $switched = $this->message($domain, 'Còn áo thì sao', $session, $receipt)->assertOk();
+        $this->assertSame([$a->id, $b->id, $c->id], array_column($switched->json('data.products'), 'id'));
+        $this->assertStringContainsString('danh mục Áo', $switched->json('data.answer'));
+
+        $same = $this->message($domain, 'Còn áo cùng mức giá', $session, $receipt)->assertOk();
+        $this->assertSame([$a->id, $b->id], array_column($same->json('data.products'), 'id'));
+        $this->message($domain, 'Đổi từ quần sang áo dưới 200k', $session, $receipt)->assertOk()
+            ->assertJsonPath('data.products.0.id', $a->id)->assertJsonCount(1, 'data.products');
+
+        $this->message($domain, 'Dưới 400k thì sao', $session, $switched->json('data.context_token'))->assertOk()
+            ->assertJsonCount(2, 'data.products')->assertJsonPath('data.products.1.id', $b->id);
+        $this->message($domain, 'Còn áo thun thì sao', $session, $switched->json('data.context_token'))->assertOk()
+            ->assertJsonCount(1, 'data.products')->assertJsonPath('data.products.0.id', $b->id);
+        $this->message($domain, 'Đổi sang áo', $session, $same->json('data.context_token'))->assertOk()
+            ->assertJsonCount(3, 'data.products');
+
+        foreach (['Còn giày thì sao', 'Đổi sang danh mục không có', 'Quần và áo'] as $text) {
+            $this->message($domain, $text, $session, $receipt)->assertOk()
+                ->assertJsonPath('data.kind', 'refusal')->assertJsonCount(0, 'data.products')->assertJsonPath('data.context_token', null);
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_natural_query_falls_back_to_explicit_category_and_budget_without_claiming_exact_fit(): void
+    {
+        [, , $domain] = $this->enabledShop();
+        $category = Category::create(['name' => 'Áo khoác', 'slug' => 'ao-khoac']);
+        $good = $this->makeProduct('Áo khoác nhẹ', 450000);
+        $good->update(['category_id' => $category->id]);
+        $this->makeProduct('Áo khoác đúng mức', 500000)->update(['category_id' => $category->id]);
+        $this->makeProduct('Áo khoác đắt', 800000)->update(['category_id' => $category->id]);
+        $this->makeProduct('Quần giá thấp', 200000);
+        $this->makeProduct('Áo khoác ẩn', 100000, false)->update(['category_id' => $category->id]);
+        $mock = $this->mock(GeminiClient::class);
+        $mock->shouldReceive('configured')->twice()->andReturnTrue();
+        $mock->shouldReceive('generateJson')->twice()->andReturn([
+            'topic' => 'product_search', 'query' => 'Áo khoác mặc đi dạo buổi tối', 'category_slug' => null,
+            'min_price' => null, 'max_price' => null, 'product_refs' => [],
+        ]);
+        $result = $this->message($domain, 'Tìm áo khoác nhẹ để mặc đi dạo buổi tối, ngân sách dưới 500k', (string) Str::uuid())->assertOk();
+        $this->assertSame([$good->id], array_column($result->json('data.products'), 'id'));
+        $this->assertStringContainsString('Chưa tìm thấy sản phẩm khớp chính xác nhu cầu', $result->json('data.answer'));
+        $this->message($domain, 'Tìm thứ phù hợp mặc đi dạo buổi tối', (string) Str::uuid())->assertOk()->assertJsonPath('data.kind', 'empty');
+        Http::assertNothingSent();
+    }
+
+    public function test_empty_category_search_receipt_keeps_scope_without_old_product_actions(): void
+    {
+        [, , $domain] = $this->enabledShop();
+        $pants = Category::create(['name' => 'Quần', 'slug' => 'quan']);
+        $shirts = Category::create(['name' => 'Áo', 'slug' => 'ao']);
+        $make = fn (string $name, int $price, Category $category) => Product::create(['name' => $name, 'slug' => (string) Str::uuid(), 'base_price' => $price, 'category_id' => $category->id, 'is_active' => true]);
+        $p = $make('Quần jeans', 100000, $pants);
+        $a = $make('Áo polo', 400000, $shirts);
+        $session = (string) Str::uuid();
+        $old = $this->message($domain, 'Quần', $session)->assertOk()->assertJsonPath('data.products.0.id', $p->id)->json('data.context_token');
+        $empty = $this->message($domain, 'Đổi sang áo dưới 100k', $session, $old)->assertOk()
+            ->assertJsonPath('data.kind', 'empty')->assertJsonCount(0, 'data.products');
+        $scope = $empty->json('data.context_token');
+        $this->assertIsString($scope);
+        $this->assertNotSame($old, $scope);
+        foreach (['Cái thứ nhất', 'Rẻ hơn', 'Tương tự cái thứ nhất'] as $action) {
+            $this->message($domain, $action, $session, $scope)->assertOk()->assertJsonPath('data.kind', 'refusal')->assertJsonCount(0, 'data.products');
+        }
+        $this->message($domain, 'Dưới 500k', $session, $scope)->assertOk()
+            ->assertJsonCount(1, 'data.products')->assertJsonPath('data.products.0.id', $a->id);
         Http::assertNothingSent();
     }
 

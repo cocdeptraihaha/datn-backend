@@ -192,6 +192,183 @@ class MerchantAiReadContractTest extends TenantApiTestCase
         $this->assertSame('month:2026-11', $parsed['resolved']['period']);
     }
 
+    public function test_report_parser_accepts_bounded_rolling_windows_and_local_calendar_dates(): void
+    {
+        $asOf = CarbonImmutable::parse('2026-12-26 09:00:00', 'UTC');
+        foreach ([
+            ['14 ngày gần nhất', '14d', '2026-12-12 09:00:00', '2026-12-26 09:00:00', false],
+            ['60 ngày qua', '60d', '2026-10-27 09:00:00', '2026-12-26 09:00:00', false],
+            ['2 tuần gần nhất', '14d', '2026-12-12 09:00:00', '2026-12-26 09:00:00', false],
+            ['3 tháng gần nhất', 'range:2026-09-26:2026-12-26', '2026-09-25 17:00:00', '2026-12-26 17:00:00', true],
+            ['2 tuần trước', '14d', '2026-12-12 09:00:00', '2026-12-26 09:00:00', false],
+            ['30 ngày gần đây', '30d', '2026-11-26 09:00:00', '2026-12-26 09:00:00', false],
+            ['hôm qua', 'day:2026-12-25', '2026-12-24 17:00:00', '2026-12-25 17:00:00', true],
+            ['tuần trước', 'range:2026-12-14:2026-12-20', '2026-12-13 17:00:00', '2026-12-20 17:00:00', true],
+            ['tháng trước', 'month:2026-11', '2026-10-31 17:00:00', '2026-11-30 17:00:00', true],
+            ['từ 1/12 đến 5/12', 'range:2026-12-01:2026-12-05', '2026-11-30 17:00:00', '2026-12-05 17:00:00', true],
+            ['2026-12-01 - 2026-12-05', 'range:2026-12-01:2026-12-05', '2026-11-30 17:00:00', '2026-12-05 17:00:00', true],
+        ] as [$message, $token, $start, $end, $exclusive]) {
+            $parsed = AiReportPeriod::parse($message, $asOf);
+            $this->assertSame('single', $parsed['kind'], $message);
+            $this->assertSame($token, $parsed['period'], $message);
+            $this->assertSame($start, $parsed['resolved']['start'], $message);
+            $this->assertSame($end, $parsed['resolved']['end'], $message);
+            $this->assertSame($exclusive, $parsed['resolved']['end_exclusive'], $message);
+            $this->assertTrue(AiReportPeriod::isValidPeriodToken($token));
+        }
+        foreach (['0 ngày', '-2 ngày', '3661 ngày', '1,5 ngày', '121 tháng', '99999999999999999999999 ngày', '31/11/2026', 'từ 5/12 đến 1/12', '7 ngày và 60 ngày'] as $message) {
+            $this->assertSame('invalid', AiReportPeriod::parse($message, $asOf)['kind'], $message);
+        }
+        $this->assertFalse(AiReportPeriod::isValidPeriodToken('0d'));
+        $this->assertFalse(AiReportPeriod::isValidPeriodToken('3661d'));
+        $this->assertFalse(AiReportPeriod::isValidPeriodToken('014d'));
+        $this->assertTrue(AiReportPeriod::isValidPeriodToken('3660d'));
+    }
+
+    public function test_merchant_report_queries_follow_new_period_instead_of_defaulting_to_thirty_days(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->flags();
+        $this->order('YESTERDAY', 'open', '2026-12-25 10:00:00', '100000.00');
+        $this->order('RECENT', 'open', '2026-12-15 10:00:00', '200000.00');
+        $this->order('LASTMONTH', 'open', '2026-11-10 10:00:00', '300000.00');
+        $this->order('OLD', 'open', '2026-08-01 10:00:00', '400000.00');
+
+        // Free-text initial request: mock the existing model intent only, never the report data.
+        $this->mock(GeminiClient::class, function ($mock): void {
+            $mock->shouldReceive('configured')->andReturn(true);
+            $mock->shouldReceive('generateJson')->once()->andReturn(['topic' => 'orders', 'product_ref' => '']);
+        });
+        $first = $this->postJson($this->adminUrl('admin/ai/chat'), ['message' => 'Số đơn 60 ngày gần nhất'])
+            ->assertOk()->assertJsonPath('data.topic', 'orders')->assertJsonPath('data.report_context.period', '60d');
+        $this->assertStringContainsString('3 đơn', $first->json('data.answer'));
+
+        // Bare period continuation inherits only the existing, authorized topic.
+        $next = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Còn 14 ngày gần nhất thì sao?',
+            'report_context' => $first->json('data.report_context'),
+        ])->assertOk()->assertJsonPath('data.topic', 'orders')->assertJsonPath('data.report_context.period', '14d');
+        $this->assertStringContainsString('2 đơn', $next->json('data.answer'));
+        $yesterday = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Hôm qua?',
+            'report_context' => $next->json('data.report_context'),
+        ])->assertOk()->assertJsonPath('data.report_context.period', 'day:2026-12-25');
+        $this->assertStringContainsString('1 đơn', $yesterday->json('data.answer'));
+
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Kỳ trước là khi nào?',
+            'report_context' => $next->json('data.report_context'),
+        ])->assertOk()->assertJsonPath('data.topic', 'orders')->assertJsonPath('data.report_context.period', '14d');
+
+        $this->flags(['orders' => false]);
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => '60 ngày qua',
+            'report_context' => $next->json('data.report_context'),
+        ])->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_overdue_confirmation_queue_is_current_strictly_older_and_scoped(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->flags();
+
+        $this->order('OLD-COD', 'open', '2026-12-23 08:00:00', '100000.00');
+        $this->order('OLD-PAID-QR', 'open', '2026-12-24 20:00:00', '100000.00')
+            ->forceFill(['payment_method' => 'banking', 'financial_status' => 'paid'])->save();
+        $this->order('OLD-PENDING-QR', 'open', '2026-12-25 03:00:00', '100000.00')
+            ->forceFill(['payment_method' => 'banking', 'financial_status' => 'pending'])->save();
+        $this->order('EXACT-24H', 'open', '2026-12-25 09:00:00', '100000.00');
+        $this->order('RECENT', 'open', '2026-12-25 10:00:00', '100000.00');
+        $this->order('ALREADY-CONFIRMED', 'confirmed', '2026-12-20 00:00:00', '100000.00');
+        $this->order('CANCELLED-ORDER', 'cancelled', '2026-12-20 00:00:00', '100000.00');
+        $this->order('DISPATCHED', 'open', '2026-12-20 00:00:00', '100000.00')
+            ->forceFill(['fulfillment_status' => 'fulfilled'])->save();
+        $this->order('REFUNDED', 'open', '2026-12-20 00:00:00', '100000.00')
+            ->forceFill(['financial_status' => 'refunded'])->save();
+        $this->order('LEGACY-CONFIRMED', 'open', '2026-12-20 00:00:00', '100000.00')
+            ->forceFill(['confirmed_at' => '2026-12-20 01:00:00'])->save();
+
+        // The user's actual wording is handled without a model call.
+        $response = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'đơn hàng nào cần được xác nhận gấp ko (hơn 1 ngày)',
+        ])->assertOk()->assertJsonPath('data.topic', 'open_orders')->assertJsonPath('data.report_context.period', 'age:24h');
+        $answer = $response->json('data.answer');
+        $this->assertStringContainsString('Hiện có 3 đơn chờ xác nhận hơn 1 ngày', $answer);
+        $this->assertStringContainsString('16:00 26/12/2026', $answer);
+        $this->assertStringContainsString('OLD-COD', $answer);
+        $this->assertStringContainsString('OLD-PAID-QR', $answer);
+        $this->assertStringContainsString('OLD-PENDING-QR', $answer);
+        $this->assertStringContainsString('đối soát tình trạng thanh toán', $answer);
+        foreach (['EXACT-24H', 'RECENT', 'ALREADY-CONFIRMED', 'CANCELLED-ORDER', 'DISPATCHED', 'REFUNDED', 'LEGACY-CONFIRMED', 'private@example.test', 'Private name', '0900000000'] as $notInAnswer) {
+            $this->assertStringNotContainsString($notInAnswer, $answer);
+        }
+
+        $twoDays = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Còn hơn 2 ngày thì sao?',
+            'report_context' => $response->json('data.report_context'),
+        ])->assertOk()->assertJsonPath('data.report_context.period', 'age:48h')->json('data.answer');
+        $this->assertStringContainsString('Hiện có 1 đơn chờ xác nhận hơn 2 ngày', $twoDays);
+        $this->assertStringContainsString('OLD-COD', $twoDays);
+        $this->assertStringNotContainsString('OLD-PAID-QR', $twoDays);
+
+        $hours = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Liệt kê đơn chờ xác nhận hơn 36 giờ',
+        ])->assertOk()->assertJsonPath('data.report_context.period', 'age:36h')->json('data.answer');
+        $this->assertStringContainsString('Hiện có 2 đơn chờ xác nhận hơn 36 giờ', $hours);
+
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Đơn hàng nào cần xác nhận gấp',
+        ])->assertOk()->assertJsonPath('data.report_context.period', 'age:24h');
+
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Còn hơn 1 ngày thì sao?',
+            'report_context' => ['topic' => 'orders', 'period' => 'age:24h', 'as_of' => now()->timestamp],
+        ])->assertUnprocessable();
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Còn hơn 1 ngày thì sao?',
+            'report_context' => ['topic' => 'open_orders', 'period' => '14d', 'as_of' => now()->timestamp],
+        ])->assertUnprocessable();
+
+        $foreign = Event::fakeFor(fn () => TenantFactory::new()->create());
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Đơn hàng nào cần xác nhận hơn 1 ngày?',
+        ], ['X-Tenant-Id' => $foreign->id])->assertForbidden();
+
+        $invalid = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Đơn hàng nào chờ xác nhận hơn 3661 ngày?',
+        ])->assertOk()->json('data.answer');
+        $this->assertStringContainsString('Vui lòng chọn một ngưỡng chờ hợp lệ', $invalid);
+        $this->assertStringNotContainsString('OLD-COD', $invalid);
+
+        $this->flags(['orders' => false]);
+        $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Còn hơn 2 ngày thì sao?',
+            'report_context' => $response->json('data.report_context'),
+        ])->assertForbidden();
+
+        $this->assertDatabaseCount('orders', 10);
+        Http::assertNothingSent();
+    }
+
+    public function test_overdue_confirmation_list_is_bounded_and_counts_all_matching_orders(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $this->flags();
+        for ($i = 1; $i <= 12; $i++) {
+            $this->order(sprintf('WAIT-%02d', $i), 'open', sprintf('2026-12-20 %02d:00:00', $i), '100000.00');
+        }
+        $answer = $this->postJson($this->adminUrl('admin/ai/chat'), [
+            'message' => 'Đơn nào chưa xác nhận quá hai ngày?',
+        ])->assertOk()->assertJsonPath('data.report_context.period', 'age:48h')->json('data.answer');
+        $this->assertStringContainsString('Hiện có 12 đơn', $answer);
+        $this->assertStringContainsString('WAIT-01', $answer);
+        $this->assertStringContainsString('WAIT-10', $answer);
+        $this->assertStringNotContainsString('WAIT-11', $answer);
+        $this->assertStringContainsString('còn 2 đơn khác', $answer);
+        Http::assertNothingSent();
+    }
+
     private function keys(): array
     {
         return array_column($this->getJson($this->adminUrl('admin/ai/overview'))->assertOk()->json('data.items'), 'key');

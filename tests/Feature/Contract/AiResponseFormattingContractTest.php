@@ -35,7 +35,7 @@ class AiResponseFormattingContractTest extends TenantApiTestCase
         ])->assertOk()->assertJsonPath('data.topic', 'product_search');
 
         $answer = $search->json('data.answer');
-        $this->assertStringContainsString("Bộ lọc:\n- giá niêm yết dưới 350.000 ₫", $answer);
+        $this->assertStringContainsString("Bộ lọc:\n- giá thấp nhất dưới 350.000 ₫", $answer);
         $this->assertStringContainsString("Sản phẩm:\n1. Áo A (100.000 ₫)\n2. Áo B (200.000 ₫)", $answer);
         $this->assertSame([$first->id, $second->id], array_column($search->json('data.products'), 'id'));
         $this->assertIsString($search->json('data.context_token'));
@@ -45,7 +45,7 @@ class AiResponseFormattingContractTest extends TenantApiTestCase
             'conversation_id' => $conversation,
             'context_token' => $search->json('data.context_token'),
         ])->assertOk()->assertJsonPath('data.topic', 'product_compare');
-        $this->assertStringContainsString("So sánh sản phẩm:\n\n1. Áo A — giá 100.000 ₫\n2. Áo B — giá 200.000 ₫", $comparison->json('data.answer'));
+        $this->assertStringContainsString("So sánh sản phẩm:\n\n1. Áo A — giá thấp nhất 100.000 ₫\n2. Áo B — giá thấp nhất 200.000 ₫", $comparison->json('data.answer'));
         $this->assertSame([$first->id, $second->id], array_column($comparison->json('data.products'), 'id'));
         Http::assertNothingSent();
     }

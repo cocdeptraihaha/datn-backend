@@ -3,7 +3,9 @@
 namespace App\Services\Catalog;
 
 use App\Models\Product;
+use App\Services\Search\ProductPriceFilter;
 use App\Services\Search\SemanticProductSearch;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class RelatedProductService
@@ -20,7 +22,7 @@ class RelatedProductService
     /**
      * @return array<int, array<string, mixed>>
      */
-    public function related(Product $source, int $limit = self::DEFAULT_LIMIT): array
+    public function related(Product $source, int $limit = self::DEFAULT_LIMIT, array $filters = []): array
     {
         $limit = max(1, min(self::MAX_LIMIT, $limit));
         $selected = [];
@@ -30,7 +32,7 @@ class RelatedProductService
             $vector = $this->sourceEmbedding($source);
 
             if ($vector !== null) {
-                $rows = $this->semanticSearch->search($vector, [], $limit + 1);
+                $rows = $this->semanticSearch->search($vector, $filters, $limit + 1);
 
                 foreach ($rows as $row) {
                     $id = (int) ($row['product_id'] ?? 0);
@@ -52,7 +54,7 @@ class RelatedProductService
         $categoryId = $source->category_id !== null ? (int) $source->category_id : null;
 
         if ($categoryId !== null && count($selected) < $limit) {
-            $sameCategory = $this->latestActiveIds($limit - count($selected), $seen, $categoryId);
+            $sameCategory = $this->latestActiveIds($limit - count($selected), $seen, $categoryId, $filters);
 
             foreach ($sameCategory as $id) {
                 $seen[$id] = true;
@@ -61,7 +63,7 @@ class RelatedProductService
         }
 
         if (count($selected) < $limit) {
-            $latest = $this->latestActiveIds($limit - count($selected), $seen);
+            $latest = $this->latestActiveIds($limit - count($selected), $seen, filters: $filters);
 
             foreach ($latest as $id) {
                 $seen[$id] = true;
@@ -73,10 +75,12 @@ class RelatedProductService
             return [];
         }
 
-        $products = Product::query()
+        $builder = Product::query()
             ->where('is_active', true)
-            ->whereIn('id', $selected)
-            ->with($this->presenter->relations())
+            ->whereIn('id', $selected);
+        $this->applyFilters($builder, $filters);
+
+        $products = $builder->with($this->presenter->relations())
             ->get()
             ->keyBy('id');
 
@@ -116,7 +120,7 @@ class RelatedProductService
      * @param  array<int, bool>  $seen
      * @return array<int, int>
      */
-    private function latestActiveIds(int $limit, array $seen, ?int $categoryId = null): array
+    private function latestActiveIds(int $limit, array $seen, ?int $categoryId = null, array $filters = []): array
     {
         if ($limit <= 0) {
             return [];
@@ -130,6 +134,8 @@ class RelatedProductService
             $query->where('category_id', $categoryId);
         }
 
+        $this->applyFilters($query, $filters);
+
         return $query
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -137,5 +143,18 @@ class RelatedProductService
             ->pluck('id')
             ->map(static fn ($id): int => (int) $id)
             ->all();
+    }
+
+    /** @param Builder<Product> $query */
+    private function applyFilters(Builder $query, array $filters): void
+    {
+        if (isset($filters['category_id'])) {
+            $query->whereRaw(CategoryHierarchy::productPredicate(), [(int) $filters['category_id']]);
+        }
+        $price = ProductPriceFilter::qualified($filters);
+        if ($price['clauses'] !== []) {
+            // These are the fixed, bound predicates shared with retrieval.
+            $query->whereRaw(str_replace('p.', 'products.', implode(' AND ', $price['clauses'])), $price['bindings']);
+        }
     }
 }

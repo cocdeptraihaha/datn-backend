@@ -10,6 +10,7 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\SitePage;
 use App\Models\UserTenant;
+use App\Services\Catalog\RelatedProductService;
 use App\Services\Search\EmbeddingService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -27,6 +28,29 @@ class RelatedProductsTest extends TenantApiTestCase
             'semantic-search.model' => 'embeddinggemma-300m-q4', 'semantic-search.dimensions' => 3,
             'semantic-search.candidates' => 50,
         ]);
+    }
+
+    public function test_related_price_filter_runs_before_semantic_and_fallback_candidate_limits(): void
+    {
+        $this->actingAsTenantRole('owner');
+        $category = Category::create(['name' => 'Nhà bếp', 'slug' => 'nha-bep']);
+        $source = $this->product('Nguồn', $category->id);
+        $this->embed($source, [1.0, 0.0, 0.0]);
+        $affordable = $this->product('Đúng khoảng giá', $category->id, true, '2026-01-01 10:00:00');
+        $affordable->update(['base_price' => 850000]);
+        ProductVariant::create(['product_id' => $affordable->id, 'sku' => 'RELATED-ACTIVE', 'price' => 350000, 'stock_quantity' => 0, 'is_active' => true]);
+        $this->embed($affordable, [0.6, 0.8, 0.0]);
+        $fallback = $this->product('Giá tốt chưa có vector', $category->id, true, '2026-01-02 10:00:00');
+        $fallback->update(['base_price' => 300000]);
+        for ($i = 0; $i < 25; $i++) {
+            $expensive = $this->product('Ngoài khoảng giá '.$i, $category->id);
+            $expensive->update(['base_price' => 700000]);
+            $this->embed($expensive, [1.0, 0.0, 0.0]);
+        }
+        $this->enableSemantic();
+        $this->bindNoEmbedding();
+        $rows = app(RelatedProductService::class)->related($source, 2, ['max_price' => 500000, 'max_exclusive' => true, 'display_price' => true]);
+        $this->assertSame([$affordable->id, $fallback->id], array_column($rows, 'id'));
     }
 
     public function test_public_semantic_related_ranks_cross_category_and_matches_storefront_cards(): void

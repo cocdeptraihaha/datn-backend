@@ -6,6 +6,7 @@ use App\Exceptions\AiUnavailableException;
 use App\Models\Product;
 use App\Services\Catalog\CategoryHierarchy;
 use App\Services\Catalog\RelatedProductService;
+use App\Services\Search\ProductPriceFilter;
 use App\Services\Search\ProductSearchService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -30,8 +31,10 @@ class AiStorefrontService
      */
     public function chat(string $message, ?array $context = null, bool $contextInvalid = false): array
     {
-        $parsed = $this->budgets->parse($message);
-        $pureBudget = ($parsed['valid'] ?? false) && $this->budgets->isCatalogOnly($parsed['query']);
+        $shoppingMessage = $this->categories->switchTarget($message);
+        $parsed = $this->budgets->parse($shoppingMessage);
+        $contextualBudget = ($parsed['valid'] ?? false) && $this->isContextualBudget($parsed['query']);
+        $pureBudget = ($parsed['valid'] ?? false) && ($contextualBudget || $this->budgets->isCatalogOnly($parsed['query']));
         $refusal = $this->guard->rejectLocally($message, 'storefront');
 
         // Exempt only a strict, standalone, safe amount (e.g. "350k")
@@ -49,15 +52,17 @@ class AiStorefrontService
         }
 
         $filter = $parsed === null ? AiStorefrontBudget::filter() : $parsed['filter'];
-        $assumed = (bool) ($parsed['assumed_lower'] ?? false);
+        $assumed = ($parsed['assumed_lower'] ?? false)
+            ? $filter['min_price']
+            : (($parsed['assumed_upper'] ?? false) ? $filter['max_price'] : null);
 
         if ($pureBudget) {
             $query = '';
             $categoryId = null;
             // A bare new bound refines the previous product/category search;
             // "tìm sản phẩm..." explicitly starts a shop-wide search.
-            if ($parsed['query'] === '') {
-                if ($contextInvalid || ($context !== null && $this->contextProducts($context) === null)) {
+            if ($contextualBudget) {
+                if ($contextInvalid) {
                     return $this->missingContext();
                 }
                 if ($context !== null) {
@@ -83,13 +88,24 @@ class AiStorefrontService
         $isProductReference = preg_match('/\b(?:so sanh|compare|tuong tu|similar)\b/', Str::lower(Str::ascii($message))) === 1;
         $category = $isProductReference
             ? ['category_id' => null, 'residual' => $message, 'clarify' => null]
-            : $this->categories->resolve($parsed['query'] ?? $message, $catalog);
+            : $this->categories->resolve($parsed['query'] ?? $shoppingMessage, $catalog);
         if ($category['clarify'] !== null) {
             return $this->refuse($category['clarify']);
         }
         $categoryId = $category['category_id'];
+        $sameBudget = $categoryId !== null && $parsed === null && $this->categories->requestsSameBudget($category['residual']);
 
-        if ($categoryId !== null && $this->budgets->isCatalogOnly($category['residual'])) {
+        // An explicit category is a new search scope. Carry the old price
+        // only if the shopper explicitly requests the same budget, never the
+        // previous product IDs, query words, category or similarity topic.
+        if ($sameBudget) {
+            if ($context === null || $contextInvalid || ! AiStorefrontBudget::hasBound($context['budget'])) {
+                return $this->refuse('Bạn muốn giữ khoảng giá nào? Vui lòng cho biết mức giá cần tìm.');
+            }
+            $filter = $context['budget'];
+        }
+
+        if ($categoryId !== null && $this->categories->isBrowseResidual($category['residual'])) {
             return $this->searchAnswer('', $filter, $categoryId, $assumed, true);
         }
 
@@ -97,15 +113,15 @@ class AiStorefrontService
             throw new AiUnavailableException;
         }
 
-        $intent = $this->classifier->classifyStorefront($message, $this->categories->modelChoices($catalog));
+        $intent = $this->classifier->classifyStorefront($shoppingMessage, $this->categories->modelChoices($catalog));
 
         if ($intent['topic'] === 'product_search') {
             // The parsed user text, not the model, supplies bounds and category.
             // Without explicit comparison syntax, an inclusive max is allowed
             // only when the customer actually stated exactly that amount.
-            if ($parsed === null) {
+            if ($parsed === null && ! $sameBudget) {
                 if ($intent['min_price'] !== null
-                    || ($intent['max_price'] !== null && ! $this->budgets->matchesModelAmount($message, $intent['max_price']))) {
+                    || ($intent['max_price'] !== null && ! $this->budgets->matchesModelAmount($shoppingMessage, $intent['max_price']))) {
                     return $this->invalidBudget();
                 }
                 $filter = AiStorefrontBudget::filter(null, $intent['max_price']);
@@ -127,7 +143,7 @@ class AiStorefrontService
 
         return match ($intent['topic']) {
             'product_compare' => $this->compareAnswer($intent['product_refs']),
-            'product_similar' => $this->similarAnswer($intent['product_refs']),
+            'product_similar' => $this->similarAnswer($intent['product_refs'], $filter),
             'ambiguous' => $this->refuse(AiGuard::REFUSAL_AMBIGUOUS),
             default => $this->refuse(AiGuard::REFUSAL_STOREFRONT),
         };
@@ -138,12 +154,22 @@ class AiStorefrontService
         return $this->refuse('Vui lòng nhập mức giá VND hợp lệ, ví dụ trên 200k, dưới 350k hoặc từ 500k đến 1 triệu (giá nhỏ nhất không lớn hơn giá lớn nhất).');
     }
 
-    /** Preserve the opposite bound for contextual one-sided refinement only. */
+    /** Price-only follow-ups keep the last product/category search, not its card list. */
+    private function isContextualBudget(string $query): bool
+    {
+        $text = trim((string) preg_replace('/\s+/', ' ', Str::lower(Str::ascii($query))), " \t\n\r.,;!?");
+
+        return preg_match('/^(?:(?:vay|vay thi|the con|con|doi sang|tim lai|tim|xem|goi y|gia|muc gia|co loai|co cai|co mau|co san pham)\s*)?(?:(?:thi sao|co khong|thoi|khong|nua|di|nhe|a))?$/D', $text) === 1;
+    }
+
+    /** Preserve a compatible opposite bound during a contextual refinement. */
     private function refinePrice(array $filter, array $previous): array
     {
         if (! AiStorefrontBudget::hasBound($filter)) {
             return $filter; // explicit clear: both nullable bounds become unbounded
         }
+
+        $requested = $filter;
         if ($filter['min_price'] === null) {
             $filter['min_price'] = $previous['min_price'];
             $filter['min_exclusive'] = $previous['min_exclusive'];
@@ -152,7 +178,8 @@ class AiStorefrontService
             $filter['max_exclusive'] = $previous['max_exclusive'];
         }
 
-        return $filter;
+        // An incompatible old opposite bound must never block a new explicit request.
+        return AiStorefrontBudget::validFilter($filter) ? $filter : $requested;
     }
 
     /** Re-load each ordered ID from this tenant's active catalog; never shift positions after a deletion. */
@@ -165,7 +192,7 @@ class AiStorefrontService
         }
         $builder = Product::query()->where('is_active', true)->whereIn('id', $ids);
         $this->applyCategory($builder, $categoryId);
-        $loaded = $builder->with(['thumbnail.media', 'images.media', 'category'])->get()->keyBy('id');
+        $loaded = $this->withDisplayPrice($builder)->with(['thumbnail.media', 'images.media', 'category'])->get()->keyBy('id');
 
         if ($loaded->count() !== count($ids)) {
             return null;
@@ -181,17 +208,17 @@ class AiStorefrontService
 
     private function followupAnswer(array $followup, ?array $context): array
     {
-        if ($context === null || ($products = $this->contextProducts($context)) === null) {
+        if ($context === null || ($products = $this->contextProducts($context)) === null || $products === []) {
             return $followup['action'] === 'compare' ? $this->compareAnswer([]) : $this->missingContext();
         }
 
         if ($followup['action'] === 'cheaper') {
             // Compare against the cheapest current result, not a stale
             // browser price. Currency input stays in whole dong.
-            $lowest = min(array_map(fn (Product $product): float => (float) $product->base_price, $products));
+            $lowest = min(array_map(fn (Product $product): float => $this->displayPrice($product), $products));
             $amount = (int) floor($lowest);
             $prior = $context['budget'];
-            $budget = AiStorefrontBudget::filter($prior['min_price'], $amount, $prior['min_exclusive'], $lowest === (float) $amount);
+            $budget = AiStorefrontBudget::filter(null, $amount, false, $lowest === (float) $amount);
             $query = $context['query'];
             $categoryId = $context['category_id'];
             if ($query === '' && $categoryId === null && ! AiStorefrontBudget::hasBound($prior)) {
@@ -211,13 +238,13 @@ class AiStorefrontService
             if (! AiStorefrontBudget::validFilter($budget)) {
                 return [
                     'kind' => 'empty',
-                    'answer' => 'Không có khoảng giá thấp hơn mà vẫn đáp ứng giới hạn giá tối thiểu trước đó.',
+                    'answer' => 'Tôi chưa tìm thấy khoảng giá thấp hơn.',
                     'products' => [],
                     'topic' => 'product_search',
                 ];
             }
 
-            return $this->searchAnswer($query, $budget, $categoryId, false, true);
+            return $this->searchAnswer($query, $budget, $categoryId, null, true);
         }
 
         $positions = $followup['positions'];
@@ -248,7 +275,7 @@ class AiStorefrontService
             'similar' => $this->similarFrom($selected[0], $context['budget'], $context['category_id']),
             default => [
                 'kind' => 'answer',
-                'answer' => $this->label($selected[0]->name, (int) $selected[0]->id).' có giá niêm yết '.$this->price((float) $selected[0]->base_price).'.',
+                'answer' => $this->label($selected[0]->name, (int) $selected[0]->id).' có giá thấp nhất '.$this->price($this->displayPrice($selected[0])).'.',
                 'products' => [$this->card($selected[0])],
                 'topic' => 'product_selection',
             ],
@@ -259,7 +286,7 @@ class AiStorefrontService
 
     private function remember(array $result, string $query, array $budget, ?int $categoryId = null): array
     {
-        if ($result['kind'] === 'answer' && $result['products'] !== []) {
+        if (($result['kind'] === 'answer' && $result['products'] !== []) || ($result['kind'] === 'empty' && $result['topic'] === 'product_search')) {
             $result['_context'] = ['query' => $query, 'budget' => $budget, 'category_id' => $categoryId];
         }
 
@@ -269,7 +296,7 @@ class AiStorefrontService
     /**
      * @return array{kind: string, answer: string, products: array<int, array<string, mixed>>, topic: string|null}
      */
-    private function searchAnswer(string $query, array $budget, ?int $categoryId = null, bool $assumed = false, bool $explicitBrowse = false): array
+    private function searchAnswer(string $query, array $budget, ?int $categoryId = null, ?int $assumed = null, bool $explicitBrowse = false): array
     {
         if (! $explicitBrowse && $query === '' && ! AiStorefrontBudget::hasBound($budget) && $categoryId === null) {
             return $this->refuse(AiGuard::REFUSAL_AMBIGUOUS);
@@ -283,26 +310,35 @@ class AiStorefrontService
         }
 
         $products = $this->findMatchingProducts($query, $budget, $categoryId);
+        // The user's explicit category and validated budget are hard constraints.
+        // A descriptive model-generated query can over-specify a use case that
+        // the catalog does not index. Offer category matches, never claim exact
+        // suitability, and do not widen across categories or prices.
+        $categoryAlternatives = false;
+        if ($products === [] && $categoryId !== null && $query !== '') {
+            $products = $this->findMatchingProducts('', $budget, $categoryId);
+            $categoryAlternatives = $products !== [];
+        }
         $parts = [];
         if ($category !== null) {
             $parts[] = 'danh mục '.$this->guard->sanitizeUntrusted($category->name);
         }
         if ($budget['min_price'] !== null) {
-            $parts[] = 'giá niêm yết '.($budget['min_exclusive'] ? 'trên ' : 'từ ').$this->price((float) $budget['min_price']);
+            $parts[] = 'giá thấp nhất '.($budget['min_exclusive'] ? 'trên ' : 'từ ').$this->price((float) $budget['min_price']);
         }
         if ($budget['max_price'] !== null) {
-            $parts[] = 'giá niêm yết '.($budget['max_exclusive'] ? 'dưới ' : 'không quá ').$this->price((float) $budget['max_price']);
+            $parts[] = 'giá thấp nhất '.($budget['max_exclusive'] ? 'dưới ' : 'không quá ').$this->price((float) $budget['max_price']);
         }
         $description = $parts === [] ? '' : "\n\nBộ lọc:\n".AiAnswerText::bullets($parts);
-        $assumption = $assumed ? "\n\nTôi hiểu mức đầu là nghìn đồng (".$this->price((float) $budget['min_price']).').' : '';
+        $assumption = $assumed !== null ? "\n\nTôi hiểu số tiền viết tắt là nghìn đồng (".$this->price((float) $assumed).').' : '';
 
         if ($products === []) {
-            return [
+            return $this->remember([
                 'kind' => 'empty',
                 'answer' => 'Tôi chưa tìm thấy sản phẩm phù hợp.'.$description.$assumption,
                 'products' => [],
                 'topic' => 'product_search',
-            ];
+            ], $query, $budget, $categoryId);
         }
 
         $cards = array_map(fn (Product $product): array => $this->card($product), $products);
@@ -310,7 +346,7 @@ class AiStorefrontService
 
         return $this->remember([
             'kind' => 'answer',
-            'answer' => 'Tôi tìm thấy '.count($cards).' sản phẩm phù hợp.'.$description.$assumption."\n\nSản phẩm:\n".AiAnswerText::numbered($items),
+            'answer' => ($categoryAlternatives ? 'Chưa tìm thấy sản phẩm khớp chính xác nhu cầu. Dưới đây là '.count($cards).' lựa chọn cùng danh mục để bạn tham khảo (chưa xác nhận phù hợp mục đích sử dụng).' : 'Tôi tìm thấy '.count($cards).' sản phẩm phù hợp.').$description.$assumption."\n\nSản phẩm:\n".AiAnswerText::numbered($items)."\n\nGiá là mức thấp nhất của biến thể đang bán; từng biến thể có thể có giá khác.",
             'products' => $cards,
             'topic' => 'product_search',
         ], $query, $budget, $categoryId);
@@ -362,7 +398,7 @@ class AiStorefrontService
 
         foreach ($products as $product) {
             $label = $this->label($product->name, (int) $product->id);
-            $detail = $label.' — giá '.$this->price((float) $product->base_price);
+            $detail = $label.' — giá thấp nhất '.$this->price($this->displayPrice($product));
 
             $brand = $this->guard->sanitizeUntrusted($product->brand, 60);
             if ($brand !== '') {
@@ -389,7 +425,7 @@ class AiStorefrontService
      * @param  array<int, string>  $refs
      * @return array{kind: string, answer: string, products: array<int, array<string, mixed>>, topic: string|null}
      */
-    private function similarAnswer(array $refs): array
+    private function similarAnswer(array $refs, array $budget): array
     {
         if ($refs === []) {
             return $this->refuse(AiGuard::REFUSAL_AMBIGUOUS);
@@ -401,20 +437,20 @@ class AiStorefrontService
             return $this->refuse('Xin lỗi, tôi không tìm thấy sản phẩm để gợi ý tương tự trong cửa hàng.');
         }
 
-        return $this->remember($this->similarFrom($source, AiStorefrontBudget::filter()), '', AiStorefrontBudget::filter());
+        return $this->remember($this->similarFrom($source, $budget), '', $budget);
     }
 
     private function similarFrom(Product $source, array $budget, ?int $categoryId = null): array
     {
         $ids = array_values(array_filter(array_unique(array_map(
             fn (array $row): int => (int) ($row['id'] ?? 0),
-            $this->related->related($source, ! AiStorefrontBudget::hasBound($budget) && $categoryId === null ? 4 : RelatedProductService::MAX_LIMIT),
+            $this->related->related($source, 4, array_merge($budget, ['display_price' => true], $categoryId === null ? [] : ['category_id' => $categoryId])),
         )), fn (int $id): bool => $id > 0 && $id !== (int) $source->id));
 
         $builder = Product::query()->where('is_active', true)->whereIn('id', $ids);
         $this->applyBudget($builder, $budget);
         $this->applyCategory($builder, $categoryId);
-        $active = $builder->with(['thumbnail.media', 'images.media'])->get()->keyBy('id');
+        $active = $this->withDisplayPrice($builder)->with(['thumbnail.media', 'images.media'])->get()->keyBy('id');
 
         $cards = [];
         foreach ($ids as $id) {
@@ -443,7 +479,7 @@ class AiStorefrontService
 
         return [
             'kind' => 'answer',
-            'answer' => 'Một số sản phẩm tương tự '.$this->label($source->name, (int) $source->id).":\n\n".AiAnswerText::numbered($items),
+            'answer' => 'Một số sản phẩm tương tự '.$this->label($source->name, (int) $source->id).":\n\n".AiAnswerText::numbered($items)."\n\nGiá là mức thấp nhất của biến thể đang bán; từng biến thể có thể có giá khác.",
             'products' => $cards,
             'topic' => 'product_similar',
         ];
@@ -461,8 +497,8 @@ class AiStorefrontService
             $this->applyBudget($builder, $budget);
             $this->applyCategory($builder, $categoryId);
 
-            return $builder->with($relations)
-                ->orderBy('base_price')
+            return $this->withDisplayPrice($builder)->with($relations)
+                ->orderBy('ai_display_price')
                 ->orderBy('id')
                 ->limit(self::CARD_LIMIT)
                 ->get()
@@ -471,7 +507,7 @@ class AiStorefrontService
 
         // Filter the complete ranked candidate list before taking 8 cards;
         // expensive products at the front must not hide affordable matches.
-        $result = $this->search->rank($query, array_merge($budget, $categoryId === null ? [] : ['category_id' => $categoryId]));
+        $result = $this->search->rank($query, array_merge($budget, ['display_price' => true], $categoryId === null ? [] : ['category_id' => $categoryId]));
         $ids = array_values(array_unique(array_map('intval', $result['ids'] ?? [])));
         $ordered = [];
 
@@ -481,7 +517,7 @@ class AiStorefrontService
                 ->whereIn('id', $chunk);
             $this->applyBudget($builder, $budget);
             $this->applyCategory($builder, $categoryId);
-            $loaded = $builder->with($relations)->get()->keyBy('id');
+            $loaded = $this->withDisplayPrice($builder)->with($relations)->get()->keyBy('id');
 
             foreach ($chunk as $id) {
                 $product = $loaded->get($id);
@@ -500,12 +536,27 @@ class AiStorefrontService
     /** @param Builder<Product> $builder */
     private function applyBudget(Builder $builder, array $budget): void
     {
+        $price = ProductPriceFilter::priceExpression(displayPrice: true, qualified: false);
         if ($budget['min_price'] !== null) {
-            $builder->where('base_price', $budget['min_exclusive'] ? '>' : '>=', $budget['min_price']);
+            $builder->whereRaw($price.($budget['min_exclusive'] ? ' > ?' : ' >= ?'), [$budget['min_price']]);
         }
         if ($budget['max_price'] !== null) {
-            $builder->where('base_price', $budget['max_exclusive'] ? '<' : '<=', $budget['max_price']);
+            $builder->whereRaw($price.($budget['max_exclusive'] ? ' < ?' : ' <= ?'), [$budget['max_price']]);
         }
+    }
+
+    /** @param Builder<Product> $builder
+     * @return Builder<Product>
+     */
+    private function withDisplayPrice(Builder $builder): Builder
+    {
+        return $builder->select('products.*')
+            ->selectRaw(ProductPriceFilter::priceExpression(displayPrice: true, qualified: false).' AS ai_display_price');
+    }
+
+    private function displayPrice(Product $product): float
+    {
+        return (float) ($product->getAttribute('ai_display_price') ?? $product->base_price);
     }
 
     /** @param Builder<Product> $builder */
@@ -524,7 +575,7 @@ class AiStorefrontService
             return null;
         }
 
-        $base = fn (): Builder => Product::query()
+        $base = fn (): Builder => $this->withDisplayPrice(Product::query())
             ->where('is_active', true)
             ->with(['thumbnail.media', 'images.media', 'category']);
 
@@ -581,7 +632,7 @@ class AiStorefrontService
             'id' => (int) $product->id,
             'slug' => (string) $product->slug,
             'name' => $this->label($product->name, (int) $product->id),
-            'price' => round((float) $product->base_price, 2),
+            'price' => round($this->displayPrice($product), 2),
             'image_url' => $imageUrl,
         ];
     }

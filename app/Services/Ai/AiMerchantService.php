@@ -81,6 +81,20 @@ class AiMerchantService
             return $this->periodQuestionAnswer($periodQuestion, $reportContext, $effective, $capabilities);
         }
 
+        if (AiPendingOrderAge::isExplicitQuestion($message)
+            || (($reportContext['topic'] ?? null) === 'open_orders' && AiPendingOrderAge::isFollowup($message))) {
+            return $this->respond('open_orders', '', $message, $effective, $capabilities);
+        }
+
+        if ($reportContext !== null && AiReportPeriod::isPeriodFollowup($message)) {
+            $topic = $reportContext['topic'];
+            // The carried topic is only a hint. Re-check all current permissions
+            // through respond() before reading a report for the new period.
+            if (in_array($topic, ['orders', 'revenue'], true)) {
+                return $this->respond($topic, '', $message, $effective, $capabilities);
+            }
+        }
+
         $shortcutTopic = AiShortcutCatalog::merchantTopic($message);
 
         if ($shortcutTopic !== null) {
@@ -204,6 +218,24 @@ class AiMerchantService
         if ($topic === 'inventory' && $this->asksOnlyForBestSellers($message)) {
             $topic = 'top_products';
         }
+        if ($topic === 'open_orders') {
+            abort_unless($this->readReports->allows($topic, $capabilities), 403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');
+            $age = AiPendingOrderAge::parse($message);
+            if ($age !== null) {
+                if ($age['kind'] === 'invalid') {
+                    return $this->answer($topic, $age['message']);
+                }
+
+                $asOf = now()->timestamp;
+
+                return $this->answer($topic, $this->readReports->overdueOpenOrders($age['hours'], $asOf, $capabilities), [
+                    'topic' => $topic,
+                    'period' => 'age:'.$age['hours'].'h',
+                    'as_of' => $asOf,
+                ]);
+            }
+        }
+
         if (in_array($topic, AiMerchantReadService::TOPICS, true)) {
             return $this->answer($topic, $this->readReports->answer($topic, $message, $capabilities));
         }
@@ -811,11 +843,17 @@ class AiMerchantService
 
             return $this->answer(
                 'ambiguous',
-                'Bạn muốn hỏi kỳ của báo cáo nào'.$reportChoices.' và kỳ nào (hôm nay, tuần này, tháng này, 7 ngày gần nhất hay 30 ngày gần nhất)?',
+                'Bạn muốn hỏi kỳ của báo cáo nào'.$reportChoices.' và kỳ nào (hôm nay, hôm qua, tuần trước, tháng này, 14 ngày gần nhất hoặc khoảng ngày cụ thể)?',
             );
         }
 
         $topic = (string) ($reportContext['topic'] ?? '');
+
+        if ($topic === 'open_orders') {
+            abort_unless($this->readReports->allows($topic, $capabilities), 403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');
+
+            return $this->answer($topic, 'Đơn chờ xác nhận là danh sách hiện tại, không có kỳ trước. Bạn có thể hỏi “Còn hơn 2 ngày thì sao?”.');
+        }
 
         if (! in_array($topic, ['orders', 'revenue'], true)
             || ! in_array($topic, $capabilities, true)

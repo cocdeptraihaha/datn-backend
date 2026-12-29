@@ -225,7 +225,7 @@ class AiLayoutService
         );
 
         if ($data === null) {
-            $this->fail();
+            throw ValidationException::withMessages(['layout' => ['AI chưa trả về đề xuất hoàn chỉnh. Vui lòng thử lại.']]);
         }
 
         if (! array_key_exists('action', $data)) {
@@ -559,7 +559,7 @@ class AiLayoutService
             $title = $block['title'] ?? null;
 
             if ($title !== null && ! $this->guard->untrustedInputIsSafe($title)) {
-                throw ValidationException::withMessages(['blocks' => [AiGuard::REFUSAL_UNSAFE_OUTPUT]]);
+                throw ValidationException::withMessages(['blocks' => ['Nội dung bản nháp chưa phù hợp để gửi cho AI. Vui lòng kiểm tra các khối có sẵn.']]);
             }
 
             return [
@@ -1601,7 +1601,7 @@ class AiLayoutService
         $clean = $this->guard->cleanGeneratedText($value, $min, $max, $preserveLineBreaks);
 
         if ($clean === null) {
-            $this->fail();
+            throw ValidationException::withMessages(['layout' => ['Nội dung AI tạo chưa đáp ứng yêu cầu an toàn, định dạng hoặc độ dài. Vui lòng thử lại.']]);
         }
 
         return $clean;
@@ -1609,7 +1609,7 @@ class AiLayoutService
 
     private function fail(): never
     {
-        throw ValidationException::withMessages(['layout' => [AiGuard::REFUSAL_UNSAFE_OUTPUT]]);
+        throw ValidationException::withMessages(['layout' => ['AI chưa tạo được đề xuất bố cục hợp lệ. Vui lòng thử lại với yêu cầu cụ thể hơn.']]);
     }
 
     /**

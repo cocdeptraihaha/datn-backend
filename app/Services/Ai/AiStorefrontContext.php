@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\Crypt;
 use Laravel\Sanctum\PersonalAccessToken;
 
 /**
- * A short-lived, encrypted, server-issued receipt for the last result list.
+ * A short-lived, encrypted, server-issued receipt for the last search scope and result list.
+ * An empty result list preserves only the scope, never previous product IDs.
  * No transcript, account attributes, price snapshots or server-side session
  * records are stored. Product IDs are resolved afresh by the storefront.
  */
@@ -122,7 +123,7 @@ final class AiStorefrontContext
 
     private function validIds(mixed $ids): bool
     {
-        if (! is_array($ids) || ! array_is_list($ids) || count($ids) === 0 || count($ids) > self::MAX_RESULTS) {
+        if (! is_array($ids) || ! array_is_list($ids) || count($ids) > self::MAX_RESULTS) {
             return false;
         }
 

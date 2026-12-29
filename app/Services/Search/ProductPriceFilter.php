@@ -2,7 +2,7 @@
 
 namespace App\Services\Search;
 
-/** Parameter-bound optional base-price limits, shared by keyword and vector retrieval. */
+/** Bound price predicates for keyword and vector retrieval. Default remains base price. */
 final class ProductPriceFilter
 {
     /** @return array{clauses:array<int,string>,bindings:array<int,int>} */
@@ -23,10 +23,22 @@ final class ProductPriceFilter
             }
 
             $operator = $side === 'min' ? ($exclusive ? '>' : '>=') : ($exclusive ? '<' : '<=');
-            $clauses[] = 'p.base_price '.$operator.' ?';
+            $clauses[] = self::priceExpression(($filters['display_price'] ?? false) === true).' '.$operator.' ?';
             $bindings[] = $amount;
         }
 
         return ['clauses' => $clauses, 'bindings' => $bindings];
+    }
+
+    /** Storefront ProductCard shows the lowest active variant price, falling back to base. */
+    public static function priceExpression(bool $displayPrice = false, bool $qualified = true): string
+    {
+        $product = $qualified ? 'p' : 'products';
+        if (! $displayPrice) {
+            return $product.'.base_price';
+        }
+
+        return 'COALESCE((SELECT MIN(price_variant.price) FROM product_variants price_variant'
+            .' WHERE price_variant.product_id = '.$product.'.id AND price_variant.is_active = TRUE), '.$product.'.base_price)';
     }
 }

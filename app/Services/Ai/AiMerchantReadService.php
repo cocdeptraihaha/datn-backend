@@ -4,6 +4,7 @@ namespace App\Services\Ai;
 
 use App\Models\InventoryLevel;
 use App\Models\InventoryMovement;
+use App\Models\Order;
 use App\Services\Reporting\MerchantReportService;
 use Carbon\CarbonImmutable;
 
@@ -112,7 +113,7 @@ class AiMerchantReadService
             return $parsed['message'];
         }
         if ($parsed['kind'] !== 'single') {
-            return 'Báo cáo này hỗ trợ một kỳ mỗi lần. Hãy hỏi một ngày, một tháng, 7 ngày, 30 ngày hoặc khoảng ngày cụ thể.';
+            return 'Báo cáo này hỗ trợ một kỳ mỗi lần. Hãy hỏi một ngày, một tháng, số ngày gần nhất hoặc khoảng ngày cụ thể.';
         }
 
         $period = $parsed['resolved'];
@@ -153,6 +154,64 @@ class AiMerchantReadService
             'COD đã chuyển: '.$this->money($receipts['cod']),
             'Chuyển khoản xác nhận: '.$this->money($receipts['bank']),
         ])."\n\nKhông gồm sandbox hay trừ hoàn tiền; không phải giá trị đơn đặt.";
+    }
+
+    /**
+     * A bounded current-action report; age is strict elapsed time, not a
+     * calendar filter. Only non-sensitive order references/statuses are read.
+     *
+     * @param  array<int, string>  $capabilities
+     */
+    public function overdueOpenOrders(int $hours, int $asOf, array $capabilities): string
+    {
+        abort_unless($this->allows('open_orders', $capabilities), 403, 'Chức năng này chưa được bật hoặc bạn không có quyền sử dụng.');
+        if ($hours < 1 || $hours > AiPendingOrderAge::MAX_HOURS) {
+            throw new \InvalidArgumentException('Unsupported order age.');
+        }
+
+        $now = CarbonImmutable::createFromTimestamp($asOf, 'UTC');
+        $cutoff = $now->subHours($hours);
+        $query = Order::query()->awaitingConfirmation()
+            ->whereNull('confirmed_at')
+            ->whereNull('cancelled_at')
+            ->whereNull('completed_at')
+            ->where('fulfillment_status', 'unfulfilled')
+            ->whereIn('financial_status', ['pending', 'paid', 'partially_refunded'])
+            ->where('created_at', '<', $cutoff->format('Y-m-d H:i:s'));
+        $total = (clone $query)->count();
+        $waiting = $query->orderBy('created_at')->orderBy('id')->limit(10)
+            ->get(['id', 'order_number', 'created_at', 'payment_method', 'financial_status']);
+        $threshold = $hours % 24 === 0 ? intdiv($hours, 24).' ngày' : $hours.' giờ';
+        $headline = 'Hiện có '.$total.' đơn chờ xác nhận hơn '.$threshold.' (tính đến '.$now->setTimezone(AiReportPeriod::TIMEZONE)->format('H:i d/m/Y').', giờ Việt Nam).';
+
+        if ($waiting->isEmpty()) {
+            return $headline;
+        }
+
+        $lines = [];
+        foreach ($waiting as $order) {
+            $code = $this->guard->sanitizeUntrusted((string) $order->order_number, 80);
+            if (preg_match('/\A[A-Za-z0-9._-]{1,80}\z/', $code) !== 1) {
+                $code = '';
+            }
+            $created = $order->created_at?->utc();
+            $age = $created === null ? 0 : max(0, intdiv($asOf - $created->timestamp, 3600));
+            $payment = match ((string) $order->financial_status) {
+                'paid' => 'đã ghi nhận thanh toán',
+                'partially_refunded' => 'đã hoàn một phần',
+                default => 'chưa ghi nhận thanh toán',
+            };
+            $method = match ((string) $order->payment_method) {
+                'cod' => 'COD',
+                'banking' => 'Chuyển khoản',
+                default => 'Phương thức khác',
+            };
+            $lines[] = ($code !== '' ? $code : 'Đơn #'.$order->id).' · chờ '.$age.' giờ · '.$method.' · '.$payment;
+        }
+
+        $omitted = $total > $waiting->count() ? "\n\nHiển thị ".$waiting->count().' đơn chờ lâu nhất; còn '.($total - $waiting->count()).' đơn khác.' : '';
+
+        return $headline."\n".AiAnswerText::bullets($lines).$omitted."\n\nMở mục Đơn hàng để kiểm tra. Đơn chuyển khoản chưa ghi nhận thanh toán cần đối soát tình trạng thanh toán trước khi xử lý; trợ lý không tự xác nhận hay hủy đơn.";
     }
 
     /** @return array{key:string,label:string,value:string,detail:string} */

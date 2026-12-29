@@ -7,6 +7,7 @@ use App\Http\Responses\ApiResponse;
 use App\Models\UserTenant;
 use App\Services\Ai\AiMerchantReadService;
 use App\Services\Ai\AiMerchantService;
+use App\Services\Ai\AiPendingOrderAge;
 use App\Services\Ai\AiReportPeriod;
 use App\Services\Ai\AiSettingsService;
 use App\Services\Platform\TenantEntitlementService;
@@ -52,12 +53,13 @@ class AiAssistantController extends Controller
         $validated = $request->validate([
             'message' => ['required', 'string', 'max:500'],
             'report_context' => ['sometimes', 'required', 'array:topic,period,as_of'],
-            'report_context.topic' => ['required_with:report_context', 'string', Rule::in(['orders', 'revenue'])],
+            'report_context.topic' => ['required_with:report_context', 'string', Rule::in(['orders', 'revenue', 'open_orders'])],
             'report_context.period' => [
                 'required_with:report_context',
                 'string',
-                static function (string $attribute, mixed $value, Closure $fail): void {
-                    if (! is_string($value) || ! AiReportPeriod::isValidPeriodToken($value)) {
+                static function (string $attribute, mixed $value, Closure $fail) use ($request): void {
+                    $isAge = $request->input('report_context.topic') === 'open_orders';
+                    if (! is_string($value) || ($isAge ? AiPendingOrderAge::tokenHours($value) === null : ! AiReportPeriod::isValidPeriodToken($value))) {
                         $fail('Trường report_context.period không hợp lệ.');
                     }
                 },

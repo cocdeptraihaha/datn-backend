@@ -101,13 +101,22 @@ final class AiStorefrontBudget
                 return ['valid' => false];
             }
 
+            // In Vietnamese shopping conversation, a three-digit price with a
+            // comparison and no explicit currency usually means thousand VND.
+            // Preserve literal amounts with explicit currency and disclose the assumption.
+            $assumed = ($matched['unit'] ?? '') === '' && ($matched['currency'] ?? '') === ''
+                && preg_match('/^[1-9]\d{2}$/D', $matched['number']) === 1;
+            if ($assumed) {
+                $amount *= 1000;
+            }
+
             $opName = trim($op['operator'][0]);
             $isLower = preg_match('/(?:^|\s)(?:'.self::LOWER.')$/iu', $opName) === 1;
             $filter = $isLower
                 ? self::filter($amount, null, $this->strictLower($opName))
                 : self::filter(null, $amount, false, $this->strictUpper($opName));
 
-            return $this->result($filter, $before.' '.$after, false, false);
+            return $this->result($filter, $before.' '.$after, false, $assumed && $isLower, $assumed && ! $isLower);
         }
 
         // A standalone amount is an inclusive maximum, not a product number.
@@ -214,7 +223,7 @@ final class AiStorefrontBudget
         return preg_match('/(?:^|\s)(?:dưới|duoi|thấp\s+hơn|thap\s+hon|ít\s+hơn|it\s+hon|under|less\s+than|<)$/iu', $word) === 1;
     }
 
-    private function result(array $filter, string $query, bool $bare, bool $assumed): array
+    private function result(array $filter, string $query, bool $bare, bool $assumed, bool $assumedUpper = false): array
     {
         return [
             'valid' => true,
@@ -222,6 +231,7 @@ final class AiStorefrontBudget
             'query' => trim($query, " \t\n\r\0\x0B.,;!?"),
             'bare' => $bare,
             'assumed_lower' => $assumed,
+            'assumed_upper' => $assumedUpper,
         ];
     }
 
