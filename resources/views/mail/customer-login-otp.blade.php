@@ -4,7 +4,7 @@
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;padding:24px;">
     <h1 style="margin:0 0 12px;font-size:20px;">Mã đăng nhập</h1>
     <p style="margin:0 0 16px;font-size:14px;">
-      Dùng mã bên dưới để đăng nhập tài khoản khách hàng <strong>{{ $email }}</strong>.
+      Dùng mã bên dưới để đăng nhập tài khoản khách hàng <strong>{{ $email }}</strong>@if($storeName) tại cửa hàng <strong>{{ $storeName }}</strong>@endif.
       Mã hết hạn sau {{ $expiresInMinutes }} phút và chỉ dùng được một lần.
     </p>
     <p style="margin:0 0 20px;font-size:32px;font-weight:700;letter-spacing:8px;color:#111827;">{{ $code }}</p>

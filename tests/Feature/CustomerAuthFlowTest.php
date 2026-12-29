@@ -93,6 +93,76 @@ class CustomerAuthFlowTest extends TenantApiTestCase
             ->getJson($this->tenantUrl($domainB, 'customer/me'))->assertOk();
     }
 
+    public function test_same_email_pending_otp_challenges_are_independent_per_shop(): void
+    {
+        [$tenantA, $domainA] = $this->makeTenant();
+        [$tenantB, $domainB] = $this->makeTenant();
+
+        $oldA = $this->requestOtp($domainA);
+        $codeB = $this->requestOtp($domainB);
+        $otpA = CustomerEmailOtp::where('tenant_id', $tenantA->id)->latest('id')->firstOrFail();
+        $otpB = CustomerEmailOtp::where('tenant_id', $tenantB->id)->latest('id')->firstOrFail();
+        $this->assertNull($otpA->used_at);
+        $this->assertNull($otpB->used_at);
+        $this->assertTrue(Hash::check($oldA, $otpA->code_hash));
+        $this->assertTrue(Hash::check($codeB, $otpB->code_hash));
+        Mail::assertSent(CustomerLoginOtpMail::class, fn (CustomerLoginOtpMail $mail) => filled($mail->storeName));
+
+        $newA = $this->requestOtp($domainA);
+        $this->assertNotNull($otpA->fresh()->used_at);
+        $this->assertNull($otpB->fresh()->used_at);
+
+        $this->postJson($this->tenantUrl($domainA, 'customer/otp/verify'), [
+            'email' => self::EMAIL, 'code' => '000000',
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->assertSame(0, $otpB->fresh()->attempts);
+
+        $payloadA = $this->postJson($this->tenantUrl($domainA, 'customer/otp/verify'), [
+            'email' => self::EMAIL, 'code' => $newA,
+        ])->assertOk()->json();
+        $payloadB = $this->postJson($this->tenantUrl($domainB, 'customer/otp/verify'), [
+            'email' => self::EMAIL, 'code' => $codeB,
+        ])->assertOk()->json();
+
+        $this->assertSame($payloadA['account']['id'], $payloadB['account']['id']);
+        $this->assertNotNull($otpB->fresh()->used_at);
+        $this->assertDatabaseCount('customer_accounts', 1);
+        $this->postJson($this->tenantUrl($domainB, 'customer/otp/verify'), [
+            'email' => self::EMAIL, 'code' => $codeB,
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+    }
+
+    public function test_unscoped_legacy_and_other_shop_challenges_are_not_valid_here(): void
+    {
+        [$tenantA, $domainA] = $this->makeTenant();
+        [, $domainB] = $this->makeTenant();
+        $legacy = CustomerEmailOtp::create([
+            'email' => self::EMAIL, 'code_hash' => Hash::make('555555'), 'expires_at' => now()->addMinutes(5),
+        ]);
+        $codeA = $this->requestOtp($domainA);
+        foreach (['555555', $codeA] as $code) {
+            $this->postJson($this->tenantUrl($domainB, 'customer/otp/verify'), [
+                'email' => self::EMAIL, 'code' => $code,
+            ])->assertUnprocessable()->assertJsonValidationErrors('code');
+        }
+        $this->assertNull($legacy->fresh()->tenant_id);
+        $this->assertNull($legacy->fresh()->used_at);
+        $this->assertSame(0, $legacy->fresh()->attempts);
+        $otpA = CustomerEmailOtp::where('tenant_id', $tenantA->id)->firstOrFail();
+        $this->assertNull($otpA->used_at);
+        $this->assertSame(0, $otpA->attempts);
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson($this->tenantUrl($domainA, 'customer/otp/verify'), [
+                'email' => self::EMAIL, 'code' => '000000',
+            ])->assertUnprocessable()->assertJsonValidationErrors('code');
+        }
+        $this->assertSame(5, $otpA->fresh()->attempts);
+        $this->postJson($this->tenantUrl($domainA, 'customer/otp/verify'), [
+            'email' => self::EMAIL, 'code' => $codeA,
+        ])->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->assertDatabaseCount('customer_accounts', 0);
+    }
+
     public function test_customer_and_merchant_tokens_cannot_cross_apis(): void
     {
         [, $domain] = $this->makeTenant();
@@ -135,9 +205,10 @@ class CustomerAuthFlowTest extends TenantApiTestCase
 
     public function test_expired_otp_is_rejected(): void
     {
-        [, $domain] = $this->makeTenant();
+        [$tenant, $domain] = $this->makeTenant();
 
         CustomerEmailOtp::create([
+            'tenant_id' => $tenant->id,
             'email' => self::EMAIL,
             'code_hash' => Hash::make('123456'),
             'expires_at' => now()->subMinute(),

@@ -16,6 +16,7 @@ class CustomerLoginOtpMail extends Mailable
         public string $email,
         public string $code,
         public int $expiresInMinutes = 10,
+        public ?string $storeName = null,
     ) {}
 
     public function envelope(): Envelope
@@ -33,6 +34,7 @@ class CustomerLoginOtpMail extends Mailable
                 'email' => $this->email,
                 'code' => $this->code,
                 'expiresInMinutes' => $this->expiresInMinutes,
+                'storeName' => $this->storeName,
             ],
         );
     }

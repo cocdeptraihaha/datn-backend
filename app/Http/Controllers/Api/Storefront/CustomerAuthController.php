@@ -36,10 +36,12 @@ class CustomerAuthController extends Controller
 
         $email = Str::lower($validated['email']);
 
-        CustomerEmailOtp::where('email', $email)->whereNull('used_at')->update(['used_at' => now()]);
+        $tenantId = $this->otpTenantId();
+        CustomerEmailOtp::where('tenant_id', $tenantId)->where('email', $email)->whereNull('used_at')->update(['used_at' => now()]);
 
         $code = (string) random_int(100000, 999999);
         $otp = CustomerEmailOtp::create([
+            'tenant_id' => $tenantId,
             'email' => $email,
             'code_hash' => Hash::make($code),
             'expires_at' => now()->addMinutes(self::OTP_EXPIRES_IN_MINUTES),
@@ -47,7 +49,7 @@ class CustomerAuthController extends Controller
 
         try {
             Mail::to($email)->send(
-                new CustomerLoginOtpMail($email, $code, self::OTP_EXPIRES_IN_MINUTES)
+                new CustomerLoginOtpMail($email, $code, self::OTP_EXPIRES_IN_MINUTES, (string) (tenant('store_name') ?: $tenantId))
             );
         } catch (\Throwable $exception) {
             report($exception);
@@ -77,7 +79,8 @@ class CustomerAuthController extends Controller
 
         $email = Str::lower($validated['email']);
 
-        $otp = CustomerEmailOtp::where('email', $email)
+        $tenantId = $this->otpTenantId();
+        $otp = CustomerEmailOtp::where('tenant_id', $tenantId)->where('email', $email)
             ->whereNull('used_at')
             ->latest('id')
             ->first();
@@ -89,14 +92,16 @@ class CustomerAuthController extends Controller
         }
 
         if (! Hash::check($validated['code'], $otp->code_hash)) {
-            $otp->increment('attempts');
+            CustomerEmailOtp::whereKey($otp->id)->where('tenant_id', $tenantId)->whereNull('used_at')
+                ->where('expires_at', '>', now())->where('attempts', '<', self::OTP_MAX_ATTEMPTS)->increment('attempts');
 
             throw ValidationException::withMessages([
                 'code' => ['Mã đăng nhập không chính xác.'],
             ]);
         }
 
-        $claimed = CustomerEmailOtp::whereKey($otp->id)->whereNull('used_at')->update(['used_at' => now()]);
+        $claimed = CustomerEmailOtp::whereKey($otp->id)->where('tenant_id', $tenantId)->whereNull('used_at')
+            ->where('expires_at', '>', now())->where('attempts', '<', self::OTP_MAX_ATTEMPTS)->update(['used_at' => now()]);
         abort_unless($claimed === 1, 422, 'Mã đăng nhập đã được sử dụng.');
 
         $account = CustomerAccount::whereRaw('LOWER(email) = ?', [$email])->first();
@@ -139,6 +144,14 @@ class CustomerAuthController extends Controller
         $account?->tokens()->delete();
 
         return response()->json(['message' => 'Đã đăng xuất khỏi tất cả cửa hàng.']);
+    }
+
+    private function otpTenantId(): string
+    {
+        $tenantId = tenant('id');
+        abort_unless(is_string($tenantId) && $tenantId !== '', 404);
+
+        return $tenantId;
     }
 
     private function sessionPayload(CustomerAccount $account, Customer $customer): array

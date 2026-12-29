@@ -11,6 +11,7 @@ class CustomerEmailOtp extends Model
     use MassPrunable;
 
     protected $fillable = [
+        'tenant_id',
         'email',
         'code_hash',
         'attempts',
