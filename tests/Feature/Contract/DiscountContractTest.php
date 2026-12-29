@@ -16,6 +16,7 @@ class DiscountContractTest extends TenantApiTestCase
         'value',
         'min_requirement',
         'usage_limit',
+        'usage_limit_per_customer',
         'show_at_checkout',
         'start_date',
         'end_date',
@@ -49,12 +50,14 @@ class DiscountContractTest extends TenantApiTestCase
             'type' => 'fixed',
             'value' => 25000,
             'usage_limit' => 5,
+            'usage_limit_per_customer' => 2,
         ])->assertCreated();
 
         $this->assertSame(['data'], array_keys($response->json()));
         $this->assertJsonKeys($response, self::DISCOUNT_KEYS);
         $response->assertJsonPath('data.code', 'SAVE20');
         $response->assertJsonPath('data.value', 25000);
+        $response->assertJsonPath('data.usage_limit_per_customer', 2);
     }
 
     public function test_show_returns_a_single_discount(): void

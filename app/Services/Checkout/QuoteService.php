@@ -5,6 +5,7 @@ namespace App\Services\Checkout;
 use App\Exceptions\CheckoutException;
 use App\Models\Cart;
 use App\Models\CheckoutQuote;
+use App\Models\Customer;
 use App\Models\ProductVariant;
 use App\Services\Inventory\InventoryService;
 use App\Services\Payment\BankHubService;
@@ -28,7 +29,7 @@ class QuoteService
      *
      * @throws CheckoutException when the cart is empty, a line is ineligible or a coupon is invalid.
      */
-    public function compute(Cart $cart, ?string $couponCode, bool $lockCoupon = false): array
+    public function compute(Cart $cart, ?string $couponCode, bool $lockCoupon = false, ?Customer $customer = null, array $contact = []): array
     {
         $cart->loadMissing('items.variant.product');
         $items = $cart->items->sortBy('id')->values();
@@ -98,8 +99,8 @@ class QuoteService
         unset($line);
 
         $discount = $lockCoupon
-            ? $this->discounts->resolveLocked($couponCode, $subtotalDong)
-            : $this->discounts->resolve($couponCode, $subtotalDong);
+            ? $this->discounts->resolveLocked($couponCode, $subtotalDong, $customer, $contact)
+            : $this->discounts->resolve($couponCode, $subtotalDong, $customer, $contact);
         $discountDong = $discount['amount_dong'] ?? 0;
 
         $lineTotals = array_map(fn (array $line): int => $line['line_total_dong'], $lines);

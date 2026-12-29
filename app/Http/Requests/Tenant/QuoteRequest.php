@@ -16,6 +16,8 @@ class QuoteRequest extends FormRequest
         return [
             'session_id' => 'required|string',
             'coupon_code' => 'nullable|string|max:64',
+            'customer_email' => 'nullable|email|max:255',
+            'customer_phone' => 'nullable|string|max:32',
         ];
     }
 }

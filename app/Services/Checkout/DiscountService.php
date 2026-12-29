@@ -3,6 +3,7 @@
 namespace App\Services\Checkout;
 
 use App\Exceptions\CheckoutException;
+use App\Models\Customer;
 use App\Models\Discount;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,7 @@ final class DiscountService
      *
      * @throws CheckoutException
      */
-    public function resolveLocked(?string $code, int $subtotalDong): ?array
+    public function resolveLocked(?string $code, int $subtotalDong, ?Customer $customer = null, array $contact = []): ?array
     {
         $code = $code === null ? null : trim($code);
 
@@ -32,7 +33,7 @@ final class DiscountService
             throw new CheckoutException('discount_unknown', "Mã giảm giá \"{$code}\" không tồn tại.");
         }
 
-        return $this->resolve($code, $subtotalDong);
+        return $this->evaluate($exists, $subtotalDong, customer: $customer, contact: $contact);
     }
 
     /**
@@ -40,7 +41,7 @@ final class DiscountService
      *
      * @throws CheckoutException when the code is unknown, disabled or not applicable.
      */
-    public function resolve(?string $code, int $subtotalDong): ?array
+    public function resolve(?string $code, int $subtotalDong, ?Customer $customer = null, array $contact = []): ?array
     {
         $code = $code === null ? null : trim($code);
 
@@ -54,7 +55,7 @@ final class DiscountService
             throw new CheckoutException('discount_unknown', "Mã giảm giá \"{$code}\" không tồn tại.");
         }
 
-        return $this->evaluate($discount, $subtotalDong);
+        return $this->evaluate($discount, $subtotalDong, customer: $customer, contact: $contact);
     }
 
     /**
@@ -64,7 +65,7 @@ final class DiscountService
      *
      * @return array{code: string, amount_dong: int}|null
      */
-    public function bestPublicFor(int $subtotalDong, int $appliedDong = 0): ?array
+    public function bestPublicFor(int $subtotalDong, int $appliedDong = 0, ?Customer $customer = null, array $contact = []): ?array
     {
         $best = null;
         $minimumSaving = max(0, $appliedDong);
@@ -74,6 +75,7 @@ final class DiscountService
 
         $candidates = Discount::query()
             ->where('show_at_checkout', true)
+            ->when(! $this->contactIsUsable($contact), fn ($query) => $query->whereNull('usage_limit_per_customer'))
             ->select('discounts.*')
             ->selectSub(DB::table('discount_redemptions')->selectRaw('COUNT(*)')
                 ->whereColumn('discount_redemptions.discount_id', 'discounts.id'), 'redemption_count')
@@ -86,7 +88,7 @@ final class DiscountService
             }
 
             try {
-                $snapshot = $this->evaluate($candidate, $subtotalDong, (int) $candidate->getAttribute('redemption_count'));
+                $snapshot = $this->evaluate($candidate, $subtotalDong, (int) $candidate->getAttribute('redemption_count'), $customer, $contact);
             } catch (CheckoutException|\InvalidArgumentException) {
                 continue;
             }
@@ -103,7 +105,7 @@ final class DiscountService
         return $best;
     }
 
-    private function evaluate(Discount $discount, int $subtotalDong, ?int $used = null): array
+    private function evaluate(Discount $discount, int $subtotalDong, ?int $used = null, ?Customer $customer = null, array $contact = []): array
     {
         $code = $discount->code;
         // Validate the actual persisted value before treating it as a supported discount type.
@@ -141,6 +143,34 @@ final class DiscountService
             }
         }
 
+        if ($discount->usage_limit_per_customer !== null) {
+            if (! $this->contactIsUsable($contact)) {
+                throw new CheckoutException('discount_contact_required', 'Vui lòng nhập email và số điện thoại hợp lệ để sử dụng mã giảm giá này.');
+            }
+
+            $email = mb_strtolower(trim((string) $contact['customer_email']));
+            $phones = $this->phoneVariants((string) $contact['customer_phone']);
+            // Existing order contacts, not an unverified account association.
+            // OR counts a matching redemption just once even if both fields
+            // match; authenticated account ownership additionally remains stable.
+            $phoneExpression = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(TRIM(orders.customer_phone), ' ', ''), '+', ''), '-', ''), '.', ''), '(', ''), ')', '')";
+            $usedByCustomer = DB::table('discount_redemptions')
+                ->join('orders', 'orders.id', '=', 'discount_redemptions.order_id')
+                ->where('discount_redemptions.discount_id', $discount->id)
+                ->where(function ($query) use ($email, $phones, $phoneExpression, $customer) {
+                    $query->whereRaw('LOWER(TRIM(orders.customer_email)) = ?', [$email])
+                        ->orWhereRaw($phoneExpression.' IN ('.implode(',', array_fill(0, count($phones), '?')).')', $phones);
+                    if ($customer?->customer_account_id !== null) {
+                        $query->orWhere('orders.customer_id', $customer->id);
+                    }
+                })
+                ->count();
+
+            if ($usedByCustomer >= $discount->usage_limit_per_customer) {
+                throw new CheckoutException('discount_customer_limit_reached', 'Bạn đã hết lượt sử dụng mã giảm giá này.');
+            }
+        }
+
         $valueCents = Money::toCents($discount->value);
 
         $amountDong = $type === 'percentage'
@@ -157,9 +187,34 @@ final class DiscountService
             'value' => (string) $discount->value,
             'amount_dong' => $amountDong,
             'usage_limit' => $discount->usage_limit,
+            'usage_limit_per_customer' => $discount->usage_limit_per_customer,
             'used_before' => $discount->usage_limit === null ? null : $used,
             'resolved_at' => $now->toIso8601String(),
         ];
+    }
+
+    private function contactIsUsable(array $contact): bool
+    {
+        $email = trim((string) ($contact['customer_email'] ?? ''));
+        $phone = trim((string) ($contact['customer_phone'] ?? ''));
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+            && preg_match('/^\+?[0-9 ().-]+$/D', $phone) === 1
+            && preg_match('/^\d{8,15}$/D', preg_replace('/\D/', '', $phone) ?? '') === 1;
+    }
+
+    /** @return list<string> */
+    private function phoneVariants(string $phone): array
+    {
+        $digits = preg_replace('/\D/', '', $phone) ?? '';
+        $variants = [$digits];
+        if (preg_match('/^0\d{9,10}$/D', $digits) === 1) {
+            $variants[] = '84'.substr($digits, 1);
+        } elseif (preg_match('/^84\d{9,10}$/D', $digits) === 1) {
+            $variants[] = '0'.substr($digits, 2);
+        }
+
+        return $variants;
     }
 
     public static function percentageOf(int $subtotalDong, int $valueCents): int

@@ -52,7 +52,7 @@ class OrderPlacementService
                     throw new CheckoutException('cart_empty', 'Giỏ hàng trống hoặc không tồn tại');
                 }
 
-                $computed = $this->quotes->compute($cart, $couponCode, true);
+                $computed = $this->quotes->compute($cart, $couponCode, true, $customer, $intent);
 
                 if ($quote !== null && ! $this->quotes->isCurrent($quote, $computed)) {
                     $fresh = $this->quotes->persist($computed, $sessionId);

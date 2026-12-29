@@ -60,7 +60,9 @@ class CheckoutController extends Controller
             throw ValidationException::withMessages(['session_id' => ['Giỏ hàng trống hoặc không tồn tại']]);
         }
 
-        return $this->respondQuote(fn () => $this->quotes->compute($cart, $validated['coupon_code'] ?? null), $sessionId);
+        $customer = $this->resolveCheckoutCustomer($request);
+
+        return $this->respondQuote(fn () => $this->quotes->compute($cart, $validated['coupon_code'] ?? null, customer: $customer, contact: $validated), $sessionId, $customer, $validated);
     }
 
     public function placeOrder(PlaceOrderRequest $request): JsonResponse
@@ -237,7 +239,7 @@ class CheckoutController extends Controller
         return $this->customers->tenantCustomerFor($account);
     }
 
-    private function respondQuote(callable $compute, string $sessionId): JsonResponse
+    private function respondQuote(callable $compute, string $sessionId, ?Customer $customer = null, array $contact = []): JsonResponse
     {
         try {
             $computed = $compute();
@@ -246,7 +248,7 @@ class CheckoutController extends Controller
 
             // Suggestions are optional: rollout lag in one tenant must not block checkout.
             try {
-                $suggestion = $this->discounts->bestPublicFor($computed['subtotal_dong'], $computed['discount_dong']);
+                $suggestion = $this->discounts->bestPublicFor($computed['subtotal_dong'], $computed['discount_dong'], $customer, $contact);
             } catch (QueryException $exception) {
                 report($exception);
                 $suggestion = null;

@@ -16,6 +16,7 @@ class Discount extends Model
         'value',
         'min_requirement',
         'usage_limit',
+        'usage_limit_per_customer',
         'show_at_checkout',
         'start_date',
         'end_date',
@@ -23,6 +24,7 @@ class Discount extends Model
 
     protected $casts = [
         'show_at_checkout' => 'boolean',
+        'usage_limit_per_customer' => 'integer',
         'start_date' => 'datetime',
         'end_date' => 'datetime',
     ];
