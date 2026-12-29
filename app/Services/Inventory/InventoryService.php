@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\ProductVariant;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -25,7 +26,20 @@ class InventoryService
             $level = $this->lockedLevel($locationId, $variantId, 0);
 
             $level->$type += $qty;
+            if ($level->on_hand < 0 || $level->committed < 0) {
+                throw ValidationException::withMessages([
+                    'qty' => 'Số lượng tồn kho và số lượng đã giữ không được âm.',
+                ]);
+            }
+
             $level->available = $level->on_hand - $level->committed;
+
+            if ($level->available < 0) {
+                throw ValidationException::withMessages([
+                    'qty' => 'Không thể điều chỉnh vì số lượng tồn kho sẽ thấp hơn số lượng đã giữ cho đơn hàng.',
+                ]);
+            }
+
             $level->save();
 
             if ($type === 'on_hand') {
