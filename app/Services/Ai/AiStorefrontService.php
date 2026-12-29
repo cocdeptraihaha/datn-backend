@@ -27,7 +27,7 @@ class AiStorefrontService
     ) {}
 
     /**
-     * @return array{kind: string, answer: string, products: array<int, array<string, mixed>>, topic: string|null, _context?: array{query:string, budget:array{min_price:?int,max_price:?int,min_exclusive:bool,max_exclusive:bool},category_id:?int}}
+     * @return array{kind: string, answer: string, products: array<int, array<string, mixed>>, topic: string|null, _context?: array{query:string, budget:array{min_price:?int,max_price:?int,min_exclusive:bool,max_exclusive:bool},category_id:int|array<int,int>|null}}
      */
     public function chat(string $message, ?array $context = null, bool $contextInvalid = false): array
     {
@@ -187,7 +187,7 @@ class AiStorefrontService
     {
         $ids = $context['ids'];
         $categoryId = $context['category_id'];
-        if ($categoryId !== null && $this->categories->fresh($categoryId) === null) {
+        if ($categoryId !== null && $this->categoryNames($categoryId) === null) {
             return null;
         }
         $builder = Product::query()->where('is_active', true)->whereIn('id', $ids);
@@ -284,7 +284,7 @@ class AiStorefrontService
         return $this->remember($result, $context['query'], $context['budget'], $context['category_id']);
     }
 
-    private function remember(array $result, string $query, array $budget, ?int $categoryId = null): array
+    private function remember(array $result, string $query, array $budget, int|array|null $categoryId = null): array
     {
         if (($result['kind'] === 'answer' && $result['products'] !== []) || ($result['kind'] === 'empty' && $result['topic'] === 'product_search')) {
             $result['_context'] = ['query' => $query, 'budget' => $budget, 'category_id' => $categoryId];
@@ -296,7 +296,7 @@ class AiStorefrontService
     /**
      * @return array{kind: string, answer: string, products: array<int, array<string, mixed>>, topic: string|null}
      */
-    private function searchAnswer(string $query, array $budget, ?int $categoryId = null, ?int $assumed = null, bool $explicitBrowse = false): array
+    private function searchAnswer(string $query, array $budget, int|array|null $categoryId = null, ?int $assumed = null, bool $explicitBrowse = false): array
     {
         if (! $explicitBrowse && $query === '' && ! AiStorefrontBudget::hasBound($budget) && $categoryId === null) {
             return $this->refuse(AiGuard::REFUSAL_AMBIGUOUS);
@@ -304,7 +304,7 @@ class AiStorefrontService
         if (! AiStorefrontBudget::validFilter($budget)) {
             return $this->invalidBudget();
         }
-        $category = $categoryId === null ? null : $this->categories->fresh($categoryId);
+        $category = $categoryId === null ? null : $this->categoryNames($categoryId);
         if ($categoryId !== null && $category === null) {
             return $this->refuse('Danh mục này không còn sản phẩm đang bán. Vui lòng chọn danh mục khác.');
         }
@@ -321,7 +321,7 @@ class AiStorefrontService
         }
         $parts = [];
         if ($category !== null) {
-            $parts[] = 'danh mục '.$this->guard->sanitizeUntrusted($category->name);
+            $parts[] = 'danh mục '.implode(', ', $category);
         }
         if ($budget['min_price'] !== null) {
             $parts[] = 'giá thấp nhất '.($budget['min_exclusive'] ? 'trên ' : 'từ ').$this->price((float) $budget['min_price']);
@@ -440,7 +440,7 @@ class AiStorefrontService
         return $this->remember($this->similarFrom($source, $budget), '', $budget);
     }
 
-    private function similarFrom(Product $source, array $budget, ?int $categoryId = null): array
+    private function similarFrom(Product $source, array $budget, int|array|null $categoryId = null): array
     {
         $ids = array_values(array_filter(array_unique(array_map(
             fn (array $row): int => (int) ($row['id'] ?? 0),
@@ -488,7 +488,7 @@ class AiStorefrontService
     /**
      * @return array<int, Product>
      */
-    private function findMatchingProducts(string $query, array $budget, ?int $categoryId): array
+    private function findMatchingProducts(string $query, array $budget, int|array|null $categoryId): array
     {
         $relations = ['thumbnail.media', 'images.media'];
 
@@ -559,11 +559,29 @@ class AiStorefrontService
         return (float) ($product->getAttribute('ai_display_price') ?? $product->base_price);
     }
 
+    /** @param int|array<int,int> $scope
+     * @return array<int,string>|null
+     */
+    private function categoryNames(int|array $scope): ?array
+    {
+        $names = [];
+        foreach ((array) $scope as $root) {
+            $category = $this->categories->fresh($root);
+            if ($category === null) {
+                return null;
+            }
+            $names[] = $this->guard->sanitizeUntrusted($category->name);
+        }
+
+        return $names;
+    }
+
     /** @param Builder<Product> $builder */
-    private function applyCategory(Builder $builder, ?int $categoryId): void
+    private function applyCategory(Builder $builder, int|array|null $categoryId): void
     {
         if ($categoryId !== null) {
-            $builder->whereRaw(CategoryHierarchy::productPredicate(), [$categoryId]);
+            $roots = (array) $categoryId;
+            $builder->whereRaw(CategoryHierarchy::productPredicate(rootCount: count($roots)), $roots);
         }
     }
 

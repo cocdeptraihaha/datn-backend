@@ -80,7 +80,7 @@ SQL
      * with competing branches or a mixed parent ("Quần & Chân váy") asks
      * the customer to choose, rather than extending the filter arbitrarily.
      *
-     * @return array{category_id:int|null,residual:string,clarify:string|null}
+     * @return array{category_id:int|array<int,int>|null,residual:string,clarify:string|null}
      */
     public function resolve(string $query, array $catalog): array
     {
@@ -131,7 +131,9 @@ SQL
                     }
                 }
                 if ($mixed) {
-                    return $this->clarify($pants);
+                    return count($pants) > 0 && count($pants) <= AiStorefrontContext::MAX_CATEGORY_ROOTS
+                        ? ['category_id' => array_column($pants, 'id'), 'residual' => $this->removeCategoryWording($residual), 'clarify' => null]
+                        : $this->clarify($pants);
                 }
             }
 
@@ -160,6 +162,16 @@ SQL
 
         if (count($partial) === 1) {
             return ['category_id' => $partial[0]['id'], 'residual' => '', 'clarify' => null];
+        }
+        // A generic type can match several sibling branches of one mixed group.
+        // Resolve only those branches, not the whole parent (which may contain
+        // unrelated products), and keep unrelated/independent groups ambiguous.
+        if (count($partial) > 1 && count($partial) <= AiStorefrontContext::MAX_CATEGORY_ROOTS) {
+            $parents = array_unique(array_column($partial, 'parent_id'));
+            if (count($parents) === 1 && $parents[0] !== null && count($mixed) === 1
+                && in_array($parents[0], array_column($mixed, 'id'), true)) {
+                return ['category_id' => array_column($partial, 'id'), 'residual' => '', 'clarify' => null];
+            }
         }
         if ($partial !== [] || $mixed !== []) {
             return $this->clarify($partial !== [] ? $partial : $mixed);

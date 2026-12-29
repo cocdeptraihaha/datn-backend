@@ -22,6 +22,8 @@ final class AiStorefrontContext
 
     public const MAX_RESULTS = 8;
 
+    public const MAX_CATEGORY_ROOTS = 12;
+
     public function __construct(private readonly AiGuard $guard) {}
 
     public function actor(Request $request): string
@@ -55,10 +57,10 @@ final class AiStorefrontContext
      * @param  array<int, int>  $ids
      * @param  array{min_price:?int,max_price:?int,min_exclusive:bool,max_exclusive:bool}  $budget
      */
-    public function issue(string $session, string $actor, array $ids, string $query, array $budget, ?int $categoryId = null): ?string
+    public function issue(string $session, string $actor, array $ids, string $query, array $budget, int|array|null $categoryId = null): ?string
     {
         $ids = array_values(array_unique($ids));
-        if (! $this->validIds($ids) || ! $this->validQuery($query) || ! AiStorefrontBudget::validFilter($budget) || ($categoryId !== null && $categoryId <= 0)) {
+        if (! $this->validIds($ids) || ! $this->validQuery($query) || ! AiStorefrontBudget::validFilter($budget) || ! $this->validCategoryScope($categoryId)) {
             return null;
         }
 
@@ -79,7 +81,7 @@ final class AiStorefrontContext
      * Unrecognized, tampered, wrong-tenant/account/session or expired
      * receipts are treated as missing context, never trusted as IDs.
      *
-     * @return array{ids: array<int, int>, query: string, budget: array{min_price:?int,max_price:?int,min_exclusive:bool,max_exclusive:bool}, category_id:?int}|null
+     * @return array{ids: array<int, int>, query: string, budget: array{min_price:?int,max_price:?int,min_exclusive:bool,max_exclusive:bool}, category_id:int|array<int,int>|null}|null
      */
     public function read(?string $receipt, string $session, string $actor): ?array
     {
@@ -103,7 +105,7 @@ final class AiStorefrontContext
             || ! $this->validIds($data['ids'] ?? null)
             || ! $this->validQuery($data['query'] ?? null)
             || ! array_key_exists('budget', $data)
-            || (($data['category_id'] ?? null) !== null && (! is_int($data['category_id']) || $data['category_id'] <= 0))) {
+            || ! $this->validCategoryScope($data['category_id'] ?? null)) {
             return null;
         }
 
@@ -119,6 +121,23 @@ final class AiStorefrontContext
         }
 
         return ['ids' => $data['ids'], 'query' => $data['query'], 'budget' => $budget, 'category_id' => $data['category_id'] ?? null];
+    }
+
+    private function validCategoryScope(mixed $scope): bool
+    {
+        if ($scope === null || (is_int($scope) && $scope > 0)) {
+            return true;
+        }
+        if (! is_array($scope) || ! array_is_list($scope) || $scope === [] || count($scope) > self::MAX_CATEGORY_ROOTS) {
+            return false;
+        }
+        foreach ($scope as $id) {
+            if (! is_int($id) || $id <= 0) {
+                return false;
+            }
+        }
+
+        return count(array_unique($scope)) === count($scope);
     }
 
     private function validIds(mixed $ids): bool

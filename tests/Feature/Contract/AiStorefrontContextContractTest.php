@@ -351,29 +351,51 @@ class AiStorefrontContextContractTest extends TenantApiTestCase
         Http::assertNothingSent();
     }
 
-    public function test_mixed_category_parent_requires_disambiguation_instead_of_returning_skirts(): void
+    public function test_mixed_category_partial_browses_matching_siblings_and_preserves_scope(): void
     {
         [, , $domain] = $this->enabledShop();
-        $mixed = Category::create(['name' => 'Quần & Chân váy', 'slug' => 'quan-chan-vay']);
-        $shorts = Category::create(['name' => 'Quần short', 'slug' => 'quan-short', 'parent_id' => $mixed->id]);
-        $long = Category::create(['name' => 'Quần dài', 'slug' => 'quan-dai', 'parent_id' => $mixed->id]);
-        $skirts = Category::create(['name' => 'Chân váy', 'slug' => 'chan-vay', 'parent_id' => $mixed->id]);
-        foreach ([$shorts, $long, $skirts] as $category) {
-            Product::create(['name' => $category->name, 'slug' => (string) Str::uuid(), 'base_price' => 250000, 'category_id' => $category->id, 'is_active' => true]);
-        }
+        $mixed = Category::create(['name' => 'Quần & Chân váy', 'slug' => 'bottoms']);
+        $shorts = Category::create(['name' => 'Quần short', 'slug' => 'shorts', 'parent_id' => $mixed->id]);
+        $long = Category::create(['name' => 'Quần dài', 'slug' => 'pants', 'parent_id' => $mixed->id]);
+        $skirts = Category::create(['name' => 'Chân váy', 'slug' => 'skirts', 'parent_id' => $mixed->id]);
+        $denim = Category::create(['name' => 'Denim', 'slug' => 'denim', 'parent_id' => $long->id]);
+        $shirts = Category::create(['name' => 'Áo', 'slug' => 'tops']);
+        $make = fn ($category, $price, $name) => Product::create(['name' => $name, 'slug' => (string) Str::uuid(), 'base_price' => $price, 'category_id' => $category->id, 'is_active' => true]);
+        $s = $make($shorts, 100000, 'Mẫu Shorts');
+        $l = $make($denim, 150000, 'Mẫu Denim');
+        $equal = $make($long, 200000, 'Mẫu Equal');
+        $high = $make($shorts, 250000, 'Mẫu Higher');
+        $skirt = $make($skirts, 90000, 'Mẫu Skirt');
+        $shirt = $make($shirts, 300000, 'Mẫu Shirt');
         $session = (string) Str::uuid();
-        $response = $this->message($domain, 'quần trên 200k', $session)->assertOk()
-            ->assertJsonPath('data.kind', 'refusal')->assertJsonCount(0, 'data.products');
+        $response = $this->message($domain, 'quần dưới 200', $session)->assertOk();
+        $this->assertSame([$s->id, $l->id], array_column($response->json('data.products'), 'id'));
+        $this->assertStringContainsString('200.000', $response->json('data.answer'));
         $this->assertStringContainsString('Quần short', $response->json('data.answer'));
         $this->assertStringContainsString('Quần dài', $response->json('data.answer'));
         $this->assertStringNotContainsString('Chân váy', $response->json('data.answer'));
-        $this->message($domain, 'quần short trên 200k', $session)->assertOk()->assertJsonCount(1, 'data.products');
+        $rank = app(ProductSearchService::class)->rank('Mẫu', ['category_id' => [$shorts->id, $long->id], 'max_price' => 200000, 'max_exclusive' => true, 'display_price' => true]);
+        $this->assertEqualsCanonicalizing([$s->id, $l->id], $rank['ids']);
+        $receipt = $response->json('data.context_token');
+        $this->assertIsString($receipt);
+        $this->assertSame([$equal->id, $high->id], array_column($this->message($domain, 'từ 200k', $session, $receipt)->assertOk()->json('data.products'), 'id'));
+        $this->assertSame([$shirt->id], array_column($this->message($domain, 'Còn áo thì sao', $session, $receipt)->assertOk()->json('data.products'), 'id'));
+        $this->assertSame([$s->id], array_column($this->message($domain, 'quần short dưới 200k', $session)->assertOk()->json('data.products'), 'id'));
+        $this->assertSame([$skirt->id, $s->id, $l->id], array_column($this->message($domain, 'Quần & chân váy dưới 200k', $session)->assertOk()->json('data.products'), 'id'));
 
-        // Even a legacy root named exactly Quần must not pull in its
-        // unrelated Chân váy child for an underspecified pants request.
+        // Legacy mixed descendants are still excluded from an underspecified pants request.
         $pants = Category::create(['name' => 'Quần', 'slug' => 'quan']);
         Category::whereIn('id', [$shorts->id, $long->id, $skirts->id])->update(['parent_id' => $pants->id]);
-        $this->message($domain, 'quần trên 200k', $session)->assertOk()
+        $this->assertSame([$s->id, $l->id], array_column($this->message($domain, 'quần dưới 200', $session)->assertOk()->json('data.products'), 'id'));
+
+        // Matching independent branches must not be combined automatically.
+        $one = Category::create(['name' => 'Giày thể thao', 'slug' => 'sneakers']);
+        $two = Category::create(['name' => 'Giày công sở', 'slug' => 'formal']);
+        $make($one, 100000, 'Sneaker');
+        $make($two, 100000, 'Formal');
+        $this->message($domain, 'giày dưới 200', $session)->assertOk()->assertJsonPath('data.kind', 'refusal')->assertJsonCount(0, 'data.products');
+        [, , $foreignDomain] = $this->enabledShop();
+        $this->message($foreignDomain, 'dưới 100k', $session, $receipt)->assertOk()
             ->assertJsonPath('data.kind', 'refusal')->assertJsonCount(0, 'data.products');
         Http::assertNothingSent();
     }

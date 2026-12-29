@@ -202,7 +202,9 @@ class ProductSearchService
 
     private function normalizeFilters(array $filters): array
     {
-        $categoryId = CategoryHierarchy::resolveFilter($filters);
+        $categoryId = is_array($filters['category_id'] ?? null)
+            ? $filters['category_id']
+            : CategoryHierarchy::resolveFilter($filters);
 
         $normalized = $categoryId === null ? [] : ['category_id' => $categoryId];
         foreach (['min_price', 'max_price', 'min_exclusive', 'max_exclusive'] as $key) {

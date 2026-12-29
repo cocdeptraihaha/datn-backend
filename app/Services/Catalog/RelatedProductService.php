@@ -149,7 +149,8 @@ class RelatedProductService
     private function applyFilters(Builder $query, array $filters): void
     {
         if (isset($filters['category_id'])) {
-            $query->whereRaw(CategoryHierarchy::productPredicate(), [(int) $filters['category_id']]);
+            $roots = (array) $filters['category_id'];
+            $query->whereRaw(CategoryHierarchy::productPredicate(rootCount: count($roots)), $roots);
         }
         $price = ProductPriceFilter::qualified($filters);
         if ($price['clauses'] !== []) {

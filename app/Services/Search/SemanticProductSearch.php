@@ -35,8 +35,8 @@ class SemanticProductSearch
         $whereBindings = [$this->modelVersion()];
 
         if (isset($filters['category_id'])) {
-            $where[] = CategoryHierarchy::productPredicate(qualified: true);
-            $whereBindings[] = (int) $filters['category_id'];
+            $where[] = CategoryHierarchy::productPredicate(qualified: true, rootCount: count((array) $filters['category_id']));
+            array_push($whereBindings, ...(array) $filters['category_id']);
         }
 
         $price = ProductPriceFilter::qualified($filters);
@@ -84,8 +84,8 @@ SQL;
         $bindings = [$this->modelVersion()];
 
         if (isset($filters['category_id'])) {
-            $sql .= ' AND '.CategoryHierarchy::productPredicate(qualified: true);
-            $bindings[] = (int) $filters['category_id'];
+            $sql .= ' AND '.CategoryHierarchy::productPredicate(qualified: true, rootCount: count((array) $filters['category_id']));
+            array_push($bindings, ...(array) $filters['category_id']);
         }
 
         $price = ProductPriceFilter::qualified($filters);

@@ -41,13 +41,15 @@ final class CategoryHierarchy
      * UNION ALL) visits each category once, even for a malformed legacy cycle.
      * PostgreSQL and SQLite both support recursive CTEs in an IN subquery.
      */
-    public static function productPredicate(bool $qualified = false): string
+    public static function productPredicate(bool $qualified = false, int $rootCount = 1): string
     {
         $column = $qualified ? 'p.category_id' : 'category_id';
 
-        return $column.' IN ('.<<<'SQL'
+        $placeholders = implode(',', array_fill(0, max(1, $rootCount), '?'));
+
+        return $column.' IN ('.<<<SQL
 WITH RECURSIVE category_descendants(id) AS (
-    SELECT id FROM categories WHERE id = ?
+    SELECT id FROM categories WHERE id IN ({$placeholders})
     UNION
     SELECT child.id
     FROM categories AS child
