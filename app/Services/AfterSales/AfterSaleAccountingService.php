@@ -51,21 +51,24 @@ class AfterSaleAccountingService
     public function lineNetDong(OrderItem $item): int
     {
         $net = (int) ($item->line_net_dong ?? 0);
+        $totalDong = max(0, Money::centsToDong(Money::toCents((string) ($item->total ?? '0'))));
+        $discount = max(0, (int) ($item->discount_dong ?? 0));
+        $paid = max(0, $totalDong - $discount);
 
         if ($net > 0) {
-            return $net;
+            return min($net, $paid);
         }
 
-        $totalDong = Money::centsToDong(Money::toCents((string) ($item->total ?? '0')));
-        $discount = (int) ($item->discount_dong ?? 0);
-        $net = max(0, $totalDong - $discount);
-
-        if ($net === 0) {
-            $priceDong = Money::centsToDong(Money::toCents((string) ($item->price ?? '0')));
-            $net = max(0, $priceDong * max(0, (int) $item->quantity));
+        if ($net < 0 || $discount > 0) {
+            // A zero net with a recorded discount is not a missing snapshot.
+            // Never refund a free line (or over-credit inconsistent metadata).
+            return 0;
         }
 
-        return $net;
+        // The migration added both fields with a zero default. Older paid
+        // rows can lack both snapshots; use their persisted gross total,
+        // never reconstruct money from a catalogue/unit price.
+        return $paid;
     }
 
     public function linePaidForQuantity(OrderItem $item, int $quantity): int
@@ -281,9 +284,36 @@ class AfterSaleAccountingService
         return $held;
     }
 
+    /**
+     * Confirmed monetary facts take precedence over a stale order status.
+     * Pending/approved obligations are not equivalent to transferred money.
+     *
+     * @param  array{paid_dong:int, confirmed_dong:int, held_dong:int, refundable_dong:int}|null  $totals
+     */
+    public function isFullyRefunded(Order $order, ?array $totals = null): bool
+    {
+        $totals ??= $this->refundTotals($order);
+
+        return $totals['paid_dong'] > 0 && $totals['confirmed_dong'] >= $totals['paid_dong'];
+    }
+
     public function availableRefundDong(Order $order, ?int $excludeRequestId = null): int
     {
         return $this->refundTotals($order, $excludeRequestId)['refundable_dong'];
+    }
+
+    /** @return array{max_received_dong:int, available_dong:int} */
+    public function receivedRefundLimits(Order $order, AfterSaleRequest $request): array
+    {
+        $received = [];
+        foreach ($request->items()->get() as $item) {
+            $received[(int) $item->order_item_id] = (int) ($item->received_quantity ?? 0);
+        }
+
+        return [
+            'max_received_dong' => $this->maxRefundForItemQuantities($order, $received),
+            'available_dong' => $this->availableRefundDong($order, $request->id),
+        ];
     }
 
     public function isSandbox(Order $order): bool

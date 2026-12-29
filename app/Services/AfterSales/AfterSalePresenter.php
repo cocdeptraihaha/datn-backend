@@ -6,10 +6,14 @@ use App\Models\AfterSaleEvidence;
 use App\Models\AfterSaleRequest;
 use App\Models\AfterSaleRequestEvent;
 use App\Models\AfterSaleRequestItem;
+use App\Models\OrderRefund;
 
 class AfterSalePresenter
 {
-    public function __construct(private readonly AfterSaleEvidenceService $evidence) {}
+    public function __construct(
+        private readonly AfterSaleEvidenceService $evidence,
+        private readonly AfterSaleAccountingService $accounting,
+    ) {}
 
     /**
      * @param  array{type?:string, customer_id?:int|null, role?:string|null, user_id?:int|null, permissions?:array<int,string>}  $viewer
@@ -44,6 +48,14 @@ class AfterSalePresenter
                 'reference' => $canSeeRefundDetail ? $request->refund->reference : null,
                 'proof_note' => $canSeeRefundDetail ? $request->refund->proof_note : null,
                 'confirmed_at' => $request->refund->confirmed_at?->toIso8601String(),
+                'can_resend_recipient_link' => $isOwner
+                    && $request->isRefundType()
+                    && $request->status === AfterSaleRequest::STATUS_WAITING_REFUND
+                    && $request->refund->status === OrderRefund::APPROVED
+                    && (int) $request->refund->after_sale_request_id === (int) $request->id
+                    && (int) $request->refund->order_id === (int) $request->order_id
+                    && (int) $request->refund->amount_dong > 0
+                    && blank($request->bank_account_number),
             ];
         }
 
@@ -126,6 +138,14 @@ class AfterSalePresenter
             'created_at' => $event->created_at?->toIso8601String(),
         ])->all();
 
+        $allowedActions = $this->allowedActions($request, $viewer);
+        $conversionMaxRefund = null;
+
+        if (in_array('propose_conversion', $allowedActions, true) && $request->order !== null) {
+            $limits = $this->accounting->receivedRefundLimits($request->order, $request);
+            $conversionMaxRefund = max(0, min($limits['max_received_dong'], $limits['available_dong']));
+        }
+
         return [
             'id' => (int) $request->id,
             'request_number' => (string) $request->request_number,
@@ -160,10 +180,11 @@ class AfterSalePresenter
             'refund' => $refund,
             'exchange_order' => $exchangeOrder,
             'conversion' => $conversion,
+            'conversion_max_refund_dong' => $conversionMaxRefund,
             'reconciliation_required' => (bool) $request->reconciliation_required,
             'reconciliation_note' => $request->reconciliation_note,
             'transfer_instructions' => $transferInstructions,
-            'allowed_actions' => $this->allowedActions($request, $viewer),
+            'allowed_actions' => $allowedActions,
             'history' => $history,
             'created_at' => $request->created_at?->toIso8601String(),
             'updated_at' => $request->updated_at?->toIso8601String(),
@@ -232,11 +253,18 @@ class AfterSalePresenter
             return $actions;
         }
 
+        $exchangeFullyRefunded = $request->type === AfterSaleRequest::TYPE_EXCHANGE
+            && in_array($request->status, [AfterSaleRequest::STATUS_PENDING, AfterSaleRequest::STATUS_WAITING_REPLACEMENT_SHIP], true)
+            && $request->order !== null
+            && $this->accounting->isFullyRefunded($request->order);
+
         if ($request->status === AfterSaleRequest::STATUS_PENDING) {
             $canDecide = $request->isRefundType() ? $isOwner : $has('returns.process');
 
             if ($canDecide) {
-                $actions[] = 'accept';
+                if (! $exchangeFullyRefunded) {
+                    $actions[] = 'accept';
+                }
                 $actions[] = 'reject';
             }
         }
@@ -254,7 +282,8 @@ class AfterSalePresenter
 
         if ($request->type === AfterSaleRequest::TYPE_EXCHANGE) {
             if ($request->status === AfterSaleRequest::STATUS_WAITING_REPLACEMENT_SHIP
-                && $request->conversion_status !== 'pending') {
+                && $request->conversion_status !== 'pending'
+                && ! $exchangeFullyRefunded) {
                 if ($isOwner) {
                     $actions[] = 'propose_conversion';
                 }
@@ -271,7 +300,9 @@ class AfterSalePresenter
 
         if ($request->isRefundType() && $isOwner) {
             if ($request->status === AfterSaleRequest::STATUS_WAITING_REFUND) {
-                $actions[] = 'adjust_refund_amount';
+                if ($request->conversion_status !== 'accepted') {
+                    $actions[] = 'adjust_refund_amount';
+                }
                 $actions[] = 'start_refund';
             }
 

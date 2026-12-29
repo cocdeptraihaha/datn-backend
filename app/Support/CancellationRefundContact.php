@@ -7,8 +7,8 @@ use App\Models\Order;
 use App\Models\Tenant;
 
 /**
- * Resolve only a contact that can sign in and access this order.
- * Never use a guest customer profile email: it may be reused by phone.
+ * A linked buyer's verified login email takes precedence over a checkout
+ * contact. Never source guest contact from a profile found by telephone.
  */
 final class CancellationRefundContact
 {
@@ -28,14 +28,21 @@ final class CancellationRefundContact
         $email = $accountId === null
             ? $order->customer_email
             : CustomerAccount::query()->find($accountId)?->email;
-
         if (! is_string($email) || filter_var(trim($email), FILTER_VALIDATE_EMAIL) === false) {
             return null;
         }
 
-        return [
-            'email' => trim($email),
-            'url' => $storeUrl.'/account?'.http_build_query(['order' => $order->order_number], '', '&', PHP_QUERY_RFC3986),
-        ];
+        return ['email' => trim($email), 'url' => $storeUrl];
+    }
+
+    /** A legacy alias is not proof of control of an external domain. */
+    public static function supportsRecipientLink(string $storeUrl): bool
+    {
+        $domain = parse_url($storeUrl, PHP_URL_HOST);
+
+        return is_string($domain) && TenantDomains::isCurrentRootSubdomain($domain)
+            && filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false
+            && ($storeUrl === TenantStoreUrl::forDomain($domain))
+            && (str_starts_with($storeUrl, 'https://') || str_ends_with($domain, '.localhost'));
     }
 }

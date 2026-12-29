@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\Storefront\CustomerOrderActionController;
 use App\Http\Controllers\Api\Storefront\InfoController;
 use App\Http\Controllers\Api\Storefront\PaymentResumeController;
 use App\Http\Controllers\Api\Storefront\ProductController;
+use App\Http\Controllers\Api\Storefront\RefundRecipientLinkController;
 use App\Http\Controllers\Api\Storefront\ReviewController;
 use App\Http\Controllers\Api\Storefront\SitePageController;
 use App\Http\Controllers\Api\Tenant\InvoiceController;
@@ -31,6 +32,10 @@ Route::middleware([
     PreventAccessFromCentralDomains::class,
     'platform.maintenance:storefront',
 ])->prefix('api')->group(function () {
+    Route::prefix('refund-recipient-links')->middleware('throttle:refund-recipient')->group(function () {
+        Route::post('/inspect', [RefundRecipientLinkController::class, 'inspect']);
+        Route::post('/submit', [RefundRecipientLinkController::class, 'submit']);
+    });
     Route::get('/tenant-info', [InfoController::class, 'show']);
     Route::get('/shop-info', [InfoController::class, 'show']);
     Route::get('/storefront-status', [InfoController::class, 'status']);

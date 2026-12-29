@@ -5,8 +5,10 @@ namespace App\Services\AfterSales;
 use App\Mail\AfterSaleRequestMail;
 use App\Models\AfterSaleRequest;
 use App\Models\AfterSaleRequestEvent;
+use App\Models\OrderRefund;
 use App\Models\User;
 use App\Models\UserTenant;
+use App\Services\Orders\RefundRecipientLinkService;
 use Illuminate\Support\Facades\Mail;
 
 class AfterSaleNotificationService
@@ -68,6 +70,18 @@ class AfterSaleNotificationService
 
         if ($order === null) {
             return;
+        }
+
+        if ($event === 'waiting_refund'
+            && $request->status === AfterSaleRequest::STATUS_WAITING_REFUND
+            && $request->isRefundType()
+            && $request->refund_id !== null
+            && (blank($request->bank_name) || blank($request->bank_account_number) || blank($request->bank_account_holder))) {
+            $refund = OrderRefund::query()->find($request->refund_id);
+
+            if ($refund !== null && $refund->status === OrderRefund::APPROVED) {
+                app(RefundRecipientLinkService::class)->issueAndQueue($refund);
+            }
         }
 
         $storeName = (string) (tenant('store_name') ?? $tenantId);

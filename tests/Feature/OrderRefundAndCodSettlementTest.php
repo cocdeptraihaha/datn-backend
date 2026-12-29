@@ -160,7 +160,7 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
 
         $this->assertSame(1, (int) $variant->fresh()->stock_quantity);
         $this->assertSame(0, InventoryLevel::query()->count());
-        $this->assertSame('paid', $order->fresh()->financial_status);
+        $this->assertSame('partially_refunded', $order->fresh()->financial_status);
         $this->assertSame('completed', $order->fresh()->status);
 
         $index = $this->getJson($this->adminUrl('admin/refunds'))->assertOk();
@@ -168,7 +168,28 @@ class OrderRefundAndCodSettlementTest extends TenantApiTestCase
         $this->assertJsonListKeys($index, self::REFUND_KEYS);
         $index->assertJsonPath('meta.total', 3);
         $this->assertNotNull($index->json('data.0.order_number'));
-        $this->assertNotNull($third->json('data.id'));
+        $thirdId = (int) $third->json('data.id');
+        $this->assertGreaterThan(0, $thirdId);
+        $this->postJson($this->adminUrl('admin/refunds/'.$thirdId.'/approve'))->assertOk();
+        $this->assertSame('partially_refunded', $order->fresh()->financial_status);
+        $this->postJson($this->adminUrl('admin/refunds/'.$thirdId.'/confirm'), [
+            'reference' => 'MANUAL-SECOND',
+            'proof_note' => 'Second test transfer receipt',
+        ])->assertOk()->assertJsonPath('data.status', 'confirmed');
+        $this->assertSame('refunded', $order->fresh()->financial_status);
+        $this->assertSame(100000, (int) $order->fresh()->cod_remitted_dong);
+        $this->assertSame(100000, (int) OrderRefund::query()->where('order_id', $order->id)
+            ->where('status', OrderRefund::CONFIRMED)->sum('amount_dong'));
+        $this->postJson($this->adminUrl('admin/refunds/'.$thirdId.'/confirm'), [
+            'reference' => 'MANUAL-SECOND',
+            'proof_note' => 'Second test transfer receipt',
+        ])->assertUnprocessable()->assertJsonPath('code', 'invalid_refund_state');
+        $this->assertSame(2, PaymentEvent::query()->where('order_id', $order->id)
+            ->where('event_type', 'refund_confirmed')->count());
+        $this->postJson($this->adminUrl('admin/orders/'.$order->id.'/refunds'), [
+            'amount' => 1,
+            'reason' => 'Already fully refunded',
+        ])->assertUnprocessable()->assertJsonPath('code', 'order_not_paid');
     }
 
     public function test_refund_id_filter_returns_exact_record_and_requires_orders_view(): void

@@ -5,8 +5,7 @@ namespace App\Observers;
 use App\Mail\OrderRefundMail;
 use App\Models\Order;
 use App\Models\OrderRefund;
-use App\Support\CancellationRefundContact;
-use Illuminate\Support\Facades\Log;
+use App\Services\Orders\RefundRecipientLinkService;
 use Illuminate\Support\Facades\Mail;
 
 class OrderRefundNotificationObserver
@@ -18,43 +17,7 @@ class OrderRefundNotificationObserver
             return;
         }
 
-        $order = Order::query()->find($refund->order_id);
-        $tenantId = (string) (tenant('id') ?? '');
-        if ($order === null || $tenantId === '') {
-            return;
-        }
-        $contact = CancellationRefundContact::forOrder($order);
-        if ($contact === null) {
-            return;
-        }
-
-        $mail = new OrderRefundMail(
-            orderNumber: (string) $order->order_number,
-            stage: OrderRefundMail::STAGE_REQUEST_BANK_INFO,
-            decision: null,
-            amountDong: (int) $refund->amount_dong,
-            customerName: (string) $order->customer_name,
-            storeName: (string) (tenant('store_name') ?? $tenantId),
-            tenantId: $tenantId,
-            orderUrl: $contact['url'],
-        );
-
-        // The refund row is unique per cancellation and is created only once.
-        // Never queue a request if the cancellation transaction rolls back.
-        $refundId = (int) $refund->id;
-        $refund->getConnection()->afterCommit(function () use ($contact, $mail, $tenantId, $refundId): void {
-            try {
-                Mail::to($contact['email'])->queue($mail);
-            } catch (\Throwable) {
-                // A transport/queue failure is not a cancellation failure. The
-                // buyer can still enter the details in their authenticated account.
-                // Avoid logging email addresses, payloads or transport credentials.
-                Log::warning('Cancellation refund recipient mail could not be queued.', [
-                    'tenant_id' => $tenantId,
-                    'refund_id' => $refundId,
-                ]);
-            }
-        });
+        app(RefundRecipientLinkService::class)->issueAndQueue($refund);
     }
 
     public function updated(OrderRefund $refund): void

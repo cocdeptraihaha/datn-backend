@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\Merchant;
 use App\Exceptions\CheckoutException;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
+use App\Models\AfterSaleRequest;
 use App\Models\OrderRefund;
 use App\Models\UserTenant;
 use App\Services\Orders\CancellationRefundRecipientService;
 use App\Services\Orders\OrderRefundService;
+use App\Services\Orders\RefundRecipientLinkService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -21,7 +23,12 @@ class OrderRefundController extends Controller
         $validated = $request->validate([
             'refund_id' => ['sometimes', 'required', 'integer', 'min:1'],
         ]);
-        $query = OrderRefund::query()->with('order:id,order_number');
+        $query = OrderRefund::query()->with('order:id,order_number')
+            ->withExists(['afterSaleRequest as needs_after_sale_recipient' => fn ($q) => $q
+                ->where('status', AfterSaleRequest::STATUS_WAITING_REFUND)
+                ->whereIn('type', AfterSaleRequest::REFUND_TYPES)
+                ->whereColumn('after_sale_requests.refund_id', 'order_refunds.id')
+                ->whereNull('bank_account_number')]);
 
         if (isset($validated['refund_id'])) {
             $query->whereKey((int) $validated['refund_id']);
@@ -72,6 +79,18 @@ class OrderRefundController extends Controller
             [],
             201,
         );
+    }
+
+    public function resendRecipientLink(Request $request, int $id, RefundRecipientLinkService $links): JsonResponse
+    {
+        if (($denied = $this->ownerOnly($request)) !== null) {
+            return $denied;
+        }
+        if (! $links->issueAndQueue(OrderRefund::query()->findOrFail($id), rotate: true)) {
+            return response()->json(['message' => 'Yêu cầu không cần bổ sung thông tin hoặc không có địa chỉ nhận hợp lệ.'], 422);
+        }
+
+        return ApiResponse::item(['queued' => true], 202);
     }
 
     public function recipient(Request $request, int $id, CancellationRefundRecipientService $recipients): JsonResponse

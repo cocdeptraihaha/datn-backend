@@ -254,7 +254,7 @@ class AfterSaleService
         $bankNumber = trim((string) ($data['bank_account_number'] ?? ''));
         $bankHolder = trim((string) ($data['bank_account_holder'] ?? ''));
 
-        if (in_array($type, AfterSaleRequest::REFUND_TYPES, true)) {
+        if (in_array($type, AfterSaleRequest::REFUND_TYPES, true) && ($bankName !== '' || $bankNumber !== '' || $bankHolder !== '')) {
             if ($bankName === '' || $bankHolder === '' || ! preg_match('/^[0-9]{4,34}$/', $bankNumber)) {
                 throw new CheckoutException('invalid_bank_account', 'Thông tin tài khoản nhận tiền không hợp lệ.', [], 422);
             }
@@ -667,6 +667,10 @@ class AfterSaleService
                 return;
             }
 
+            if ($request->type === AfterSaleRequest::TYPE_EXCHANGE && $this->accounting->isFullyRefunded($order)) {
+                throw new CheckoutException('no_refundable_amount', 'Đơn hàng đã được hoàn toàn bộ tiền, không thể duyệt đổi hàng.', [], 422);
+            }
+
             $items = $request->items()->get();
             $eligible = $this->accounting->eligibleQuantities($order, $request->id);
 
@@ -1027,6 +1031,10 @@ class AfterSaleService
                 throw new CheckoutException('invalid_after_sale_state', 'Chỉ gửi hàng thay thế khi yêu cầu đổi hàng đang chờ gửi hàng thay thế.', [], 422);
             }
 
+            if ($this->accounting->isFullyRefunded($order)) {
+                throw new CheckoutException('no_refundable_amount', 'Đơn hàng đã được hoàn toàn bộ tiền, không thể gửi hàng thay thế.', [], 422);
+            }
+
             if ($request->conversion_status === 'pending') {
                 throw new CheckoutException('conversion_pending', 'Khách đang phản hồi đề nghị chuyển hình thức xử lý.', [], 409);
             }
@@ -1161,6 +1169,15 @@ class AfterSaleService
 
             if ($amount <= 0) {
                 throw new CheckoutException('invalid_refund_amount', 'Số tiền hoàn phải lớn hơn 0.', [], 422);
+            }
+
+            if ($request->conversion_status === 'accepted') {
+                if ($amount !== (int) $request->conversion_proposed_amount_dong
+                    || $amount !== (int) $request->approved_amount_dong) {
+                    throw new CheckoutException('refund_amount_locked', 'Số tiền hoàn đã được khách hàng chấp nhận khi chuyển từ đổi hàng sang hoàn tiền.', [], 422);
+                }
+
+                return;
             }
 
             $this->assertSelectedRefundLimit($order, $request, $amount);
@@ -1761,13 +1778,9 @@ class AfterSaleService
 
     private function assertReceivedRefundLimit(Order $order, AfterSaleRequest $request, int $amount): void
     {
-        $receivedMap = [];
-        foreach ($request->items()->get() as $item) {
-            $receivedMap[(int) $item->order_item_id] = (int) ($item->received_quantity ?? 0);
-        }
-
-        $maxReceived = $this->accounting->maxRefundForItemQuantities($order, $receivedMap);
-        $available = $this->accounting->availableRefundDong($order, $request->id);
+        $limits = $this->accounting->receivedRefundLimits($order, $request);
+        $maxReceived = $limits['max_received_dong'];
+        $available = $limits['available_dong'];
 
         if ($amount > $maxReceived) {
             throw new CheckoutException('refund_amount_exceeds_selected_value', 'Số tiền hoàn vượt quá giá trị hàng thực nhận.', ['max_selected_dong' => $maxReceived], 422);

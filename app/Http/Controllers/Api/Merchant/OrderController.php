@@ -139,17 +139,23 @@ class OrderController extends Controller
                 $order = Order::with('items')->lockForUpdate()->findOrFail($id);
 
                 if (isset($validated['financial_status']) && $validated['financial_status'] !== $order->financial_status) {
-                    // Bank-hub money is confirmed only by a verified IPN.
-                    if ($order->payment_method === 'banking' && $order->bankHubPayment()->exists()) {
-                        abort(422, 'Trạng thái thanh toán VietQR sandbox được xác nhận từ SePay.');
-                    }
-
-                    if ($validated['financial_status'] === 'paid') {
+                    // Financial state is derived from recorded settlements and refund
+                    // confirmations, never by the generic order-status endpoint.
+                    if (in_array($validated['financial_status'], ['partially_refunded', 'refunded'], true)) {
                         throw new CheckoutException(
-                            'payment_requires_evidence',
-                            'Ghi nhận đã thanh toán cần bằng chứng thu tiền (COD collection hoặc IPN).',
+                            'refund_requires_evidence',
+                            'Chỉ xác nhận phiếu hoàn tiền mới được cập nhật trạng thái hoàn tiền.',
+                            [],
+                            422,
                         );
                     }
+
+                    throw new CheckoutException(
+                        'payment_requires_evidence',
+                        'Trạng thái thanh toán chỉ thay đổi khi có bằng chứng thu tiền hoặc hoàn tiền.',
+                        [],
+                        422,
+                    );
                 }
 
                 $this->lifecycle->assertTransitionSet($order, $validated);

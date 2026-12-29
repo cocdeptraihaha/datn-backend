@@ -2,7 +2,7 @@
 
 Scope: one customer entry point for exchange, return + refund, and refund without return; merchant review, receive/inspect/restock, replacement shipment, owner-only refund transfer confirmation, history, private evidence, notifications, and reporting. No QR, no payout API, no carrier integration.
 
-All money is integer VND (`*_dong`). All timestamps are ISO-8601. Tenant boundary is the request host/schema; customer endpoints additionally require the caller's `Customer` to own the order (`order.customer_id`). Errors:
+All money is integer VND (`*_dong`). Refund confirmation records an owner-attested manual transfer; the order financial status is derived from cumulative confirmed vouchers (partial = `partially_refunded`, full = `refunded` against the recorded paid amount), not a direct status edit. All timestamps are ISO-8601. Tenant boundary is the request host/schema; customer endpoints additionally require the caller's `Customer` to own the order (`order.customer_id`). Errors:
 
 - validation: HTTP 422 `{ "message": "...", "errors": { "field": ["..."] } }`
 - business: HTTP 422/409/403 `{ "message": "...", "code": "...", "details"?: {...} }`
@@ -35,7 +35,7 @@ The order is eligible only when `financial_status` is `paid` or `partially_refun
 - delivered mode: `status != cancelled`, `fulfillment_status=delivered`, `delivered_at` present, now ≤ `delivered_at + 7 days`; allowed types `exchange`, `return_refund`, `refund_only`.
 - cancelled_refund mode: paid and `status=cancelled` only when cancelled **before delivery**: `fulfillment_status=unfulfilled` and `delivered_at=null`; allowed type `refund_only` only, no 7-day window, no returned goods. Paid cancellations that were previously delivered/returned (or have non-null `delivered_at`, or are past `unfulfilled`) are rejected: eligibility returns `eligible=false`, `mode=none`, blocker `cancelled_after_delivery`, and create returns HTTP 422 `code=cancelled_after_delivery`.
 
-Paid value per line (`line net paid dong`) = `order_items.line_net_dong` when > 0, otherwise `total` in VND minus `discount_dong` (fallback `price × quantity`).
+Paid value per line (`line net paid dong`) = the stored positive net value capped by recorded gross minus discounts. A recorded discounted zero-net row is non-refundable; old rows lacking both net and discount snapshots use their persisted gross total, never catalogue/unit price. A fully discounted row has actual paid value 0 and cannot use another row’s payment to fund its refund.
 - For requested quantity `q` on a line purchased `Q`: `line_paid_dong = floor(line_net_paid_dong × q / Q)`.
 - `selected_paid_total_dong = Σ line_paid_dong` for the request's selected lines.
 - `computed` refund amount = `min(selected_paid_total_dong, refundable_dong)`.
@@ -99,13 +99,15 @@ Returned as `data` for create/show/actions and as list items in paginated respon
     id: int, status: "approved"|"confirmed"|"rejected"|"pending",
     amount_dong: int, is_sandbox: bool,
     reference: string|null, proof_note: string|null,      // owner/owning customer only; null for staff
-    confirmed_at: string|null
+    confirmed_at: string|null,
+    can_resend_recipient_link: bool // only owner when awaiting recipient details
   },
   exchange_order: null | {
     id: int, exchange_number: "DX-00001", status: "shipped"|"delivered",
     carrier: string|null, tracking_number: string|null,
     shipping_address: object, items: array, shipped_at: string|null, delivered_at: string|null
   },
+  conversion_max_refund_dong: int|null, // owner-only available cap for a new conversion proposal
   conversion: null | {
     status: "pending"|"accepted"|"rejected", proposed_amount_dong: int,
     note: string|null, proposed_at: string|null, responded_at: string|null
@@ -117,7 +119,7 @@ Returned as `data` for create/show/actions and as list items in paginated respon
   },
   allowed_actions: string[],
   history: [{
-    id: int, event_type: string, actor_type: "customer"|"user"|"system", actor_id: int|null,
+    id: int, event_type: string, actor_type: "customer"|"customer_email_link"|"user"|"system", actor_id: int|null,
     from_status: string|null, to_status: string|null, note: string|null, meta: object|null, created_at: string
   }],
   created_at: string, updated_at: string, completed_at: string|null, cancelled_at: string|null
@@ -128,6 +130,19 @@ Returned as `data` for create/show/actions and as list items in paginated respon
 - customer: `cancel`, `update_bank_account`, `update_return_shipment`, `respond_conversion`
 - merchant: `accept`, `reject`, `mark_received`, `inspect`, `propose_conversion`, `ship_replacement`, `confirm_replacement_delivered`, `adjust_refund_amount`, `start_refund`, `confirm_refund`, `report_refund_failure`, `reconcile_refund`
 Only actions permitted for the caller and legal for the current status are advertised.
+
+## Guest refund recipient form (tenant host)
+
+A paid VietQR cancellation or approved after-sale refund that lacks recipient details may send a link to the buyer. A return must pass inspection first; an exchange converted into a refund must be accepted by the buyer. For linked orders, the recipient is the account email; for guest orders, it is the email recorded at checkout. An owner cannot supply a different destination.
+
+The email URL is `https://<registered-store>/refund/recipient#token=<secret>`. The fragment is removed in the browser and sent only in JSON. Opening the email does not consume it. These endpoints do not accept an order number, tenant ID, new email, amount or payout instruction as authority:
+
+- `POST /api/refund-recipient-links/inspect`, body `{token}`. Returns only `data.store_name`, `data.order_number`, `data.amount_dong`.
+- `POST /api/refund-recipient-links/submit`, body `{token, bank_name, bank_account_number, bank_account_holder, confirmed: true}`. Records the details once. Does **not** approve a refund, send money or mark it paid.
+- A missing, wrong-shop, expired, rotated or consumed token yields HTTP 404. The lifetime is 24 hours; bank input errors return 422. The owner may request a replacement at `POST /api/admin/refunds/{id}/recipient-link` (202 on queueing, not proof of delivery).
+- Old emails pointing to the authenticated account continue to work. The anonymous form does not grant access to order history or other refunds. No bank or login OTP should be entered anywhere in the refund flow.
+
+Deployment: run the tenant migration on existing shop databases via the normal backend deployment; publish the matching storefront route and configure a direct mail transport such as SMTP (never log or log-failover for bearer links) and confirm the queue worker is consuming mail before demoing. Use a test mailbox/recipient and verify that the link opens on the expected store hostname. Never publish the whole link or actual bank details in test evidence.
 
 ## Customer endpoints (tenant host, `/api/customer`, `auth:sanctum` + `customer.auth`)
 
@@ -161,7 +176,7 @@ Body (JSON, `Content-Type: application/json`; `evidence_ids` reference evidence 
   items: [{ order_item_id: int, quantity: int, replacement_variant_id?: int }], // quantity ≥1; unique order_item_id; replacement_variant_id required for exchange
   amount_mode?: "computed"|"custom", custom_amount_dong?: int, // required for refund types; custom required when amount_mode=custom
   shipping_address?: { street: string, city: string, ward?: string, province_code?: int|null, ward_code?: int|null, name?: string, phone?: string }, // required for exchange
-  bank_name?: string, bank_account_number?: string, bank_account_holder?: string, // required for refund types; account number digits 4-34
+  bank_name?: string, bank_account_number?: string, bank_account_holder?: string, // optional for refund types: supply all three, or defer; account number digits 4-34
   evidence_ids?: int[], // max 5 image + 1 video, uploaded by this customer, unattached
   confirmed_responsibility: true, // required boolean true
   idempotency_key: uuid // required
@@ -187,7 +202,7 @@ No body. Allowed status `pending|waiting_customer_ship`. Releases exchange inven
 Body `{ carrier: string, tracking_number: string }` (trimmed, required, max 100/120). Allowed for `exchange|return_refund` in status `waiting_customer_ship`; transitions to `shipping_back`, notifies merchant. Errors: `shipment_not_allowed`, `invalid_after_sale_type`, validation.
 
 ### POST `/api/customer/after-sales/{id}/conversion/respond`
-Body `{ accept: bool }`. Only when exchange in `waiting_replacement_ship` with `conversion.status=pending`. Reject clears proposal (request stays exchange); accept converts to `return_refund`, releases replacement hold, status `waiting_refund`, creates approved refund voucher for proposed amount after rechecking caps, notifies merchant. Errors: `no_pending_conversion`, `refund_exceeds_paid`, `refund_amount_exceeds_selected_value`.
+Body `{ accept: bool }`. Only when exchange in `waiting_replacement_ship` with `conversion.status=pending`. Reject records refusal (request stays exchange); accept converts to `return_refund`, releases replacement hold, status `waiting_refund`, creates approved refund voucher for the agreed amount after rechecking caps, notifies merchant or requests missing bank details by email. The agreed amount is then locked. Errors: `no_pending_conversion`, `refund_exceeds_paid`, `refund_amount_exceeds_selected_value`.
 
 ### POST `/api/customer/after-sales/evidence`
 Multipart `file` (single file). Images: jpeg/png/webp/gif, ≤ 5 MB each, max 5 per request; videos: mp4/webm/mov, ≤ 30 MB each, max 1 per request. 201 `{data:{id, kind:"image"|"video", mime_type, size_bytes, original_name, created_at}}`. Errors: validation, `evidence_type_not_allowed`, `evidence_too_large`.
@@ -227,7 +242,7 @@ Body:
 Allowed `exchange|return_refund` in `shipping_back` or `waiting_inspection`. Restocks only lines with `restock=true` and `received_quantity>0` via original variant (single use, inside transaction); if restock requested without `returns.restock` → 403 Forbidden. For `return_refund`: requires total received > 0, rechecks received value and remaining refundable, caps `approved_amount_dong` and linked voucher amount to `min(approved_amount_dong, floor(line_net × received / purchased), available)` (must remain ≥1); status `waiting_refund`, notifies merchant waiting refund. For `exchange`: status `waiting_replacement_ship` (replacement hold retained). History includes `inspection_completed` (+ `goods_received` if mark-received was skipped). Errors: `invalid_after_sale_state`, `inspection_not_allowed`, `inspection_lines_mismatch`, `inspection_note_required`, `invalid_return_variant`, `no_refundable_amount`, `refund_exceeds_paid`.
 
 ### POST `/api/admin/after-sales/{id}/propose-conversion` — owner only
-Body `{ refund_amount_dong: int (>0), note?: string }`. Only `exchange` in `waiting_replacement_ship` when no pending conversion. Validates amount ≤ received-line value and ≤ remaining refundable. Stores proposal, notifies customer. Errors: `conversion_not_allowed`, `conversion_pending`, `refund_amount_exceeds_selected_value`, `refund_exceeds_paid`.
+Body `{ refund_amount_dong: int (>0), note?: string }`. Only `exchange` in `waiting_replacement_ship` when no pending conversion. Validates amount ≤ received-line value and ≤ remaining refundable, using the same cap exposed in `conversion_max_refund_dong` to the owner. The backend rechecks this cap under lock; the displayed value is informational. Stores proposal, notifies customer. Errors: `conversion_not_allowed`, `conversion_pending`, `refund_amount_exceeds_selected_value`, `refund_exceeds_paid`.
 
 ### POST `/api/admin/after-sales/{id}/exchange/ship` — `returns.process`
 Body `{ carrier: string, tracking_number: string }` required. Only `exchange` in `waiting_replacement_ship` with no pending conversion. Commits held inventory to outbound, creates linked exchange order (`exchange_number=DX-00001`, no revenue), status `replacement_shipping`, notifies customer. Errors: `invalid_after_sale_state`, `conversion_pending`, `inventory_hold_missing`, validation.
@@ -236,7 +251,7 @@ Body `{ carrier: string, tracking_number: string }` required. Only `exchange` in
 No body. Only exchange in `replacement_shipping`; exchange order `delivered`, request `completed`, history `replacement_delivered` + `completed`, notifies customer and merchant completion. Errors: `invalid_after_sale_state`.
 
 ### PATCH `/api/admin/after-sales/{id}/refund-amount` — owner only
-Body `{ amount_dong: int (>0), note?: string }`. Only refund types in `waiting_refund` (locked once transferring). Rechecks line/received value and remaining refundable excluding own voucher. Updates approved amount and linked approved voucher; history `refund_amount_adjusted`. Errors: `refund_amount_locked`, `refund_amount_exceeds_selected_value`, `refund_exceeds_paid`.
+Body `{ amount_dong: int (>0), note?: string }`. Only refund types in `waiting_refund` (locked once transferring). For an accepted exchange conversion, a different amount is rejected with `refund_amount_locked`; submitting the same amount is a no-op. Rechecks line/received value and remaining refundable excluding own voucher. Updates approved amount and linked approved voucher; history `refund_amount_adjusted`. Errors: `refund_amount_locked`, `refund_amount_exceeds_selected_value`, `refund_exceeds_paid`.
 
 ### POST `/api/admin/after-sales/{id}/refund/start` — owner only
 No body. Only refund types in `waiting_refund`, bank account present, linked `OrderRefund` approved. Locks bank edit (`transferring`), rechecks amount/paid cap, returns resource with `transfer_instructions`. History `refund_started`. Errors: `invalid_after_sale_state`, `bank_account_missing`, `refund_voucher_missing`, `refund_exceeds_paid`, `refund_amount_exceeds_selected_value`.

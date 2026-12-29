@@ -98,9 +98,9 @@ class CustomerAfterSaleController extends Controller
             $rules['custom_amount_dong'] = $request->input('amount_mode') === 'custom'
                 ? ['required', 'integer', 'min:1']
                 : ['nullable', 'integer', 'min:1'];
-            $rules['bank_name'] = ['required', 'string', 'max:120'];
-            $rules['bank_account_number'] = ['required', 'string', 'regex:/^[0-9]{4,34}$/'];
-            $rules['bank_account_holder'] = ['required', 'string', 'max:120'];
+            $rules['bank_name'] = ['nullable', 'required_with:bank_account_number,bank_account_holder', 'string', 'max:120'];
+            $rules['bank_account_number'] = ['nullable', 'required_with:bank_name,bank_account_holder', 'string', 'regex:/^[0-9]{4,34}$/'];
+            $rules['bank_account_holder'] = ['nullable', 'required_with:bank_name,bank_account_number', 'string', 'max:120'];
         }
 
         $validated = $request->validate($rules);

@@ -25,12 +25,16 @@ class OrderRefund extends Model
     ];
 
     protected $hidden = [
+        'recipient_link_hash',
+        'recipient_email_hash',
+        'recipient_link_expires_at',
         'bank_name',
         'bank_account_number',
         'bank_account_holder',
     ];
 
     protected $casts = [
+        'recipient_link_expires_at' => 'datetime',
         'recipient_required' => 'boolean',
         'bank_name' => 'encrypted',
         'bank_account_number' => 'encrypted',
@@ -61,6 +65,12 @@ class OrderRefund extends Model
         return $this->belongsTo(OrderReturn::class, 'return_id');
     }
 
+    /** @return BelongsTo<AfterSaleRequest, $this> */
+    public function afterSaleRequest(): BelongsTo
+    {
+        return $this->belongsTo(AfterSaleRequest::class, 'after_sale_request_id');
+    }
+
     public function toApiArray(): array
     {
         return [
@@ -73,6 +83,11 @@ class OrderRefund extends Model
             'reason' => $this->reason,
             'status' => $this->status,
             'is_sandbox' => $this->is_sandbox,
+            ...($this->cancellation_order_id !== null || $this->after_sale_request_id !== null ? [
+                'can_resend_recipient_link' => $this->cancellation_order_id !== null
+                    ? $this->recipient_required && $this->status === self::PENDING && $this->recipient_submitted_at === null
+                    : ($this->status === self::APPROVED && (bool) $this->getAttribute('needs_after_sale_recipient')),
+            ] : []),
             'is_cancellation_refund' => $this->cancellation_order_id !== null,
             ...($this->cancellation_order_id !== null ? [
                 'recipient_required' => (bool) $this->recipient_required,

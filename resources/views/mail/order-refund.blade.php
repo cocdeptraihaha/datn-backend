@@ -18,8 +18,8 @@
     <p style="margin:0 0 12px;font-size:14px;">Xin chào {{ $customerName }},</p>
     <p style="margin:0 0 12px;font-size:14px;">
       @if ($stage === 'request_bank_info')
-        Đơn hàng <strong>{{ $orderNumber }}</strong> đã bị cửa hàng hủy. Số tiền cần hoàn lại là <strong>{{ $amount }}</strong>.
-        Vui lòng đăng nhập cửa hàng bằng email tài khoản của bạn (hoặc email đặt hàng nếu mua không đăng nhập) và nhập thông tin tài khoản nhận hoàn tiền tại chi tiết đơn hàng.
+        Cửa hàng <strong>{{ $storeName }}</strong> cần thông tin tài khoản để hoàn <strong>{{ $amount }}</strong> cho đơn <strong>{{ $orderNumber }}</strong>.
+        Mở liên kết bên dưới để điền thông tin, không cần đăng nhập. Liên kết có hiệu lực 24 giờ, chỉ gửi được một lần. Vui lòng không chuyển tiếp email này.
       @elseif ($stage === 'completed')
         Cửa hàng đã hoàn tất việc hoàn tiền <strong>{{ $amount }}</strong> cho đơn hàng <strong>{{ $orderNumber }}</strong>.
       @elseif ($decision === 'rejected')

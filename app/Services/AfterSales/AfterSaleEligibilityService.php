@@ -106,7 +106,8 @@ class AfterSaleEligibilityService
             $blockers[] = 'no_eligible_items';
         }
 
-        if ($mode === 'cancelled_refund' && $totals['refundable_dong'] <= 0) {
+        if ($this->accounting->isFullyRefunded($order, $totals)
+            || ($mode === 'cancelled_refund' && $totals['refundable_dong'] <= 0)) {
             $blockers[] = 'no_refundable_amount';
         }
 

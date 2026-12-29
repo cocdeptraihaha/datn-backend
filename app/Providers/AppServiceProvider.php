@@ -164,6 +164,9 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by(hash('sha256', $token.'|'.$request->ip()));
         });
 
+        RateLimiter::for('refund-recipient', static fn (Request $request) => Limit::perMinute(20)
+            ->by('refund-recipient:'.tenant('id').':'.$request->ip()));
+
         RateLimiter::for('customer-otp-send', function (Request $request) {
             $email = Str::lower((string) $request->input('email'));
 

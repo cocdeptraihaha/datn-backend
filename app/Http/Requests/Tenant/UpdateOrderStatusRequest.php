@@ -15,7 +15,7 @@ class UpdateOrderStatusRequest extends FormRequest
     {
         return [
             'status' => 'sometimes|string|in:open,confirmed,completed,cancelled',
-            'financial_status' => 'sometimes|string|in:pending,paid,refunded',
+            'financial_status' => 'sometimes|string|in:pending,paid,partially_refunded,refunded',
             'fulfillment_status' => 'sometimes|string|in:unfulfilled,fulfilled,delivered',
         ];
     }

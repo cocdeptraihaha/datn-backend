@@ -21,6 +21,15 @@ class UseRequestedTenantHost
                 (array) config('tenancy.central_domains', []),
             );
 
+            // Storefront links are tied to the actual shop. Only the shared API
+            // gateway may use the tenant header to select a different host.
+            $incomingHost = strtolower($request->getHost());
+            $apiHost = strtolower((string) (config('tenancy.api_domain') ?: 'api.'.$root));
+            if ($request->is('api/refund-recipient-links/*') && $host !== $incomingHost
+                && ! in_array($incomingHost, $central, true) && $incomingHost !== $apiHost) {
+                return response()->json(['message' => 'Liên kết không còn hiệu lực.'], 404, ['Cache-Control' => 'private, no-store']);
+            }
+
             $isTenantSubdomain = $host !== '' && str_ends_with($host, '.'.$root);
             $isCentral = in_array($host, $central, true);
             $domainModel = (string) config('tenancy.domain_model');

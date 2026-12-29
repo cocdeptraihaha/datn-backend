@@ -222,13 +222,14 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $refund = OrderRefund::query()->sole();
         $this->assertTrue($refund->recipient_required);
         Mail::assertQueued(OrderRefundMail::class, 1);
-        Mail::assertQueued(OrderRefundMail::class, function (OrderRefundMail $mail) use ($domain, $order, $email): bool {
+        Mail::assertQueued(OrderRefundMail::class, function (OrderRefundMail $mail) use ($domain, $email): bool {
             return $mail->hasTo($email)
                 && $mail->stage === OrderRefundMail::STAGE_REQUEST_BANK_INFO
                 && $mail->amountDong === 100000
                 && parse_url((string) $mail->orderUrl, PHP_URL_HOST) === $domain
-                && parse_url((string) $mail->orderUrl, PHP_URL_PATH) === '/account'
-                && parse_url((string) $mail->orderUrl, PHP_URL_QUERY) === 'order='.$order->order_number
+                && parse_url((string) $mail->orderUrl, PHP_URL_PATH) === '/refund/recipient'
+                && parse_url((string) $mail->orderUrl, PHP_URL_QUERY) === null
+                && preg_match('/^token=[a-f0-9]{64}$/D', (string) parse_url((string) $mail->orderUrl, PHP_URL_FRAGMENT)) === 1
                 && $mail->afterCommit === true;
         });
         $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/approve"))
@@ -274,6 +275,7 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $this->assertNotSame($payload['bank_account_holder'], $row->bank_account_holder);
         $this->assertArrayNotHasKey('bank_account_number', $refund->fresh()->toArray());
         $this->assertArrayNotHasKey('bank_account_holder', $refund->fresh()->toArray());
+        $this->publicRecipientRequest($domain, 'inspect', $this->recipientTokenFromMail($email))->assertNotFound();
 
         // A session for the other tenant cannot access this buyer's refund.
         [$otherTenant, $otherUser, $otherDomain] = $this->actingAsTenantRole();
@@ -350,6 +352,223 @@ class MerchantVietQrCancellationTest extends TenantApiTestCase
         $refund = OrderRefund::query()->sole();
         $this->assertTrue($refund->recipient_required);
         $this->assertSame(OrderRefund::PENDING, $refund->status);
+    }
+
+    public function test_guest_recipient_link_is_single_use_and_only_records_recipient_details(): void
+    {
+        [$tenant, $owner, $domain] = $this->actingAsTenantRole();
+        [$order, , , $ipn] = $this->fixture($tenant->id);
+        $email = 'guest-bank-info@example.test';
+        $order->update(['customer_email' => $email]);
+        $this->notify($ipn);
+        $this->cancel($order)->assertOk();
+        $refund = OrderRefund::query()->sole();
+        $token = $this->recipientTokenFromMail($email);
+        $row = DB::table('order_refunds')->where('id', $refund->id)->first();
+        $this->assertNotNull($row->recipient_link_hash);
+        $this->assertNotSame($token, $row->recipient_link_hash);
+        $this->assertNotSame($email, $row->recipient_email_hash);
+        $this->assertSame(64, strlen((string) $row->recipient_link_hash));
+        $this->assertArrayNotHasKey('recipient_link_hash', $refund->toArray());
+        $this->assertArrayNotHasKey('recipient_email_hash', $refund->toArray());
+        $this->assertArrayNotHasKey('recipient_link_hash', $refund->toApiArray());
+
+        // Opening a link (and mail scanner GET requests) must not consume it.
+        // The browser fragment is never included in the HTTP request.
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders();
+        foreach (['inspect', 'submit'] as $action) {
+            $this->getJson($this->tenantUrl($domain, 'refund-recipient-links/'.$action))
+                ->assertMethodNotAllowed();
+        }
+        $this->assertSame($row->recipient_link_hash, $refund->fresh()->recipient_link_hash);
+        $this->assertNull($refund->fresh()->recipient_submitted_at);
+
+        $inspect = $this->publicRecipientRequest($domain, 'inspect', $token);
+        $inspect->assertOk()->assertJsonPath('data.amount_dong', 100000)
+            ->assertJsonPath('data.order_number', $order->order_number);
+        $inspect->assertJsonStructure(['data' => ['store_name', 'order_number', 'amount_dong']]);
+        $this->assertIsString($inspect->json('data.store_name'));
+        $this->assertEqualsCanonicalizing(['store_name', 'order_number', 'amount_dong'], array_keys($inspect->json('data')));
+        $this->assertStringContainsString('no-store', (string) $inspect->headers->get('Cache-Control'));
+
+        $payload = $this->recipientBankFixture();
+        $this->publicRecipientRequest($domain, 'submit', $token, array_replace($payload, ['bank_account_number' => 'not-digits']))
+            ->assertUnprocessable()->assertJsonValidationErrors('bank_account_number');
+        $this->publicRecipientRequest($domain, 'submit', $token, array_replace($payload, ['confirmed' => false]))
+            ->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->publicRecipientRequest($domain, 'inspect', $token)->assertOk();
+        $this->assertSame($row->recipient_link_hash, $refund->fresh()->recipient_link_hash);
+        $this->assertNull($refund->fresh()->recipient_submitted_at);
+        $this->assertNull($refund->fresh()->bank_account_number);
+        $paymentEventsBefore = PaymentEvent::query()->count();
+        $this->publicRecipientRequest($domain, 'submit', $token, array_merge($payload, ['amount_dong' => 1, 'status' => 'confirmed']))
+            ->assertOk()->assertJsonPath('data.submitted', true)
+            ->assertJsonMissingPath('data.bank_account_number')->assertJsonMissingPath('data.bank_account_holder');
+        $refund->refresh();
+        $this->assertSame($payload['bank_name'], $refund->bank_name);
+        $this->assertSame($payload['bank_account_number'], $refund->bank_account_number);
+        $this->assertSame($payload['bank_account_holder'], $refund->bank_account_holder);
+        $this->assertNotNull($refund->recipient_submitted_at);
+        $row = DB::table('order_refunds')->where('id', $refund->id)->first();
+        $this->assertNotSame($payload['bank_name'], $row->bank_name);
+        $this->assertNotSame($payload['bank_account_number'], $row->bank_account_number);
+        $this->assertNotSame($payload['bank_account_holder'], $row->bank_account_holder);
+        $this->assertSame('pending', $refund->status);
+        $this->assertSame(100000, $refund->amount_dong);
+        $this->assertSame('paid', $order->fresh()->financial_status);
+
+        $this->publicRecipientRequest($domain, 'inspect', $token)->assertNotFound();
+        $this->publicRecipientRequest($domain, 'submit', $token, array_replace($payload, ['bank_account_number' => '4321098765']))->assertNotFound();
+        $this->assertSame($payload['bank_account_number'], $refund->fresh()->bank_account_number);
+        $this->assertDatabaseCount('order_refunds', 1);
+        $this->assertSame($paymentEventsBefore, PaymentEvent::query()->count());
+        Sanctum::actingAs($owner);
+        $this->withHeader('X-Tenant-Id', $tenant->id)
+            ->postJson($this->adminUrl("admin/refunds/{$refund->id}/recipient-link"))->assertUnprocessable();
+        Http::assertNothingSent();
+    }
+
+    public function test_guest_recipient_link_rejects_invalid_expired_wrong_shop_and_changed_email(): void
+    {
+        [$tenant, , $domain] = $this->actingAsTenantRole();
+        [$order, , , $ipn] = $this->fixture($tenant->id);
+        $email = 'original-refund-contact@example.test';
+        $order->update(['customer_email' => $email]);
+        $this->notify($ipn);
+        $this->cancel($order)->assertOk();
+        $refund = OrderRefund::query()->sole();
+        $token = $this->recipientTokenFromMail($email);
+        $payload = $this->recipientBankFixture();
+        [, , $otherDomain] = $this->actingAsTenantRole();
+
+        // TenantApiTestCase shares SQLite across tenants. The other host thus
+        // sees identical local order/refund IDs, making the binding regression
+        // stricter than merely testing that an absent row returns 404.
+        $this->assertSame($refund->id, OrderRefund::query()->sole()->id);
+        $this->publicRecipientRequest($otherDomain, 'inspect', $token)->assertNotFound();
+        $this->publicRecipientRequest($otherDomain, 'submit', $token, $payload)->assertNotFound();
+        $this->postJson($this->tenantUrl($otherDomain, 'refund-recipient-links/inspect'), ['token' => $token], ['X-Tenant-Host' => $domain])->assertNotFound();
+        // The real storefront calls the shared API gateway with its verified
+        // storefront host. The gateway path must work, but cannot be used
+        // with the wrong shop header.
+        $this->postJson($this->adminUrl('refund-recipient-links/inspect'), ['token' => $token], ['X-Tenant-Host' => $otherDomain])->assertNotFound();
+        $this->postJson($this->adminUrl('refund-recipient-links/inspect'), ['token' => $token], ['X-Tenant-Host' => $domain])->assertOk();
+        $this->postJson($this->adminUrl('refund-recipient-links/inspect'), ['token' => $token])->assertNotFound();
+        $this->postJson($this->tenantUrl($domain, 'refund-recipient-links/inspect').'?token='.$token)->assertNotFound();
+        $this->publicRecipientRequest($domain, 'inspect', str_repeat('0', 64))->assertNotFound();
+        $this->publicRecipientRequest($domain, 'submit', str_repeat('0', 64), $payload)->assertNotFound();
+        $this->publicRecipientRequest($domain, 'inspect', $token)->assertOk();
+
+        $order->update(['customer_email' => 'changed-refund-contact@example.test']);
+        $this->publicRecipientRequest($domain, 'inspect', $token)->assertNotFound();
+        $this->publicRecipientRequest($domain, 'submit', $token, $payload)->assertNotFound();
+        $order->update(['customer_email' => $email]);
+
+        $this->travel(25)->hours();
+        $this->publicRecipientRequest($domain, 'inspect', $token)->assertNotFound();
+        $this->publicRecipientRequest($domain, 'submit', $token, $payload)->assertNotFound();
+        $this->travelBack();
+        $this->assertNull($refund->fresh()->recipient_submitted_at);
+        $this->assertNull($refund->fresh()->bank_account_number);
+        Http::assertNothingSent();
+    }
+
+    public function test_only_owner_may_rotate_recipient_link_and_resend_to_trusted_contact(): void
+    {
+        [$tenant, $owner, $domain] = $this->actingAsTenantRole();
+        [$order, , , $ipn] = $this->fixture($tenant->id);
+        $email = 'resend-to-original@example.test';
+        $order->update(['customer_email' => $email]);
+        $this->notify($ipn);
+        $this->cancel($order)->assertOk();
+        $refund = OrderRefund::query()->sole();
+        $oldToken = $this->recipientTokenFromMail($email);
+        $endpoint = $this->adminUrl("admin/refunds/{$refund->id}/recipient-link");
+
+        $staff = User::factory()->create();
+        UserTenant::create(['user_id' => $staff->id, 'tenant_id' => $tenant->id, 'role' => 'staff', 'permissions' => ['orders.view', 'orders.update_status']]);
+        Sanctum::actingAs($staff);
+        $this->postJson($endpoint)->assertForbidden();
+        Mail::assertQueued(OrderRefundMail::class, 1);
+
+        [$foreignTenant] = $this->actingAsTenantRole();
+        // Shared test SQLite deliberately exposes A's local numeric voucher
+        // to B. B's owner still cannot rotate A's existing binding.
+        $this->assertSame($refund->id, OrderRefund::query()->sole()->id);
+        $this->postJson($endpoint)->assertUnprocessable();
+        Mail::assertQueued(OrderRefundMail::class, 1);
+        $this->assertSame($oldToken, $this->recipientTokenFromMail($email));
+        $this->assertNotSame($tenant->id, $foreignTenant->id);
+
+        // Rotate a still-valid link; an expired-only test could pass even if
+        // rotation failed to revoke the old credential.
+        $this->travel(2)->minutes();
+        Sanctum::actingAs($owner);
+        $this->withHeader('X-Tenant-Id', $tenant->id)->postJson($endpoint, ['email' => 'wrong-recipient@example.test'])
+            ->assertAccepted()->assertJsonPath('data.queued', true);
+        Mail::assertQueued(OrderRefundMail::class, 2);
+        Mail::assertNotQueued(OrderRefundMail::class, fn (OrderRefundMail $mail) => $mail->hasTo('wrong-recipient@example.test'));
+        $newToken = $this->recipientTokenFromMail($email);
+        $this->assertNotSame($oldToken, $newToken);
+        $this->publicRecipientRequest($domain, 'inspect', $oldToken)->assertNotFound();
+        $this->publicRecipientRequest($domain, 'inspect', $newToken)->assertOk();
+        $this->publicRecipientRequest($domain, 'submit', $newToken, $this->recipientBankFixture())->assertOk();
+        Http::assertNothingSent();
+        $this->travelBack();
+    }
+
+    private function publicRecipientRequest(string $domain, string $action, string $token, array $payload = []): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+        // No customer, merchant bearer token, or tenant ID. Only the public
+        // host and emailed capability are sent by the new storefront page.
+        $this->flushHeaders();
+
+        return $this->postJson($this->tenantUrl($domain, 'refund-recipient-links/'.$action), ['token' => $token, ...$payload]);
+    }
+
+    private function recipientTokenFromMail(string $email): string
+    {
+        $mail = Mail::queued(OrderRefundMail::class, fn (OrderRefundMail $mail) => $mail->hasTo($email)
+            && $mail->stage === OrderRefundMail::STAGE_REQUEST_BANK_INFO)->last();
+        $this->assertInstanceOf(OrderRefundMail::class, $mail);
+        $fragment = parse_url((string) $mail->orderUrl, PHP_URL_FRAGMENT);
+        $this->assertMatchesRegularExpression('/^token=[a-f0-9]{64}$/D', (string) $fragment);
+
+        return substr((string) $fragment, strlen('token='));
+    }
+
+    private function recipientBankFixture(): array
+    {
+        return [
+            'bank_name' => 'Test Bank',
+            'bank_account_number' => '9876543210',
+            'bank_account_holder' => 'TEST ACCOUNT',
+            'confirmed' => true,
+        ];
+    }
+
+    public function test_logging_mailer_never_receives_secret_link_and_obligation_is_preserved(): void
+    {
+        [$tenant] = $this->actingAsTenantRole();
+        [$order, , , $ipn] = $this->fixture($tenant->id);
+        $order->update(['customer_email' => 'log-guard@example.test']);
+        $this->notify($ipn);
+        config(['mail.default' => 'log']);
+        $this->cancel($order)->assertOk();
+        $refund = OrderRefund::query()->sole();
+        $this->assertTrue($refund->recipient_required);
+        $this->assertNull($refund->recipient_link_hash);
+        Mail::assertNotQueued(OrderRefundMail::class);
+
+        config(['mail.default' => 'failover']); // Built-in fallback includes the logging transport.
+        $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/recipient-link"))->assertServiceUnavailable();
+        Mail::assertNotQueued(OrderRefundMail::class);
+
+        config(['mail.default' => 'array']); // An allowed in-memory transport only during tests.
+        $this->postJson($this->adminUrl("admin/refunds/{$refund->id}/recipient-link"))->assertAccepted();
+        Mail::assertQueued(OrderRefundMail::class, 1);
     }
 
     private function loginBuyerForRefund(string $domain, string $email): string

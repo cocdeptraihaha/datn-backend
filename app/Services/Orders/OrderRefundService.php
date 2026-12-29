@@ -114,7 +114,7 @@ class OrderRefundService
     public function approve(int $refundId, int $actorId): OrderRefund
     {
         return DB::transaction(function () use ($refundId, $actorId) {
-            $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
+            [, $refund] = $this->lockRefundContext($refundId);
 
             $this->assertNotAfterSaleManaged($refund);
 
@@ -139,7 +139,7 @@ class OrderRefundService
     public function reject(int $refundId, int $actorId, string $reason): OrderRefund
     {
         return DB::transaction(function () use ($refundId, $actorId, $reason) {
-            $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
+            [, $refund] = $this->lockRefundContext($refundId);
 
             $this->assertNotAfterSaleManaged($refund);
 
@@ -179,7 +179,7 @@ class OrderRefundService
 
         try {
             return DB::transaction(function () use ($refundId, $actorId, $reference, $proofNote) {
-                $refund = OrderRefund::query()->lockForUpdate()->findOrFail($refundId);
+                [$order, $refund] = $this->lockRefundContext($refundId);
 
                 $this->assertNotAfterSaleManaged($refund);
 
@@ -189,7 +189,6 @@ class OrderRefundService
 
                 $this->assertRecipientProvided($refund);
 
-                $order = Order::query()->lockForUpdate()->findOrFail($refund->order_id);
                 $paidDong = $this->paidDong($order);
 
                 $duplicate = OrderRefund::query()
@@ -229,11 +228,12 @@ class OrderRefundService
 
                 $fresh = $refund->fresh();
 
-                // Only actual owner-confirmed proof can mark a cancellation refund complete.
-                if ($refund->cancellation_order_id !== null && $confirmedDong + (int) $refund->amount_dong === $paidDong
-                    && in_array((string) $order->financial_status, ['paid', 'partially_refunded'], true)) {
-                    $order->update(['financial_status' => 'refunded']);
-                }
+                // Payment status reflects the cumulative manually confirmed
+                // refunds, irrespective of how the voucher was created.
+                $totalConfirmed = $confirmedDong + (int) $refund->amount_dong;
+                $order->update([
+                    'financial_status' => $totalConfirmed === $paidDong ? 'refunded' : 'partially_refunded',
+                ]);
 
                 $this->audit(
                     $fresh,
@@ -254,6 +254,16 @@ class OrderRefundService
         } catch (UniqueConstraintViolationException) {
             throw new CheckoutException('duplicate_reference', 'Mã tham chiếu hoàn tiền đã được sử dụng.', [], 409);
         }
+    }
+
+    /** @return array{Order,OrderRefund} */
+    private function lockRefundContext(int $refundId): array
+    {
+        $candidate = OrderRefund::query()->findOrFail($refundId);
+        $order = Order::query()->lockForUpdate()->findOrFail($candidate->order_id);
+        $refund = OrderRefund::query()->where('order_id', $order->id)->lockForUpdate()->findOrFail($refundId);
+
+        return [$order, $refund];
     }
 
     public function paidDong(Order $order): int
